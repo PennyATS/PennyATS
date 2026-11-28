@@ -33,7 +33,57 @@ test("T1 security headers on every response", async ({ request }) => {
     expect(h["x-frame-options"], url).toBe("DENY");
     expect(h["referrer-policy"], url).toBe("strict-origin-when-cross-origin");
     expect(h["x-powered-by"], url).toBeUndefined();
+    if (url !== "/api/health") {
+      expect(h["content-security-policy"], url).toContain("script-src 'self' 'nonce-");
+      expect(h["content-security-policy"], url).toContain("frame-ancestors 'none'");
+      expect(h["content-security-policy"], url).toContain("object-src 'none'");
+      expect(h["content-security-policy"], url).toContain("base-uri 'self'");
+      expect(h["content-security-policy-report-only"], url).toBeUndefined();
+    }
   }
+});
+
+test("T1 every inline script uses this response's nonce", async ({ browser, request }) => {
+  const [job] = await db.select({ slug: jobs.slug }).from(jobs).where(and(eq(jobs.status, "open"), eq(jobs.confidential, false))).limit(1);
+  const admin = await signIn(browser, "admin@example.com");
+  const responses = await Promise.all([
+    request.get("/careers"),
+    request.get(`/careers/${job.slug}`),
+    admin.request.get("/settings/setup"),
+  ]);
+  for (const res of responses) {
+    expect(res.status()).toBe(200);
+    const policy = res.headers()["content-security-policy"];
+    const nonce = policy?.match(/script-src[^;]*'nonce-([^']+)'/)?.[1];
+    expect(nonce, res.url()).toBeTruthy();
+    expect(policy, res.url()).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+    const scripts = [...(await res.text()).matchAll(/<script\b([^>]*)>/gi)];
+    expect(scripts.length, res.url()).toBeGreaterThan(0);
+    for (const [, attributes] of scripts) {
+      if (/\bsrc=/.test(attributes)) continue;
+      expect(attributes, res.url()).toMatch(new RegExp(`\\bnonce=["']${nonce}["']`));
+    }
+  }
+  expect(new Set(responses.map((res) => res.headers()["content-security-policy"])).size).toBe(responses.length);
+  await admin.context().close();
+});
+
+test("T1 careers, apply form, and setup checklist load without CSP violations", async ({ browser }) => {
+  const [job] = await db.select({ slug: jobs.slug }).from(jobs).where(and(eq(jobs.status, "open"), eq(jobs.confidential, false))).limit(1);
+  const page = await signIn(browser, "admin@example.com");
+  const violations: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /content security policy|refused to (load|execute|apply)/i.test(message.text())) {
+      violations.push(message.text());
+    }
+  });
+  for (const url of ["/careers", `/careers/${job.slug}`, "/settings/setup"]) {
+    await page.goto(url);
+    await expect(page.locator("main")).toBeVisible();
+  }
+  await expect(page.getByRole("heading", { name: "Setup checklist", level: 1 })).toBeVisible();
+  expect(violations).toEqual([]);
+  await page.context().close();
 });
 
 test("T2 signed-out visitors reach no protected page, route, or API", async ({ request }) => {

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
+import { headers } from "next/headers";
 import { and, eq } from "drizzle-orm";
 import { jobs } from "@pennyats/db";
 import { getCompanyName } from "@/lib/candidate-email";
@@ -34,6 +35,7 @@ export default async function CareerJobPage({ params }: { params: Promise<{ slug
   const privacy = await getPrivacySettings();
   const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "") || "http://localhost:3000";
   const jsonLd = jobPostingJsonLd(job, { companyName: await getCompanyName(), appUrl });
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   // Count the page view after the response is sent so tracking never delays the apply form.
   after(() => {
@@ -42,7 +44,7 @@ export default async function CareerJobPage({ params }: { params: Promise<{ slug
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
+      <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: jsonLd }} />
       <p className="text-sm">
         <Link href="/careers" className="link">
           All open roles

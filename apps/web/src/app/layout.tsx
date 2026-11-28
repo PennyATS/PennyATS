@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import "./globals.css";
 import { BRAND } from "@/lib/brand";
 import { DemoBanner } from "@/components/demo-banner";
@@ -8,7 +9,9 @@ export const metadata: Metadata = {
   description: BRAND.tagline,
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Nonces are per request, so HTML cannot be statically rendered and reused.
+  await headers();
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">

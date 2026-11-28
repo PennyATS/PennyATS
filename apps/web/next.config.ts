@@ -7,8 +7,8 @@ import type { NextConfig } from "next";
 const rootEnv = path.resolve(process.cwd(), "../../.env");
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
-// Baseline security headers on every response (#121, docs/threat-model.md). A Content
-// Security Policy is tracked separately because Next's inline scripts need nonces.
+// Baseline security headers on every response (#121, docs/threat-model.md).
+// The per-request nonce CSP lives in src/middleware.ts (#157).
 const SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },

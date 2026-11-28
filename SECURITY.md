@@ -53,6 +53,22 @@ The identity check matters: it proves the artifact was signed by this repository
 
 ## How the code is checked
 
+### Content Security Policy
+
+HTML responses use a fresh nonce for each request. The policy permits scripts from
+this origin with that nonce, blocks objects and framing, and restricts forms and base
+URLs to the app origin. The careers page's JobPosting JSON-LD carries the same nonce.
+Next.js hydration scripts receive it from the request CSP. The policy is enforced,
+including on the careers page, apply form, demo banner, and setup checklist.
+
+`apps/web/src/middleware.ts` sets the per-request policy; `apps/web/next.config.ts`
+continues to set the baseline security headers. Inline styles remain allowed because
+the UI uses React style props. Development also allows `unsafe-eval` for Next.js tooling
+and WebSocket connections for hot reload; production does not. Deployments that add
+third-party scripts, frames, or cross-origin connections must review and extend the
+policy deliberately. Test changes against the browser flows and the inline-script
+nonce assertion in `security.spec.ts` before enforcing them.
+
 - Pull requests run dependency review (new dependencies with known high or critical vulnerabilities fail), CodeQL (`security-extended` queries for TypeScript and the workflows), and TruffleHog secret scanning ([`.github/workflows/security.yml`](.github/workflows/security.yml)).
 - Workflow actions are pinned to commit SHAs, and Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) proposes updates to npm packages, actions, and Docker base images weekly.
 
