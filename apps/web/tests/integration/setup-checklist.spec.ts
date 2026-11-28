@@ -22,7 +22,10 @@ test("an admin works through the setup checklist", async ({ page }) => {
 
   await test.step("done steps come from the seeded workspace", async () => {
     await expect(page.getByTestId("status-job")).toHaveText("Done");
+    await expect(page.getByTestId("status-careers")).toHaveText("Done");
     await expect(page.getByTestId("status-team")).toHaveText("Done");
+    await expect(page.getByTestId("status-candidates")).toHaveText("Done");
+    await expect(page.getByTestId("status-interview_plan")).toHaveText("Done");
     await expect(page.getByTestId("status-email")).toHaveText("To do");
   });
 

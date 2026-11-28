@@ -33,11 +33,13 @@ What you take on: hosting, backups, updates, email delivery, and security config
 1. **Try it first, if you want.** [Demo mode](demo.md) shows a populated instance with fictional candidates, so you can click around before deploying anything.
 2. **Put it online.** The no-terminal path is the Render button in the [README](../README.md#put-it-online); the [one-click deploy guide](deploy-one-click.md) walks through it, including updates and backups. If you prefer your own server, use the Docker Compose steps in the [README](../README.md#quick-start) and read the [deployment guide](deploy.md) before exposing it to the internet.
 3. **Create your admin account.** Open the app's link. The first visit asks you to create the admin.
-4. **Create your first job.** Add the title and description, then check the pipeline stages. Rename, reorder, add, or remove stages to match how you actually hire. Open the job when you are ready for applications.
-5. **Publish your careers page.** Open jobs appear at `/careers`. To serve it from your own domain or a path on your site, see the [careers page docs](careers.md).
-6. **Invite your team.** Add interviewers and set their roles. Interviewers only see jobs they are on the hiring team for.
-7. **Bring in the people you already have.** See the next section.
-8. **Plan the interviews.** For each stage, set who runs the interview and what it covers, then use scorecards so feedback is collected the same way every time.
+4. **Take the short product tour.** On first sign-in, PennyATS walks you through Jobs, the pipeline board, Candidates, Reports, and Settings. Interviewers get a shorter version (their jobs and blind scorecards). Skip anytime; replay from **Help → Take the tour** or **Admin → Setup checklist**.
+5. **Work the setup checklist.** The same checklist on Home and under Admin tracks real progress: company name, first job, open careers listing, email, calendar, AI, teammates, candidates, and an interview plan. Steps tick off from your data; you can skip and come back later.
+6. **Create your first job.** Add the title and description, then check the pipeline stages. Rename, reorder, add, or remove stages to match how you actually hire. Open the job when you are ready for applications.
+7. **Publish your careers page.** Open jobs appear at `/careers`. To serve it from your own domain or a path on your site, see the [careers page docs](careers.md).
+8. **Invite your team.** Add interviewers and set their roles. Interviewers only see jobs they are on the hiring team for.
+9. **Bring in the people you already have.** See the next section.
+10. **Plan the interviews.** For each stage, set who runs the interview and what it covers, then use scorecards so feedback is collected the same way every time.
 
 ## Importing a spreadsheet
 

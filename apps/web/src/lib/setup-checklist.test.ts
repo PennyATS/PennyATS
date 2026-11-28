@@ -12,11 +12,41 @@ import {
   type SetupFacts,
 } from "./setup-checklist";
 
-const none: SetupFacts = { company: false, job: false, email: false, calendar: false, ai: false, team: false };
-const all: SetupFacts = { company: true, job: true, email: true, calendar: true, ai: true, team: true };
+const none: SetupFacts = {
+  company: false,
+  job: false,
+  careers: false,
+  email: false,
+  calendar: false,
+  ai: false,
+  team: false,
+  candidates: false,
+  interview_plan: false,
+};
+const all: SetupFacts = {
+  company: true,
+  job: true,
+  careers: true,
+  email: true,
+  calendar: true,
+  ai: true,
+  team: true,
+  candidates: true,
+  interview_plan: true,
+};
 
-test("steps follow the order in the issue, with calendar and AI optional", () => {
-  assert.deepEqual(SETUP_STEPS.map((s) => s.id), ["company", "job", "email", "calendar", "ai", "team"]);
+test("steps include hiring steps from #146, with calendar and AI optional", () => {
+  assert.deepEqual(SETUP_STEPS.map((s) => s.id), [
+    "company",
+    "job",
+    "careers",
+    "email",
+    "calendar",
+    "ai",
+    "team",
+    "candidates",
+    "interview_plan",
+  ]);
   assert.deepEqual(SETUP_STEPS.filter((s) => s.optional).map((s) => s.id), ["calendar", "ai"]);
   assert.deepEqual(SETUP_STEPS.filter((s) => s.testable).map((s) => s.id), ["email", "calendar", "ai"]);
 });
@@ -30,11 +60,13 @@ test("technical terms are explained where they appear", () => {
 
 test("done comes from the workspace; skipped and to do from the stored state", () => {
   const state = skipStep(readChecklistState(null), "calendar");
-  const steps = checklistSteps({ ...none, job: true }, state);
+  const steps = checklistSteps({ ...none, job: true, careers: true }, state);
   const status = Object.fromEntries(steps.map((s) => [s.id, s.status]));
   assert.equal(status.job, "done");
+  assert.equal(status.careers, "done");
   assert.equal(status.calendar, "skipped");
   assert.equal(status.email, "todo");
+  assert.equal(status.candidates, "todo");
   // Doing a skipped step marks it done.
   assert.equal(checklistSteps({ ...none, calendar: true }, state).find((s) => s.id === "calendar")!.status, "done");
 });
@@ -47,7 +79,10 @@ test("skips can be undone and are stored once", () => {
 });
 
 test("stored state is parsed defensively", () => {
-  assert.deepEqual(readChecklistState({ skipped: ["ai", "bogus", "ai", 3], dismissed: "yes" }), { skipped: ["ai"], dismissed: false });
+  assert.deepEqual(readChecklistState({ skipped: ["ai", "bogus", "ai", 3], dismissed: "yes" }), {
+    skipped: ["ai"],
+    dismissed: false,
+  });
   assert.deepEqual(readChecklistState("junk"), { skipped: [], dismissed: false });
 });
 

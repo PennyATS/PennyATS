@@ -39,7 +39,7 @@ function Icon({ name, className = "size-4" }: { name: IconName; className?: stri
 }
 
 type Item = { href: string; label: string; icon?: IconName; note?: string };
-type Folder = { label: string; icon: IconName; match: (path: string) => boolean; items: Item[] };
+type Folder = { label: string; icon: IconName; match: (path: string) => boolean; items: Item[]; dataTour?: string };
 
 /**
  * A nav folder: a button that opens a menu of links. Enter / Space / ↓ open it, ↑ ↓ move,
@@ -56,6 +56,7 @@ function Menu({
   badge,
   ariaLabel,
   menuClassName = "min-w-52",
+  dataTour,
 }: {
   label: string;
   icon?: IconName;
@@ -69,6 +70,8 @@ function Menu({
   /** Accessible name when it differs from the visible label. */
   ariaLabel?: string;
   menuClassName?: string;
+  /** Spotlight target for the product tour (#146). */
+  dataTour?: string;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -118,6 +121,7 @@ function Menu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={ariaLabel}
+        data-tour={dataTour}
         onClick={() => setOpen((o) => !o)}
         className={triggerClass}
       >
@@ -283,6 +287,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
     {
       label: "Jobs",
       icon: "jobs",
+      dataTour: "nav-jobs",
       match: (p) => p.startsWith("/jobs"),
       items: [
         { href: "/jobs", label: "All jobs", icon: "jobs" },
@@ -295,7 +300,8 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
       ? [
           {
             label: "Candidates",
-            icon: "candidates",
+            icon: "candidates" as const,
+            dataTour: "nav-candidates",
             match: (p: string) => p.startsWith("/candidates") || p.startsWith("/templates"),
             items: [
               { href: "/candidates", label: "All candidates", icon: "candidates" as const },
@@ -311,6 +317,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
           {
             label: "Reports",
             icon: "reports" as const,
+            dataTour: "nav-reports",
             match: (p: string) => p.startsWith("/reports"),
             items: [
               { href: "/reports", label: "Hiring reports", icon: "reports" as const, note: "Funnel, sources, time in stage" },
@@ -324,6 +331,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
     {
       label: canAdmin ? "Admin" : "More",
       icon: "settings",
+      dataTour: "nav-admin",
       match: (p) => p.startsWith("/settings"),
       items: [
         { href: "/settings/calendar", label: "Google Calendar", icon: "settings" },
@@ -365,8 +373,25 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
 
         <nav aria-label="Main navigation" className="hidden min-w-0 items-center gap-0.5 lg:flex">
           {folders.map((folder) => (
-            <Menu key={folder.label} label={folder.label} icon={folder.icon} active={folder.match(pathname)} items={folder.items} />
+            <Menu
+              key={folder.label}
+              label={folder.label}
+              icon={folder.icon}
+              active={folder.match(pathname)}
+              items={folder.items}
+              dataTour={folder.dataTour}
+            />
           ))}
+          <Menu
+            label="Help"
+            ariaLabel="Help"
+            align="left"
+            menuClassName="min-w-56"
+            items={[
+              { href: "/?tour=1", label: "Take the tour", note: "Short walkthrough of the app" },
+              ...(canAdmin ? [{ href: "/settings/setup", label: "Setup checklist", note: "Hiring and workspace steps" }] : []),
+            ]}
+          />
         </nav>
 
         {/* Right: search, add, notifications, user. */}
@@ -395,6 +420,9 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
               <span className="block font-semibold text-[var(--text)]">{user.name}</span>
               <span>{roleLabel(user.role)}</span>
             </div>
+            <Link href="/?tour=1" role="menuitem" className="block rounded-md px-3 py-2 text-sm hover:bg-[#e7f4eb]">
+              Take the tour
+            </Link>
             <form action={logoutAction}>
               <button type="submit" role="menuitem" className="mt-1 w-full rounded-md px-3 py-2 text-left text-sm hover:bg-[var(--table-hover)]">Sign out</button>
             </form>
@@ -432,6 +460,17 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
                   ))}
                 </div>
               ))}
+              <div>
+                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-[#9fbcad]">Help</div>
+                <Link href="/?tour=1" className="block rounded-md px-3 py-2 text-[13px] text-[#e2efe7] hover:bg-white/10">
+                  Take the tour
+                </Link>
+                {canAdmin && (
+                  <Link href="/settings/setup" className="block rounded-md px-3 py-2 text-[13px] text-[#e2efe7] hover:bg-white/10">
+                    Setup checklist
+                  </Link>
+                )}
+              </div>
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-[#36614b] px-3 pt-3 text-xs">
               <span className="truncate text-[#c8ddd2]">{user.name} · <span>{roleLabel(user.role)}</span></span>

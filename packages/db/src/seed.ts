@@ -10,6 +10,7 @@ import {
   candidates,
   applications,
   users,
+  userOnboarding,
   instance,
   emailTemplateFolders,
   emailTemplates,
@@ -147,6 +148,22 @@ if (!anyFolder) {
     },
   ]);
   console.log("Demo email templates created.");
+}
+
+// Mark the product tour seen for every seeded user so integration tests aren't blocked by it (#146).
+// The onboarding Playwright test clears this for the admin when it needs a first-run tour.
+{
+  const allUsers = await db.select({ id: users.id }).from(users);
+  const now = new Date();
+  if (allUsers.length) {
+    await db
+      .insert(userOnboarding)
+      .values(allUsers.map((u) => ({ userId: u.id, tourSeenAt: now, updatedAt: now })))
+      .onConflictDoUpdate({
+        target: userOnboarding.userId,
+        set: { tourSeenAt: now, updatedAt: now },
+      });
+  }
 }
 
 console.log("Seed complete.");
