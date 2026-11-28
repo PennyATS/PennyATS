@@ -29,7 +29,7 @@ test("privacy request tracks a deadline and deletion disposition without retaini
     expect(request.status).toBe("open");
     expect(request.dueAt.toISOString().slice(0, 10)).toBe(tomorrow);
     await page.locator(`[data-request-id="${requestId}"]`).getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("alert")).toContainText("Delete the candidate first");
+    await expect(page.locator(`[data-request-id="${requestId}"]`).getByRole("alert")).toContainText("Delete the candidate first");
     await db.delete(candidates).where(eq(candidates.id, candidate.id));
     await page.reload();
     await expect(page.locator(`[data-request-id="${requestId}"]`)).toContainText("Record deleted");
