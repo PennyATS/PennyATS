@@ -8,6 +8,7 @@ import { markAllReadAction, openNotificationAction } from "@/app/(app)/notificat
 import type { SessionUser } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
 import { can, roleLabel } from "@/lib/permissions";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 type IconName =
   | "home" | "jobs" | "candidates" | "templates" | "reports" | "settings" | "careers"
@@ -84,7 +85,7 @@ function Menu({
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
 
-  const links = () => [...(root.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  const links = () => [...(root.current?.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemcheckbox]") ?? [])];
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Escape" && open) {
       setOpen(false);
@@ -129,7 +130,7 @@ function Menu({
         <div
           role="menu"
           aria-label={label}
-          className={`absolute ${align === "right" ? "right-0" : "left-0"} top-[calc(100%+8px)] z-50 ${menuClassName} rounded-lg border border-[#dce6df] bg-white p-1.5 text-[#1d2c24] shadow-xl`}
+          className={`absolute ${align === "right" ? "right-0" : "left-0"} top-[calc(100%+8px)] z-50 ${menuClassName} rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[var(--text)] shadow-xl`}
         >
           {items?.map((item) => (
             <Link
@@ -137,12 +138,12 @@ function Menu({
               href={item.href}
               role="menuitem"
               aria-current={pathname === item.href ? "page" : undefined}
-              className="flex items-start gap-2.5 rounded-md px-3 py-2 text-sm outline-none hover:bg-[#e7f4eb] hover:text-[#14533b] focus-visible:bg-[#e7f4eb]"
+              className="flex items-start gap-2.5 rounded-md px-3 py-2 text-sm outline-none hover:bg-[var(--table-hover)] hover:text-[var(--accent)] focus-visible:bg-[var(--table-hover)]"
             >
-              {item.icon && <Icon name={item.icon} className="mt-0.5 size-4 shrink-0 text-[#617267]" />}
+              {item.icon && <Icon name={item.icon} className="mt-0.5 size-4 shrink-0 text-[var(--muted)]" />}
               <span>
                 <span className="block">{item.label}</span>
-                {item.note && <span className="block text-xs text-[#617267]">{item.note}</span>}
+                {item.note && <span className="block text-xs text-[var(--muted)]">{item.note}</span>}
               </span>
             </Link>
           ))}
@@ -153,6 +154,22 @@ function Menu({
   );
 }
 
+/** Only same-origin paths from session storage can become recent links. */
+function localRecentHref(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || /[\\\x00-\x1f]/.test(value)) return null;
+  const url = new URL(value, window.location.origin);
+  return url.origin === window.location.origin ? url.pathname + url.search : null;
+}
+
+/** DOM headings may contain user text. Write it as text, never HTML. */
+function RecentLabel({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.textContent = text;
+  }, [text]);
+  return <span ref={ref} />;
+}
+
 /** Pages visited recently in this tab, shown as a trail under the nav. */
 function useRecent(pathname: string) {
   const [recent, setRecent] = useState<{ href: string; label: string }[]>([]);
@@ -160,10 +177,17 @@ function useRecent(pathname: string) {
     // Wait a tick so the new page's heading has rendered.
     const t = setTimeout(() => {
       const label = document.querySelector("main h1")?.textContent?.trim();
-      if (!label) return;
-      const href = window.location.pathname + window.location.search;
+      const href = localRecentHref(window.location.pathname + window.location.search);
+      if (!label || !href) return;
       try {
-        const saved: { href: string; label: string }[] = JSON.parse(sessionStorage.getItem("pennyats:recent") ?? "[]");
+        const raw: unknown = JSON.parse(sessionStorage.getItem("pennyats:recent") ?? "[]");
+        const saved = Array.isArray(raw) ? raw.flatMap((item: unknown) => {
+          if (!item || typeof item !== "object") return [];
+          const entry = item as Record<string, unknown>;
+          const safeHref = localRecentHref(entry.href);
+          const safeLabel = typeof entry.label === "string" ? entry.label.slice(0, 60) : "";
+          return safeHref && safeLabel ? [{ href: safeHref, label: safeLabel }] : [];
+        }) : [];
         const next = [...saved.filter((r) => r.href !== href && r.label !== label), { href, label: label.slice(0, 60) }].slice(-7);
         sessionStorage.setItem("pennyats:recent", JSON.stringify(next));
         setRecent(next);
@@ -202,26 +226,26 @@ function NotificationsMenu({ inbox }: { inbox: Inbox }) {
         ) : null
       }
     >
-      <div className="flex items-center justify-between border-b border-[#e7eee9] px-3 pb-2 pt-1">
+      <div className="flex items-center justify-between border-b border-[var(--border)] px-3 pb-2 pt-1">
         <span className="text-sm font-semibold">Notifications</span>
         {inbox.unread > 0 && (
           <form action={markAllReadAction}>
-            <button type="submit" role="menuitem" className="text-xs font-medium text-[#176b4d] hover:underline">Mark all read</button>
+            <button type="submit" role="menuitem" className="text-xs font-medium text-[var(--accent)] hover:underline">Mark all read</button>
           </form>
         )}
       </div>
       {inbox.rows.length === 0 ? (
-        <p className="px-3 py-6 text-center text-sm text-[#617267]">No notifications yet.</p>
+        <p className="px-3 py-6 text-center text-sm text-[var(--muted)]">No notifications yet.</p>
       ) : (
         <ul className="max-h-96 overflow-y-auto py-1">
           {inbox.rows.map((n) => (
             <li key={n.id}>
               <form action={openNotificationAction.bind(null, n.id)}>
-                <button type="submit" role="menuitem" className="flex w-full gap-2.5 rounded-md px-3 py-2 text-left text-[13px] outline-none hover:bg-[#e7f4eb] focus-visible:bg-[#e7f4eb]">
-                  <span aria-hidden="true" className={`mt-1.5 size-1.5 shrink-0 rounded-full ${n.read ? "" : "bg-[#176b4d]"}`} />
+                <button type="submit" role="menuitem" className="flex w-full gap-2.5 rounded-md px-3 py-2 text-left text-[13px] outline-none hover:bg-[var(--table-hover)] focus-visible:bg-[var(--table-hover)]">
+                  <span aria-hidden="true" className={`mt-1.5 size-1.5 shrink-0 rounded-full ${n.read ? "" : "bg-[var(--accent)]"}`} />
                   <span className="min-w-0">
-                    <span className={n.read ? "text-[#4d6153]" : "font-medium"}>{n.text}</span>
-                    <span className="block text-[11px] text-[#617267]">{ago(n.at)}</span>
+                    <span className={n.read ? "text-[var(--muted)]" : "font-medium"}>{n.text}</span>
+                    <span className="block text-[11px] text-[var(--muted)]">{ago(n.at)}</span>
                   </span>
                 </button>
               </form>
@@ -229,7 +253,7 @@ function NotificationsMenu({ inbox }: { inbox: Inbox }) {
           ))}
         </ul>
       )}
-      <Link href="/notifications" role="menuitem" className="block border-t border-[#e7eee9] px-3 pb-1 pt-2 text-center text-xs font-medium text-[#176b4d] hover:underline">
+      <Link href="/notifications" role="menuitem" className="block border-t border-[var(--border)] px-3 pb-1 pt-2 text-center text-xs font-medium text-[var(--accent)] hover:underline">
         See all notifications
       </Link>
     </Menu>
@@ -367,13 +391,14 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
             align="right"
             badge={<span aria-hidden="true" className="order-first flex size-7 shrink-0 items-center justify-center rounded-full bg-[#d9eee2] text-[10px] font-bold text-[#14533b]">{initials}</span>}
           >
-            <div className="border-b border-[#e7eee9] px-3 pb-2 pt-1 text-xs text-[#617267]">
-              <span className="block font-semibold text-[#1d2c24]">{user.name}</span>
+            <div className="border-b border-[var(--border)] px-3 pb-2 pt-1 text-xs text-[var(--muted)]">
+              <span className="block font-semibold text-[var(--text)]">{user.name}</span>
               <span>{roleLabel(user.role)}</span>
             </div>
             <form action={logoutAction}>
-              <button type="submit" role="menuitem" className="mt-1 w-full rounded-md px-3 py-2 text-left text-sm hover:bg-[#e7f4eb]">Sign out</button>
+              <button type="submit" role="menuitem" className="mt-1 w-full rounded-md px-3 py-2 text-left text-sm hover:bg-[var(--table-hover)]">Sign out</button>
             </form>
+            <ThemeToggle inMenu className="mt-1 w-full justify-center" />
           </Menu>
         </div>
 
@@ -412,17 +437,18 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
               <span className="truncate text-[#c8ddd2]">{user.name} · <span>{roleLabel(user.role)}</span></span>
               <form action={logoutAction}><button type="submit" className="ml-3 whitespace-nowrap font-medium text-white hover:underline">Sign out</button></form>
             </div>
+            <ThemeToggle className="mt-3 w-full justify-center text-white" />
           </nav>
         </details>
       </div>
       {recent.length > 1 && (
-        <nav aria-label="Recently viewed" className="hidden border-t border-[#e3ebe5] bg-white px-5 lg:block">
-          <ol className="flex h-8 items-center gap-1.5 overflow-hidden text-[11px] text-[#617267]">
+        <nav aria-label="Recently viewed" className="hidden border-t border-[var(--border)] bg-[var(--surface)] px-5 lg:block">
+          <ol className="flex h-8 items-center gap-1.5 overflow-hidden text-[11px] text-[var(--muted)]">
             <li aria-hidden="true"><Icon name="history" className="size-3.5" /></li>
             {recent.slice(0, -1).reverse().map((r, i) => (
               <li key={r.href} className="flex min-w-0 items-center gap-1.5">
                 {i > 0 && <span aria-hidden="true">•</span>}
-                <Link href={r.href} className="truncate font-medium text-[#176b4d] hover:underline">{r.label}</Link>
+                <Link href={r.href} className="truncate font-medium text-[var(--accent)] hover:underline"><RecentLabel text={r.label} /></Link>
               </li>
             ))}
           </ol>

@@ -67,7 +67,7 @@ export function ApplyForm({
           id={errorId}
           role="alert"
           tabIndex={-1}
-          className="error rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm outline-none"
+          className="error rounded-md border border-[var(--error-border)] bg-[var(--error-bg)] px-3 py-2 text-sm outline-none"
         >
           {state.error}
         </p>

@@ -315,7 +315,7 @@ export function ChartToggle({ id, graph, table }: { id: string; graph: React.Rea
             title={which === "graph" ? "Graph" : "Table"}
             onClick={() => pick(which)}
             className="flex size-8 items-center justify-center"
-            style={{ background: mode === which ? "#e0f1e6" : "var(--surface)", color: mode === which ? "#14533b" : "var(--muted)" }}
+            style={{ background: mode === which ? "var(--soft-green)" : "var(--surface)", color: mode === which ? "var(--strong-green)" : "var(--muted)" }}
           >
             {icon(which)}
           </button>

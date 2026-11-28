@@ -27,7 +27,7 @@ export function JobRail({ jobId, activity, admin }: { jobId: string; activity: R
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={`relative flex items-center justify-between gap-2 whitespace-nowrap rounded-md px-3 py-2 text-[13px] ${
-                    active ? "bg-[var(--surface)] font-semibold shadow-[0_0_0_1px_var(--border)]" : "text-[#4d6153] hover:bg-[#e9f1eb]"
+                    active ? "bg-[var(--surface)] font-semibold shadow-[0_0_0_1px_var(--border)]" : "text-[var(--muted)] hover:bg-[var(--table-hover)]"
                   }`}
                 >
                   {active && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-[var(--accent)]" />}

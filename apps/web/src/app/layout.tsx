@@ -9,11 +9,21 @@ export const metadata: Metadata = {
   description: BRAND.tagline,
 };
 
+// Apply the saved preference before the browser paints the body.
+const themeScript = `try {
+  const saved = localStorage.getItem("pennyats:theme");
+  const dark = saved === "dark" || (saved !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+} catch {
+  document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}`;
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  // Nonces are per request, so HTML cannot be statically rendered and reused.
-  await headers();
+  // Dynamic rendering supplies a new CSP nonce to this script and Next.js hydration.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head><script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
       <body className="min-h-screen antialiased">
         <DemoBanner />
         {children}
