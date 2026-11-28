@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/form";
+import { startTourAction } from "@/app/(app)/onboarding-actions";
 import { requireUser } from "@/lib/auth";
 import { checklistSummary, type StepStatus } from "@/lib/setup-checklist";
 import { loadChecklist } from "@/lib/setup-checklist-data";
@@ -25,9 +26,14 @@ export default async function SetupChecklistPage() {
     <div className="max-w-2xl">
       <h1 className="text-2xl font-semibold tracking-tight">Setup checklist</h1>
       <p className="muted mt-1 text-sm">
-        A few steps to get your workspace ready. Skip anything you don&apos;t need yet; you can come back here any time
-        from Admin, Setup checklist. {summary.done} of {summary.total} done.
+        A few steps to get your workspace ready for hiring. Skip anything you don&apos;t need yet; you can come back
+        here any time from Admin, Setup checklist, or Help. {summary.done} of {summary.total} done.
       </p>
+      <form action={startTourAction} className="mt-3">
+        <button type="submit" className="btn btn-secondary" data-testid="replay-tour">
+          Take the product tour
+        </button>
+      </form>
 
       <ol className="mt-6 space-y-4">
         {steps.map((step, i) => {

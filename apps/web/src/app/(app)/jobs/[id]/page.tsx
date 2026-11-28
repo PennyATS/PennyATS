@@ -334,7 +334,7 @@ export default async function JobPage({
           </section>
         </div>
       ) : view === "board" ? (
-        <div>
+        <div data-tour="job-pipeline">
           {stages.length === 0 && active.length === 0 ? (
             <p className="muted text-sm">This job has no stages. Add some on the edit page.</p>
           ) : (

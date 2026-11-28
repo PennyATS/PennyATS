@@ -71,7 +71,7 @@ export default async function Home() {
           <div>
             <h2 className="text-[15px] font-semibold tracking-tight">Finish setting up</h2>
             <p className="muted mt-0.5 text-sm">
-              {setup.done} of {setup.total} steps done: company name, first job, email, calendar, AI, and your team.
+              {setup.done} of {setup.total} steps done: company, job, careers, email, team, candidates, and interview plan.
             </p>
           </div>
           <Link href="/settings/setup" className="btn min-h-9 px-4 text-[13px]">Open setup checklist</Link>
@@ -98,6 +98,7 @@ export default async function Home() {
             )}
           </Panel>
 
+          <div data-tour="home-tasks">
           <Panel title="Tasks" action={<span className="muted text-xs">Feedback you owe</span>}>
             {work.owed.length === 0 ? (
               <Empty>No tasks. You&apos;re all caught up.</Empty>
@@ -118,6 +119,7 @@ export default async function Home() {
               </ul>
             )}
           </Panel>
+          </div>
 
           <section aria-labelledby="pipeline-title" className="dashboard-card !p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">

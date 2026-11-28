@@ -1,9 +1,20 @@
-// First-run setup checklist (#132). Pure rules: which steps exist, what they say, and whether
-// each is done, skipped, or still to do. Completion is derived from the workspace itself
-// (a job exists, SMTP is configured, ...); only skips and "dismissed" are stored.
+// First-run setup checklist (#132, extended in #146). Pure rules: which steps exist, what they
+// say, and whether each is done, skipped, or still to do. Completion is derived from the
+// workspace itself (a job exists, SMTP is configured, ...); only skips are stored workspace-wide.
+// Checklist dismissal and the product tour are per-user (see lib/onboarding.ts).
 // Data loading lives in setup-checklist-data.ts.
 
-export const SETUP_STEP_IDS = ["company", "job", "email", "calendar", "ai", "team"] as const;
+export const SETUP_STEP_IDS = [
+  "company",
+  "job",
+  "careers",
+  "email",
+  "calendar",
+  "ai",
+  "team",
+  "candidates",
+  "interview_plan",
+] as const;
 export type SetupStepId = (typeof SETUP_STEP_IDS)[number];
 
 export type SetupStep = {
@@ -39,6 +50,16 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     how: "Add a title and description. The usual stages are filled in for you and you can change them later.",
     href: "/jobs/new",
     linkLabel: "Create a job",
+    optional: false,
+    testable: false,
+  },
+  {
+    id: "careers",
+    title: "Publish the careers page",
+    why: "People find and apply to your open roles on the public careers page. Draft jobs stay private until you open them.",
+    how: "Open a job (set its status to Open). Then visit the careers page to confirm the listing looks right. You can also serve it from your own domain; see the careers docs.",
+    href: "/careers",
+    linkLabel: "View careers page",
     optional: false,
     testable: false,
   },
@@ -82,12 +103,32 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     optional: false,
     testable: false,
   },
+  {
+    id: "candidates",
+    title: "Add or import candidates",
+    why: "Bring in people you are already talking to, or let new applicants arrive through the careers page.",
+    how: "Add someone on a job, or import a spreadsheet under Candidates, Import CSV. The importer matches people by email so re-running a corrected file does not create duplicates.",
+    href: "/candidates/import",
+    linkLabel: "Import CSV",
+    optional: false,
+    testable: false,
+  },
+  {
+    id: "interview_plan",
+    title: "Plan interviews for a stage",
+    why: "An interview plan tells PennyATS who interviews in each stage and what the scorecard covers, so feedback is collected the same way every time.",
+    how: "Open a job, go to Interview plan, and add at least one interview for a stage. Assign interviewers when you know who will run it.",
+    href: "/jobs",
+    linkLabel: "Open jobs",
+    optional: false,
+    testable: false,
+  },
 ];
 
 /** What the workspace already has, read from the database and server settings. */
 export type SetupFacts = Record<SetupStepId, boolean>;
 
-/** What the admin chose: steps skipped, and whether the checklist was hidden from Home. */
+/** What the admin chose: steps skipped (workspace-wide). Dismissal is per-user. */
 export type ChecklistState = { skipped: SetupStepId[]; dismissed: boolean };
 
 export const EMPTY_CHECKLIST: ChecklistState = { skipped: [], dismissed: false };

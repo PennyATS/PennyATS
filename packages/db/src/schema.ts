@@ -120,6 +120,18 @@ export const settings = pgTable("settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Per-user onboarding progress (#146): product tour and checklist dismissal. */
+export const userOnboarding = pgTable("user_onboarding", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** When the user finished or skipped the first-sign-in tour. Null means not seen yet. */
+  tourSeenAt: timestamp("tour_seen_at", { withTimezone: true }),
+  /** When the user hid the setup checklist from Home. Null means still show it. */
+  checklistDismissedAt: timestamp("checklist_dismissed_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** An interviewer's Google Calendar OAuth grant. Refresh tokens are encrypted by the app. */
 export const googleCalendarConnections = pgTable("google_calendar_connections", {
   userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),

@@ -124,6 +124,9 @@ export async function expiredCandidateIds(months: number, now: Date = new Date()
 }
 
 /** Everything stored about one candidate, for a data access request. Null if not found. */
+// user_onboarding (#146) stores only user_id and timestamps — no candidate data — so it is
+// not part of exportCandidate. Confirmed in packages/schema/src/coverage.ts (NOT_IN_V1).
+
 export async function exportCandidate(candidateId: string) {
   const [candidate] = await db().select().from(candidates).where(eq(candidates.id, candidateId));
   if (!candidate) return null;

@@ -1,11 +1,39 @@
+import { Suspense } from "react";
+import { asc, eq, inArray } from "drizzle-orm";
+import { jobs } from "@pennyats/db";
+import { ProductTour } from "@/components/product-tour";
 import { TopNav } from "@/components/top-nav";
 import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { visibleJobIds } from "@/lib/hiring";
+import { getOnboarding } from "@/lib/onboarding";
 import { loadNotifications } from "@/lib/notifications";
+import { tourVariantForRole } from "@/lib/product-tour";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Pages and server actions also check auth themselves; a layout check alone isn't enough.
   const user = await requireUser();
-  const inbox = await loadNotifications(user.id, 8);
+  const [inbox, onboarding, ids] = await Promise.all([
+    loadNotifications(user.id, 8),
+    getOnboarding(user.id),
+    visibleJobIds(user),
+  ]);
+
+  let sampleJobId: string | null = null;
+  if (ids === null || ids.length > 0) {
+    const [row] = await db()
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(ids ? inArray(jobs.id, ids) : eq(jobs.status, "open"))
+      .orderBy(asc(jobs.createdAt))
+      .limit(1);
+    sampleJobId = row?.id ?? null;
+    if (!sampleJobId && ids === null) {
+      const [any] = await db().select({ id: jobs.id }).from(jobs).orderBy(asc(jobs.createdAt)).limit(1);
+      sampleJobId = any?.id ?? null;
+    }
+  }
+
   return (
     <div className="flex min-h-screen flex-col">
       <TopNav
@@ -16,6 +44,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         }}
       />
       <main className="min-w-0 flex-1 p-6 md:p-10">{children}</main>
+      <Suspense fallback={null}>
+        <ProductTour
+          variant={tourVariantForRole(user.role)}
+          autoStart={!onboarding.tourSeenAt}
+          sampleJobId={sampleJobId}
+        />
+      </Suspense>
     </div>
   );
 }

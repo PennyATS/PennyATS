@@ -6,7 +6,7 @@ import { allowAiCall, getAiFor } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { calendarConnectionState, googleCalendarConfigured, googleFreeBusy } from "@/lib/google-calendar";
 import { isSetupStepId, skipStep, testMessage, unskipStep, type TestOutcome } from "@/lib/setup-checklist";
-import { getChecklistState, saveChecklistState } from "@/lib/setup-checklist-data";
+import { dismissChecklistForUser, getChecklistState, saveChecklistSkips } from "@/lib/setup-checklist-data";
 import { smtpConfigured, verifySmtp } from "@/lib/smtp";
 
 function refresh() {
@@ -23,13 +23,14 @@ export async function setStepSkippedAction(stepId: string, skipped: boolean): Pr
   await requireUser("settings.manage");
   if (!isSetupStepId(stepId)) return;
   const state = await getChecklistState();
-  await saveChecklistState(skipped ? skipStep(state, stepId) : unskipStep(state, stepId));
+  const next = skipped ? skipStep({ ...state, dismissed: false }, stepId) : unskipStep({ ...state, dismissed: false }, stepId);
+  await saveChecklistSkips(next.skipped);
   refresh();
 }
 
 export async function setChecklistDismissedAction(dismissed: boolean): Promise<void> {
-  await requireUser("settings.manage");
-  await saveChecklistState({ ...(await getChecklistState()), dismissed });
+  const user = await requireUser("settings.manage");
+  await dismissChecklistForUser(user.id, dismissed);
   refresh();
 }
 
