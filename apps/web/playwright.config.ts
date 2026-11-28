@@ -48,6 +48,7 @@ export default defineConfig({
       AI_PROVIDER: "",
       AI_API_KEY: "",
       AUTH_SECRET: process.env.AUTH_SECRET,
+      EEO_COLLECTION_ENABLED: "true",
       // Never send real mail from tests, even if the local .env configures SMTP.
       SMTP_HOST: "",
       // Retry failed webhook deliveries after 300ms instead of 30s.

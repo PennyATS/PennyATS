@@ -1,7 +1,7 @@
 "use server";
 
 import { and, eq } from "drizzle-orm";
-import { jobs } from "@pennyats/db";
+import { candidateEeoResponses, jobs } from "@pennyats/db";
 import type { FormState } from "@/components/form";
 import { db } from "@/lib/db";
 import { addApplication } from "@/lib/hiring";
@@ -14,6 +14,7 @@ import { extensionOf, storage } from "@/lib/storage";
 import { checkResume, parseCandidate } from "@/lib/validation";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
 import { recordCareersFunnelEvent } from "@/lib/careers-funnel";
+import { parseEeo } from "@/lib/eeo";
 
 const applyLimiter = createRateLimiter({ limit: isDemoMode() ? DEMO_LIMITS.applyPerHour : 5, windowMs: 60 * 60 * 1000 });
 
@@ -51,15 +52,21 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     resume = { key, name: file.name.slice(0, 200) };
   }
 
-  const result = await db().transaction((tx) =>
-    addApplication(tx, {
+  const eeo = process.env.EEO_COLLECTION_ENABLED === "true" ? parseEeo(form) : null;
+  const result = await db().transaction(async (tx) => {
+    const added = await addApplication(tx, {
       jobId: job.id,
       candidate: { ...parsed.value, source: "Careers page" },
       resume,
       consentedAt: privacy.requireConsent && consented ? new Date() : undefined,
       actorId: null,
-    }),
-  );
+    });
+    if (added.created && eeo) {
+      await tx.insert(candidateEeoResponses).values({ candidateId: added.candidateId, ...eeo })
+        .onConflictDoUpdate({ target: candidateEeoResponses.candidateId, set: { ...eeo, submittedAt: new Date() } });
+    }
+    return added;
+  });
   if (result.created && result.applicationId) await sendStageEntryEmail(result.applicationId, null, null);
   void deliverDueWebhooks();
   // Count every real submit (including a repeat apply for the same email) for the careers funnel.
