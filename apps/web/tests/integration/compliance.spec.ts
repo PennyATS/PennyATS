@@ -14,6 +14,7 @@ test("privacy request tracks a deadline and deletion disposition without retaini
     await page.getByLabel("Email").fill("admin@example.com");
     await page.getByLabel("Password").fill("pennyats-demo");
     await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
     await page.goto("/compliance/requests");
     await expect(page.getByRole("heading", { name: "Candidate data requests" })).toBeVisible();
     await page.getByLabel("Candidate ID").fill(candidate.id);
