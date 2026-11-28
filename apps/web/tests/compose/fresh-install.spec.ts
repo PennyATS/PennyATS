@@ -10,7 +10,18 @@ test("a fresh install can set up an admin and add a webhook", async ({ page }) =
   await page.getByRole("button", { name: "Create admin account" }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/setup"));
 
+  // First sign-in may open the product tour (#146); skip it so the smoke path can continue.
+  const tour = page.getByTestId("product-tour");
+  if (await tour.isVisible().catch(() => false)) {
+    await page.getByTestId("tour-skip").click();
+    await expect(tour).toHaveCount(0);
+  }
+
   await page.goto("/settings/api");
+  if (await tour.isVisible().catch(() => false)) {
+    await page.getByTestId("tour-skip").click();
+    await expect(tour).toHaveCount(0);
+  }
   await page.getByLabel("URL", { exact: true }).fill("https://hooks.example.com/pennyats");
   await page.getByRole("button", { name: "Add webhook" }).click();
   await expect(page.getByText("This is its signing secret")).toBeVisible();

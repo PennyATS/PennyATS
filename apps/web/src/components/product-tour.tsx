@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { markTourSeenAction } from "@/app/(app)/onboarding-actions";
 import { tourStepsFor, type TourStep, type TourVariant } from "@/lib/product-tour";
 
@@ -16,17 +16,22 @@ function readRect(selector: string | undefined): Rect | null {
   return { top: r.top, left: r.left, width: r.width, height: r.height };
 }
 
+function sameRect(a: Rect | null, b: Rect | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
+}
+
 function withSampleJob(steps: readonly TourStep[], sampleJobId: string | null): TourStep[] {
   return steps.map((step) => {
-    if (step.id !== "pipeline" || !sampleJobId) return { ...step };
+    if (step.id !== "pipeline" || !sampleJobId) return step;
     return { ...step, href: `/jobs/${sampleJobId}?view=board` };
   });
 }
 
 function pathMatches(href: string | undefined, pathname: string): boolean {
   if (!href) return true;
-  const path = href.split("?")[0]!;
-  return pathname === path;
+  return pathname === href.split("?")[0];
 }
 
 function needsBoardView(href: string | undefined): boolean {
@@ -51,7 +56,7 @@ export function ProductTour({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const replay = searchParams.get("tour") === "1";
-  const steps = withSampleJob(tourStepsFor(variant), sampleJobId);
+  const steps = useMemo(() => withSampleJob(tourStepsFor(variant), sampleJobId), [variant, sampleJobId]);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
@@ -60,8 +65,12 @@ export function ProductTour({
   const titleId = useId();
   const bodyId = useId();
   const finishing = useRef(false);
+  const navigatedFor = useRef<string | null>(null);
 
   const step = steps[index]!;
+  const stepId = step.id;
+  const stepHref = step.href;
+  const stepSelector = step.selector;
 
   const finish = useCallback(async () => {
     if (finishing.current) return;
@@ -92,21 +101,33 @@ export function ProductTour({
     if (autoStart || replay) {
       setOpen(true);
       setIndex(0);
+      navigatedFor.current = null;
     }
   }, [autoStart, replay]);
 
   useEffect(() => {
-    if (!open || !step.href) return;
-    const onPath = pathMatches(step.href, pathname);
-    const boardOk = !needsBoardView(step.href) || searchParams.get("view") === "board";
-    if (onPath && boardOk) return;
-    const join = step.href.includes("?") ? "&" : "?";
-    router.push(replay ? `${step.href}${join}tour=1` : step.href);
-  }, [open, step, pathname, router, replay, searchParams]);
+    if (!open || !stepHref) return;
+    const onPath = pathMatches(stepHref, pathname);
+    const boardOk = !needsBoardView(stepHref) || searchParams.get("view") === "board";
+    if (onPath && boardOk) {
+      navigatedFor.current = stepId;
+      return;
+    }
+    if (navigatedFor.current === stepId) return;
+    navigatedFor.current = stepId;
+    const join = stepHref.includes("?") ? "&" : "?";
+    router.push(replay ? `${stepHref}${join}tour=1` : stepHref);
+  }, [open, stepId, stepHref, pathname, router, replay, searchParams]);
 
   useLayoutEffect(() => {
-    if (!open) return;
-    const measure = () => setRect(readRect(step.selector));
+    if (!open) {
+      setRect(null);
+      return;
+    }
+    const measure = () => {
+      const next = readRect(stepSelector);
+      setRect((prev) => (sameRect(prev, next) ? prev : next));
+    };
     measure();
     const id = window.setInterval(measure, 200);
     window.addEventListener("resize", measure);
@@ -116,7 +137,7 @@ export function ProductTour({
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
-  }, [open, step, pathname]);
+  }, [open, stepId, stepSelector, pathname]);
 
   useEffect(() => {
     if (!open) return;

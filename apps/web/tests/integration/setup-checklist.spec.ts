@@ -14,6 +14,11 @@ test("an admin works through the setup checklist", async ({ page }) => {
     await page.getByLabel("Email").fill("admin@example.com");
     await page.getByLabel("Password").fill("pennyats-demo");
     await page.getByRole("button", { name: "Sign in" }).click();
+    const tour = page.getByTestId("product-tour");
+    if (await tour.isVisible().catch(() => false)) {
+      await page.getByTestId("tour-skip").click();
+      await expect(tour).toHaveCount(0);
+    }
     const card = page.getByRole("region", { name: "Finish setting up" });
     await expect(card).toBeVisible();
     await card.getByRole("link", { name: "Open setup checklist" }).click();
