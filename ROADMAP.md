@@ -47,7 +47,7 @@ Builds on the privacy tools that already ship: notice and consent, export, perma
 ## 4. Candidate experience and careers page
 
 - [#123](https://github.com/PennyATS/PennyATS/issues/123) Near one-to-one parity with the Ashby and Greenhouse apply flow, served from the company's own domain or subpath (for example acme.com/careers), with job posting structured data for search
-- Related: custom branding [#25](https://github.com/PennyATS/PennyATS/issues/25), resume parsing in deferred ideas [#21](https://github.com/PennyATS/PennyATS/issues/21)
+- Related: custom branding [#25](https://github.com/PennyATS/PennyATS/issues/25) (careers company name, accent with contrast checks, logo), resume parsing in deferred ideas [#21](https://github.com/PennyATS/PennyATS/issues/21)
 
 ## 5. Proof and credibility
 

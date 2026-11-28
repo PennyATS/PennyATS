@@ -2,13 +2,17 @@
 
 PennyATS serves open, non-confidential jobs at `/careers` and each role at `/careers/{slug}` with an apply form. No candidate account is required. Set `APP_URL` to the public origin candidates will see (invite links, JobPosting structured data, and secure cookies all use it).
 
-This page covers how to put that experience on the company's own domain or subpath so search ranking benefits the company. Visual branding for the careers surface is tracked separately ([#25](https://github.com/PennyATS/PennyATS/issues/25)).
+This page covers how to put that experience on the company's own domain or subpath so search ranking benefits the company.
+
+## Branding
+
+Admins set company name, accent color, and an optional logo under **Admin → Careers branding** (#25). The accent is checked for WCAG AA contrast (4.5:1) both as link text on white and as a button background with white text; colors that fail are rejected. The logo is stored with other uploads and served at `/api/careers/branding/logo`.
 
 ## JobPosting structured data
 
 Each public job page emits [schema.org `JobPosting`](https://schema.org/JobPosting) JSON-LD (title, description, `datePosted`, hiring organization, location or remote signals, employment type, and public pay when shown). Google can use it for [job search rich results](https://developers.google.com/search/docs/appearance/structured-data/job-posting). After deploy, paste a live job URL into [Google's Rich Results Test](https://search.google.com/test/rich-results) to validate.
 
-The company name comes from Settings (the same value used in email templates). If unset, it falls back to the product name.
+The company name comes from Careers branding / Email settings (the same value used in email templates). If unset, it falls back to the product name.
 
 ## Serving careers on your domain
 
