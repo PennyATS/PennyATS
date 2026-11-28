@@ -38,7 +38,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
     title: "Name your company",
     why: "Your company name appears in emails to candidates and on your careers page, the public page where people find your jobs and apply.",
     how: "Type your company name and save it.",
-    href: "/settings/email#company-title",
+    href: "/settings/branding",
     linkLabel: "Set company name",
     optional: false,
     testable: false,

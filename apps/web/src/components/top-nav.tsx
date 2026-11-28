@@ -340,6 +340,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
         ...(canAdmin
           ? [
               { href: "/settings/setup", label: "Setup checklist", icon: "settings" as const },
+              { href: "/settings/branding", label: "Careers branding", icon: "careers" as const },
               ...(can(user, "users.manage") ? [{ href: "/settings/users", label: "Users", icon: "candidates" as const }] : []),
               { href: "/settings/privacy", label: "Privacy", icon: "settings" as const },
               { href: "/settings/ai", label: "AI", icon: "settings" as const },
