@@ -18,6 +18,9 @@
   --table-cell-hover: #e4f2e8;
   --soft-green: #e0f1e6;
   --strong-green: #14533b;
+  --error-text: #991b1b;
+  --error-bg: #fef2f2;
+  --error-border: #fecaca;
 }
 
 :root[data-theme="dark"] {
@@ -38,6 +41,9 @@
   --warn-bg: #493814;
   --warn-border: #8c6a2f;
   --warn-text: #ffe6a3;
+  --error-text: #ffaaaa;
+  --error-bg: #482424;
+  --error-border: #9d4d4d;
 }
 
 body {
@@ -48,7 +54,7 @@ body {
 
 @layer components {
   .muted { color: var(--muted); }
-  .error { color: #dc2626; }
+  .error { color: var(--error-text); }
   .card {
     border: 1px solid var(--border);
     background: var(--surface);

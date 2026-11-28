@@ -85,7 +85,7 @@ function Menu({
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
 
-  const links = () => [...(root.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+  const links = () => [...(root.current?.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemcheckbox]") ?? [])];
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Escape" && open) {
       setOpen(false);
@@ -203,26 +203,26 @@ function NotificationsMenu({ inbox }: { inbox: Inbox }) {
         ) : null
       }
     >
-      <div className="flex items-center justify-between border-b border-[#e7eee9] px-3 pb-2 pt-1">
+      <div className="flex items-center justify-between border-b border-[var(--border)] px-3 pb-2 pt-1">
         <span className="text-sm font-semibold">Notifications</span>
         {inbox.unread > 0 && (
           <form action={markAllReadAction}>
-            <button type="submit" role="menuitem" className="text-xs font-medium text-[#176b4d] hover:underline">Mark all read</button>
+            <button type="submit" role="menuitem" className="text-xs font-medium text-[var(--accent)] hover:underline">Mark all read</button>
           </form>
         )}
       </div>
       {inbox.rows.length === 0 ? (
-        <p className="px-3 py-6 text-center text-sm text-[#617267]">No notifications yet.</p>
+        <p className="px-3 py-6 text-center text-sm text-[var(--muted)]">No notifications yet.</p>
       ) : (
         <ul className="max-h-96 overflow-y-auto py-1">
           {inbox.rows.map((n) => (
             <li key={n.id}>
               <form action={openNotificationAction.bind(null, n.id)}>
-                <button type="submit" role="menuitem" className="flex w-full gap-2.5 rounded-md px-3 py-2 text-left text-[13px] outline-none hover:bg-[#e7f4eb] focus-visible:bg-[#e7f4eb]">
-                  <span aria-hidden="true" className={`mt-1.5 size-1.5 shrink-0 rounded-full ${n.read ? "" : "bg-[#176b4d]"}`} />
+                <button type="submit" role="menuitem" className="flex w-full gap-2.5 rounded-md px-3 py-2 text-left text-[13px] outline-none hover:bg-[var(--table-hover)] focus-visible:bg-[var(--table-hover)]">
+                  <span aria-hidden="true" className={`mt-1.5 size-1.5 shrink-0 rounded-full ${n.read ? "" : "bg-[var(--accent)]"}`} />
                   <span className="min-w-0">
-                    <span className={n.read ? "text-[#4d6153]" : "font-medium"}>{n.text}</span>
-                    <span className="block text-[11px] text-[#617267]">{ago(n.at)}</span>
+                    <span className={n.read ? "text-[var(--muted)]" : "font-medium"}>{n.text}</span>
+                    <span className="block text-[11px] text-[var(--muted)]">{ago(n.at)}</span>
                   </span>
                 </button>
               </form>
@@ -230,7 +230,7 @@ function NotificationsMenu({ inbox }: { inbox: Inbox }) {
           ))}
         </ul>
       )}
-      <Link href="/notifications" role="menuitem" className="block border-t border-[#e7eee9] px-3 pb-1 pt-2 text-center text-xs font-medium text-[#176b4d] hover:underline">
+      <Link href="/notifications" role="menuitem" className="block border-t border-[var(--border)] px-3 pb-1 pt-2 text-center text-xs font-medium text-[var(--accent)] hover:underline">
         See all notifications
       </Link>
     </Menu>
@@ -375,7 +375,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
             <form action={logoutAction}>
               <button type="submit" role="menuitem" className="mt-1 w-full rounded-md px-3 py-2 text-left text-sm hover:bg-[var(--table-hover)]">Sign out</button>
             </form>
-            <ThemeToggle className="mt-1 w-full justify-center" />
+            <ThemeToggle inMenu className="mt-1 w-full justify-center" />
           </Menu>
         </div>
 
