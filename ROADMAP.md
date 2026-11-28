@@ -74,3 +74,4 @@ The target user is often a founder or founding recruiter adopting their first AT
 - Before planning or proposing work, read this file and the linked issue.
 - Create or update a GitHub issue for any new request, as `AGENTS.md` requires, and link it here when it changes the direction.
 - Do not describe an item as shipped until its issue is closed and its verification passes.
+- Move your issue to In Progress on the roadmap board as soon as you are assigned it, before writing code, and to Done when its pull request merges. Do not leave an issue in Todo while you work on it.
