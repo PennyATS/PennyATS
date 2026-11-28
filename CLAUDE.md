@@ -132,6 +132,8 @@ Later (on the roadmap, not scheduled): email (candidate and team messages, invit
 
 Deferred: interview scheduling with calendar sync, offers and e-sign, job board distribution, Chrome extension, resume parsing, multi-tenant hosting.
 
+Board status: move an issue to In Progress on the PennyATS roadmap board as soon as you are assigned it or start on it, before writing code, and to Done when its PR merges (see [AGENTS.md](AGENTS.md#board-status)). If you cannot update the board, comment on the issue instead.
+
 ## Next up
 
 Milestone 7: polish, docs, demo site, launch. Choosing the license (MIT or AGPL) is part of this; ask before adding one.
