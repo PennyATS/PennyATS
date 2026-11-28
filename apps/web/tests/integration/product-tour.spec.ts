@@ -24,6 +24,7 @@ test("first-run tour, skip, and replay from Settings", async ({ page }) => {
   try {
     await test.step("first sign-in shows the tour once", async () => {
       await page.goto("/login");
+      await page.evaluate(() => sessionStorage.removeItem("pennyats:tour-seen"));
       await page.getByLabel("Email").fill("admin@example.com");
       await page.getByLabel("Password").fill("pennyats-demo");
       await page.getByRole("button", { name: "Sign in" }).click();
@@ -51,7 +52,6 @@ test("first-run tour, skip, and replay from Settings", async ({ page }) => {
       await expect(page.getByTestId("product-tour")).toHaveCount(0);
     });
   } finally {
-    // Always restore so later parallel/serial specs aren't blocked by an open tour.
     await markAdminTourSeen(adminId);
   }
 });

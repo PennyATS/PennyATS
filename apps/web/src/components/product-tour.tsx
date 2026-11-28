@@ -7,6 +7,8 @@ import { tourStepsFor, type TourStep, type TourVariant } from "@/lib/product-tou
 
 type Rect = { top: number; left: number; width: number; height: number };
 
+const SEEN_KEY = "pennyats:tour-seen";
+
 function readRect(selector: string | undefined): Rect | null {
   if (!selector || typeof document === "undefined") return null;
   const el = document.querySelector(selector);
@@ -75,9 +77,17 @@ export function ProductTour({
   const finish = useCallback(async () => {
     if (finishing.current) return;
     finishing.current = true;
+    // Session flag so a soft navigation or failed action does not reopen the tour this tab.
+    try {
+      sessionStorage.setItem(SEEN_KEY, "1");
+    } catch {
+      /* Storage is optional. */
+    }
     setOpen(false);
     try {
       await markTourSeenAction();
+    } catch (err) {
+      console.error("Could not save tour progress:", err);
     } finally {
       finishing.current = false;
     }
@@ -86,6 +96,8 @@ export function ProductTour({
       params.delete("tour");
       const q = params.toString();
       router.replace(q ? `${pathname}?${q}` : pathname);
+    } else {
+      router.refresh();
     }
   }, [pathname, replay, router, searchParams]);
 
@@ -98,7 +110,24 @@ export function ProductTour({
   }, []);
 
   useEffect(() => {
-    if (autoStart || replay) {
+    let seenLocally = false;
+    try {
+      seenLocally = sessionStorage.getItem(SEEN_KEY) === "1";
+    } catch {
+      /* ignore */
+    }
+    if (replay) {
+      try {
+        sessionStorage.removeItem(SEEN_KEY);
+      } catch {
+        /* ignore */
+      }
+      setOpen(true);
+      setIndex(0);
+      navigatedFor.current = null;
+      return;
+    }
+    if (autoStart && !seenLocally) {
       setOpen(true);
       setIndex(0);
       navigatedFor.current = null;
