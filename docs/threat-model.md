@@ -59,7 +59,7 @@ flowchart LR
 
 | ID | Threat | Mitigation (code) | Checked by |
 | --- | --- | --- | --- |
-| T1 | Clickjacking, MIME sniffing, leaking URLs in referrers | Security headers on every response, no `X-Powered-By` (`apps/web/next.config.ts`) | `security.spec.ts` T1 |
+| T1 | Clickjacking, MIME sniffing, leaking URLs in referrers, inline script injection | Security headers on every response, no `X-Powered-By` (`apps/web/next.config.ts`); nonce-based CSP on HTML (`apps/web/src/middleware.ts`) | `security.spec.ts` T1 |
 | T2 | Reaching a protected page, route, or API without signing in | `requireUser()` in every page, action, and route (`lib/auth.ts`); `apiHandler` key lookup (`lib/api/handler.ts`) | `security.spec.ts` T2; `api.spec.ts` authentication |
 | T3 | Session theft or replay; password guessing | Random 256-bit tokens stored as SHA-256, `HttpOnly` + `SameSite=Lax` + `Secure` over HTTPS cookie, server-side revocation on sign-out and deactivation (`lib/auth.ts`); scrypt passwords (`packages/db/src/password.ts`); login rate limit (`lib/rate-limit.ts`) | `security.spec.ts` T3; `password.test.ts`; `rate-limit.test.ts` |
 | T4 | A user reaching jobs, candidates, or admin pages their role doesn't allow (for example an interviewer on another job) | Named permissions with `can()` (`lib/permissions.ts`), job scoping (`visibleJobIds`, `requireJobAccess`), and row-level security as a second layer (`migrations/0026_row_level_security.sql`) | `security.spec.ts` T4; `permissions-matrix.test.ts`; `api.spec.ts`; `rls.spec.ts` |
@@ -77,7 +77,6 @@ flowchart LR
 ## Planned mitigations
 
 - **Encryption at rest and field-level encryption** for the most sensitive fields ([#118](https://github.com/PennyATS/PennyATS/issues/118)). **Planned, not built.** Today candidate data is protected at rest only by the database host's own disk encryption, if the deployer turns it on.
-- **Content Security Policy.** Needs nonces for Next.js inline scripts ([#157](https://github.com/PennyATS/PennyATS/issues/157)).
 - **Two-factor authentication and SSO** ([#103](https://github.com/PennyATS/PennyATS/issues/103), [#104](https://github.com/PennyATS/PennyATS/issues/104)).
 
 ## Accepted risks
@@ -93,7 +92,7 @@ flowchart LR
 Filed as issues so they are tracked:
 
 - Missing security headers: fixed in this change (T1).
-- No Content Security Policy yet: [#157](https://github.com/PennyATS/PennyATS/issues/157).
+- Missing Content Security Policy: addressed with per-request nonces in [#157](https://github.com/PennyATS/PennyATS/issues/157).
 
 ## Test results
 

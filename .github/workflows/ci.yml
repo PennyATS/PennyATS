@@ -126,6 +126,11 @@ jobs:
           done
           exit 1
 
+      - name: Check demo CSP
+        run: |
+          curl -fsSI http://localhost:3000/login | grep -qi "^content-security-policy:.*script-src.*nonce-"
+          node -e 'const fs = require("node:fs"); const html = fs.readFileSync("/tmp/login.html", "utf8"); const scripts = [...html.matchAll(/<script\b([^>]*)>/gi)].filter(([, attrs]) => !/\bsrc=/.test(attrs)); if (!scripts.length || scripts.some(([, attrs]) => !/\bnonce=["\x27][^"\x27]+["\x27]/.test(attrs))) process.exit(1)'
+
       - name: Reset again
         run: $COMPOSE run --rm --no-deps demo-reset sh -c "pnpm demo:reset && pnpm db:app-role"
 
