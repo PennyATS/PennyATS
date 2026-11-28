@@ -6,6 +6,12 @@ Create a detailed GitHub issue for every user prompt about this repository, incl
 
 Each issue must capture the user's request and context, the intended scope, concrete acceptance criteria, and how the result will be verified. Update the issue with material decisions and the final outcome. If issue creation is temporarily unavailable, prepare the issue details and create it as soon as access returns. Link the issue in the response to the user.
 
+## Board status
+
+Move the issue to **In Progress** on the PennyATS roadmap project board as soon as you are assigned it or start on it, before you write any code. Never leave an issue in Todo while you are working on it. Move it to **Done** when its pull request merges and the issue closes. The board statuses are Todo, In Progress, and Done.
+
+If you cannot update the board, comment "Starting work" on the issue and say so in your reply. If you stop before finishing, leave a handoff comment on the issue and keep it In Progress, so the next agent or person knows it was started.
+
 ## Commit attribution
 
 When ChatGPT Codex materially contributes to a commit, keep the human contributor as the primary Git author and add this trailer at the end of the commit message, after a blank line:
