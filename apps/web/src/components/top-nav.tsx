@@ -154,6 +154,22 @@ function Menu({
   );
 }
 
+/** Only same-origin paths from session storage can become recent links. */
+function localRecentHref(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || /[\\\x00-\x1f]/.test(value)) return null;
+  const url = new URL(value, window.location.origin);
+  return url.origin === window.location.origin ? url.pathname + url.search : null;
+}
+
+/** DOM headings may contain user text. Write it as text, never HTML. */
+function RecentLabel({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.textContent = text;
+  }, [text]);
+  return <span ref={ref} />;
+}
+
 /** Pages visited recently in this tab, shown as a trail under the nav. */
 function useRecent(pathname: string) {
   const [recent, setRecent] = useState<{ href: string; label: string }[]>([]);
@@ -161,10 +177,17 @@ function useRecent(pathname: string) {
     // Wait a tick so the new page's heading has rendered.
     const t = setTimeout(() => {
       const label = document.querySelector("main h1")?.textContent?.trim();
-      if (!label) return;
-      const href = window.location.pathname + window.location.search;
+      const href = localRecentHref(window.location.pathname + window.location.search);
+      if (!label || !href) return;
       try {
-        const saved: { href: string; label: string }[] = JSON.parse(sessionStorage.getItem("pennyats:recent") ?? "[]");
+        const raw: unknown = JSON.parse(sessionStorage.getItem("pennyats:recent") ?? "[]");
+        const saved = Array.isArray(raw) ? raw.flatMap((item: unknown) => {
+          if (!item || typeof item !== "object") return [];
+          const entry = item as Record<string, unknown>;
+          const safeHref = localRecentHref(entry.href);
+          const safeLabel = typeof entry.label === "string" ? entry.label.slice(0, 60) : "";
+          return safeHref && safeLabel ? [{ href: safeHref, label: safeLabel }] : [];
+        }) : [];
         const next = [...saved.filter((r) => r.href !== href && r.label !== label), { href, label: label.slice(0, 60) }].slice(-7);
         sessionStorage.setItem("pennyats:recent", JSON.stringify(next));
         setRecent(next);
@@ -425,7 +448,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
             {recent.slice(0, -1).reverse().map((r, i) => (
               <li key={r.href} className="flex min-w-0 items-center gap-1.5">
                 {i > 0 && <span aria-hidden="true">•</span>}
-                <Link href={r.href} className="truncate font-medium text-[var(--accent)] hover:underline">{r.label}</Link>
+                <Link href={r.href} className="truncate font-medium text-[var(--accent)] hover:underline"><RecentLabel text={r.label} /></Link>
               </li>
             ))}
           </ol>
