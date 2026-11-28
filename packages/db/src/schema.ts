@@ -280,6 +280,29 @@ export const applications = pgTable(
   ],
 );
 
+/** Voluntary applicant self-identification. Never joined into hiring views, reports, or AI input. */
+export const candidateEeoResponses = pgTable("candidate_eeo_responses", {
+  candidateId: uuid("candidate_id").primaryKey().references(() => candidates.id, { onDelete: "cascade" }),
+  gender: text("gender"),
+  raceEthnicity: text("race_ethnicity"),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Minimal request ledger: no names or email addresses survive a candidate deletion. */
+export const privacyRequests = pgTable("privacy_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  candidateId: uuid("candidate_id").references(() => candidates.id, { onDelete: "set null" }),
+  kind: text("kind").notNull(),
+  status: text("status").notNull().default("open"),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+}, (t) => [
+  index("privacy_requests_status_due_idx").on(t.status, t.dueAt),
+  check("privacy_requests_kind_check", sql`${t.kind} in ('access', 'deletion')`),
+  check("privacy_requests_status_check", sql`${t.status} in ('open', 'completed', 'denied')`),
+]);
+
 /**
  * Anonymous careers-page completion funnel (job page views, apply starts, submits).
  * No candidate details — counters only. Cascades when the job is deleted.

@@ -35,6 +35,7 @@ export function actorFlags(user: Actor & { id: string }): Ctx["actor"] {
   if (can(user, "jobs.view_confidential")) flags.push("view_confidential");
   if (can(user, "scorecards.view_all")) flags.push("view_all_scorecards");
   if (can(user, "notes.phone_screen.read")) flags.push("phone_screen_read");
+  if (can(user, "privacy.export") || can(user, "privacy.delete")) flags.push("privacy_requests");
   return { id: user.id, flags };
 }
 

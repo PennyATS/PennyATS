@@ -6,6 +6,7 @@ import {
   auditLog,
   candidates,
   candidateAvailabilityWindows,
+  candidateEeoResponses,
   emails,
   interviewInterviewers,
   interviews,
@@ -18,6 +19,7 @@ import {
   users,
 } from "@pennyats/db";
 import { db } from "./db";
+import { asSystem } from "./db-context";
 import { readPrivacySettings, retentionCutoff, type PrivacySettings } from "./privacy-rules";
 import { openSchedulingBody } from "./scheduling-secrets";
 import { storage } from "./storage";
@@ -147,6 +149,9 @@ export async function exportCandidate(candidateId: string) {
     .where(eq(applications.candidateId, candidateId))
     .orderBy(asc(applications.appliedAt));
   const appIds = apps.map((a) => a.id);
+  // The EEO table is system-only under RLS. This one read is used only after the
+  // caller has checked privacy.export; hiring views and API serializers never join it.
+  const [eeo] = await asSystem(() => db().select().from(candidateEeoResponses).where(eq(candidateEeoResponses.candidateId, candidateId)));
 
   const loop = appIds.length
     ? await db()
@@ -228,6 +233,7 @@ export async function exportCandidate(candidateId: string) {
   return {
     exportedAt: new Date().toISOString(),
     profile: { ...profile, resumeOnFile: Boolean(resumeKey) },
+    voluntaryEeo: eeo ?? null,
     applications: apps.map(({ id, ...a }) => ({
       ...a,
       scorecards: cards.filter((c) => c.applicationId === id).map(({ applicationId, ...c }) => c),

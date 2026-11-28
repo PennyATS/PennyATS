@@ -75,6 +75,7 @@ export default async function CareerJobPage({ params }: { params: Promise<{ slug
           notice={{ text: privacy.noticeText, url: privacy.noticeUrl, requireConsent: privacy.requireConsent }}
           maxResume={resumeSizeLabel()}
           jobId={job.id}
+          eeoEnabled={process.env.EEO_COLLECTION_ENABLED === "true"}
         />
       </section>
     </>

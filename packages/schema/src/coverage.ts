@@ -221,4 +221,6 @@ export const NOT_IN_V1: Record<string, string> = {
   webhook_deliveries: "Delivery log.",
   careers_funnel_events: "Anonymous careers apply-funnel counters for this instance, not hiring records.",
   user_onboarding: "Per-user tour and checklist dismissal. Not hiring data; does not reference candidates.",
+  candidate_eeo_responses: "Sensitive voluntary self-identification is excluded from workspace transfers; candidate access export handles it separately.",
+  privacy_requests: "Operational request ledger for this instance, with due dates and status; not hiring records.",
 };

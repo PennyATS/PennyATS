@@ -637,6 +637,7 @@ export default async function CandidatePage({
                 </a>{" "}
                 <span className="muted">for a data access request.</span>
               </p>
+              <p className="mt-2"><Link className="link" href="/compliance/requests">Track access and deletion requests</Link></p>
               <ActionForm action={deleteCandidateAction.bind(null, candidate.id)} className="inset mt-4 max-w-xl space-y-3">
                 <h3 className="font-medium">Delete permanently</h3>
                 <p className="muted">

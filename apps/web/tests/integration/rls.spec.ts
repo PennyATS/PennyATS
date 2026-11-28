@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
-import { applicationNotes, applications, jobs, postgres, scorecards, stages } from "@pennyats/db";
+import { applicationNotes, applications, candidateEeoResponses, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "@playwright/test";
 import { db, seededUsers } from "./api-helpers";
 
@@ -36,6 +36,7 @@ let otherJob = "";
 let theirApp = "";
 let otherApp = "";
 let otherCandidate = "";
+let eeoCandidate = "";
 let confidentialJob = "";
 
 test.beforeAll(async () => {
@@ -54,6 +55,7 @@ test.beforeAll(async () => {
   theirApp = withCards.map((r) => r.id).find((id) => !mine.some((m) => m.applicationId === id)) ?? withCards[0].id;
   const [o] = await db.select({ id: applications.id, candidateId: applications.candidateId }).from(applications).where(eq(applications.jobId, otherJob)).limit(1);
   otherApp = o.id;
+  eeoCandidate = o.candidateId;
   // A candidate who only applied to the other job.
   const onlyOther = await db
     .select({ candidateId: applications.candidateId })
@@ -90,6 +92,32 @@ test("with no acting user and no system flag, every protected table is empty", a
   expect(rows[0]).toEqual({ candidates: 0, applications: 0, scorecards: 0, jobs: 0 });
   const system = await as({ actorId: null, flags: ["system"] }, (sql) => sql`select count(*)::int as n from applications`);
   expect(system[0].n).toBeGreaterThan(0);
+});
+
+test("voluntary EEO is system-only; request ledger needs the privacy flag", async () => {
+  const requestId = randomUUID();
+  await db.insert(candidateEeoResponses).values({ candidateId: eeoCandidate, gender: "Woman" }).onConflictDoUpdate({ target: candidateEeoResponses.candidateId, set: { gender: "Woman" } });
+  await db.insert(privacyRequests).values({ id: requestId, candidateId: eeoCandidate, kind: "access", dueAt: new Date(Date.now() + 86400000) });
+  try {
+    for (const actor of [
+      { actorId: people.interviewer.id, flags: INTERVIEWER },
+      { actorId: people.recruiter.id, flags: RECRUITER },
+      { actorId: people.admin.id, flags: ADMIN },
+    ]) {
+      const rows = await as(actor, (sql) => sql`select count(*)::int as n from candidate_eeo_responses`);
+      expect(rows[0].n).toBe(0);
+      const requests = await as(actor, (sql) => sql`select count(*)::int as n from privacy_requests where id = ${requestId}`);
+      expect(requests[0].n).toBe(0);
+      await expect(as(actor, (sql) => sql`insert into candidate_eeo_responses (candidate_id, gender) values (${randomUUID()}, 'Man')`)).rejects.toThrow(/row-level security|foreign key/);
+    }
+    const authorized = await as({ actorId: people.admin.id, flags: [...ADMIN, "privacy_requests"] }, (sql) => sql`select count(*)::int as n from privacy_requests where id = ${requestId}`);
+    expect(authorized[0].n).toBe(1);
+    const system = await as({ actorId: null, flags: ["system"] }, (sql) => sql`select gender from candidate_eeo_responses where candidate_id = ${eeoCandidate}`);
+    expect(system[0].gender).toBe("Woman");
+  } finally {
+    await db.delete(privacyRequests).where(eq(privacyRequests.id, requestId));
+    await db.delete(candidateEeoResponses).where(eq(candidateEeoResponses.candidateId, eeoCandidate));
+  }
 });
 
 test("interviewer: only their jobs, for reads and writes", async () => {

@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useId, useRef } from "react";
 import { Field, SubmitButton, type FormAction } from "@/components/form";
+import { EEO_GENDERS, EEO_RACE_ETHNICITIES } from "@/lib/eeo";
 
 type Notice = { text: string | null; url: string | null; requireConsent: boolean };
 
@@ -10,11 +11,13 @@ export function ApplyForm({
   notice,
   maxResume,
   jobId,
+  eeoEnabled,
 }: {
   action: FormAction;
   notice: Notice;
   maxResume: string;
   jobId: string;
+  eeoEnabled: boolean;
 }) {
   const [state, formAction] = useActionState(action, undefined);
   const started = useRef(false);
@@ -81,6 +84,27 @@ export function ApplyForm({
         <Field label="LinkedIn URL" name="linkedinUrl" type="url" placeholder="https://www.linkedin.com/in/..." />
         <Field label="Location" name="location" autoComplete="address-level2" />
       </fieldset>
+
+      {eeoEnabled && (
+        <fieldset className="space-y-3 border-0 p-0">
+          <legend className="text-sm font-semibold">Voluntary demographic information</legend>
+          <p className="muted text-sm">You may skip these questions. Your answers are stored separately, excluded from hiring review screens, and not used by PennyATS to decide your application.</p>
+          <div>
+            <label className="label" htmlFor="eeoGender">Gender</label>
+            <select id="eeoGender" name="eeoGender" className="input" defaultValue="">
+              <option value="">Prefer not to answer</option>
+              {EEO_GENDERS.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="eeoRaceEthnicity">Race or ethnicity</label>
+            <select id="eeoRaceEthnicity" name="eeoRaceEthnicity" className="input" defaultValue="">
+              <option value="">Prefer not to answer</option>
+              {EEO_RACE_ETHNICITIES.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </div>
+        </fieldset>
+      )}
 
       <fieldset className="space-y-3 border-0 p-0">
         <legend className="mb-1 text-sm font-semibold">Resume</legend>

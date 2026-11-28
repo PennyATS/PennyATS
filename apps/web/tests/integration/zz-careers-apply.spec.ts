@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { createDb, jobs } from "@pennyats/db";
+import { candidateEeoResponses, candidates, createDb, jobs } from "@pennyats/db";
 import { expect, test } from "@playwright/test";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
@@ -32,10 +32,15 @@ test("careers apply works on a phone-sized viewport with labeled fields", async 
 
   await page.getByLabel("Full name").fill(name);
   await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Gender").selectOption("Woman");
+  await page.getByLabel("Race or ethnicity").selectOption("Asian");
   await page.getByRole("button", { name: "Submit application" }).click();
 
   await expect(page.getByRole("heading", { name: "Application received", level: 3 })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Thanks for applying");
+  const [candidate] = await db.select({ id: candidates.id }).from(candidates).where(eq(candidates.email, email));
+  const [eeo] = await db.select().from(candidateEeoResponses).where(eq(candidateEeoResponses.candidateId, candidate.id));
+  expect(eeo).toMatchObject({ gender: "Woman", raceEthnicity: "Asian" });
 });
 
 test("desktop careers apply still works", async ({ page }) => {
