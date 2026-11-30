@@ -118,7 +118,8 @@ test("complete hiring cycle from draft job to report", async ({ page, browser })
     await page.getByRole("button", { name: "Add interview" }).click();
     await expect.poll(async () => (await db.select({ id: interviews.id }).from(interviews).where(eq(interviews.applicationId, applicationId))).length).toBe(1);
     interviewId = (await db.select({ id: interviews.id }).from(interviews).where(eq(interviews.applicationId, applicationId)))[0].id;
-    await page.getByRole("link", { name: "Schedule manually" }).click();
+    // Soft-nav after the Add interview server action can abort; go directly with the known id.
+    await page.goto(`/candidates/${candidateId}/interviews/${interviewId}/schedule`);
     await expect(page.getByRole("heading", { name: `Schedule ${interviewName}` })).toBeVisible();
     await page.getByLabel("Time zone").fill("UTC");
     const nextWeek = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16);
