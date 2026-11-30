@@ -11,6 +11,8 @@ export interface FileStorage {
   get(key: string): Promise<Uint8Array | null>;
   /** Remove a file. Missing files are ignored, so deletes can be retried safely. */
   delete(key: string): Promise<void>;
+  /** Exercise a private write/read/delete round trip against the configured storage. */
+  check(): Promise<void>;
 }
 
 const KEY_PATTERN = /^[0-9a-f-]{36}\.[a-z]{2,5}$/;
@@ -38,6 +40,17 @@ class LocalDiskStorage implements FileStorage {
   async delete(key: string): Promise<void> {
     if (!KEY_PATTERN.test(key)) return;
     await rm(path.join(this.dir, key), { force: true });
+  }
+
+  async check(): Promise<void> {
+    await mkdir(this.dir, { recursive: true });
+    const marker = path.join(this.dir, `.pennyats-health-${randomUUID()}`);
+    try {
+      await writeFile(marker, "ok", { flag: "wx", mode: 0o600 });
+      if ((await readFile(marker, "utf8")) !== "ok") throw new Error("Storage read failed.");
+    } finally {
+      await rm(marker, { force: true });
+    }
   }
 }
 
