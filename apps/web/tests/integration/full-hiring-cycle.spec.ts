@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { asc, eq } from "drizzle-orm";
 import { activity, applications, candidates, createDb, interviews, jobs, scorecards, stages, users } from "@pennyats/db";
 import { expect, test, type Page } from "@playwright/test";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
-const proofDir = fileURLToPath(new URL("../../../../docs/screenshots/hiring-cycle/", import.meta.url));
+const proofDir = resolve(process.cwd(), "../../docs/screenshots/hiring-cycle");
 
 async function proof(page: Page, name: string) {
   await mkdir(proofDir, { recursive: true });
