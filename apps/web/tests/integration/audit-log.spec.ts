@@ -6,6 +6,7 @@ import {
   jobs,
   roleIdFor,
   roles,
+  settings,
   userOnboarding,
   users,
 } from "@pennyats/db";
@@ -201,7 +202,8 @@ test("records access, auth, settings, and confidentiality audit events without s
     await admin.goto("/settings/audit");
     await admin.getByLabel("Confirm permanent deletion of expired audit entries").check();
     await admin.getByRole("button", { name: "Purge expired audit entries" }).click();
-    await expect(admin.locator("main")).toContainText("Deleted");
+    // "Deleted" alone matches other audit-table labels (e.g. "Deleted a candidate").
+    await expect(admin.getByRole("status")).toContainText(/Deleted \d+ expired/);
 
     const remainingOld = await db
       .select({ id: auditLog.id })
@@ -209,6 +211,7 @@ test("records access, auth, settings, and confidentiality audit events without s
       .where(and(eq(auditLog.id, oldEntry.id)));
     expect(remainingOld).toHaveLength(0);
   } finally {
+    await db.delete(settings).where(eq(settings.key, "company"));
     await admin.context().close();
     await recruiter.context().close();
     await headOfTalent.context().close();
