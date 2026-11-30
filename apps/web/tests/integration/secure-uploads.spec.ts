@@ -19,7 +19,8 @@ test("a PDF filename and MIME header cannot disguise non-PDF resume bytes", asyn
     name: "spoofed.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html>not a resume</html>"),
   });
   await page.getByRole("button", { name: candidate.resumeKey ? "Replace resume" : "Upload resume" }).click();
-  await expect(page.getByRole("alert")).toContainText("Resume content does not match");
+  await expect(page.getByRole("alert").filter({ hasText: "Resume content does not match" }))
+    .toContainText("Resume content does not match");
   const [after] = await db.select({ resumeKey: candidates.resumeKey }).from(candidates)
     .where(eq(candidates.id, candidate.id));
   expect(after.resumeKey).toBe(candidate.resumeKey);
