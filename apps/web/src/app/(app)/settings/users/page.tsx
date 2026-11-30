@@ -4,7 +4,7 @@ import { ActionForm, Field, SubmitButton } from "@/components/form";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ROLE_PRESETS, ROLES, canAssignRole, can, isRole, roleName, type Role } from "@/lib/permissions";
-import { createInviteAction, createPasswordResetAction, revokeInviteAction, updateUserAction } from "./actions";
+import { createInviteAction, createPasswordResetAction, revokeInviteAction, revokeUserSessionsAction, updateUserAction } from "./actions";
 
 export default async function UsersPage() {
   const me = await requireUser("users.invite");
@@ -81,6 +81,14 @@ export default async function UsersPage() {
                   {u.active && (
                     <ActionForm action={createPasswordResetAction.bind(null, u.id)} className="space-y-1 break-all">
                       <SubmitButton variant="secondary">Send or create reset link</SubmitButton>
+                    </ActionForm>
+                  )}
+                  {u.active && u.id !== me.id && (
+                    <ActionForm action={revokeUserSessionsAction.bind(null, u.id)} className="space-y-2">
+                      <label className="flex items-center gap-1 text-xs">
+                        <input type="checkbox" name="confirm" /> Confirm sign-out
+                      </label>
+                      <SubmitButton variant="secondary">Sign out all sessions</SubmitButton>
                     </ActionForm>
                   )}
                 </div>}

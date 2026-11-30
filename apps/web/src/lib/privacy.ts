@@ -56,7 +56,9 @@ export type AuditAction =
   | "api_write"
   | "workspace_exported"
   | "workspace_imported"
-  | "team_role_changed";
+  | "team_role_changed"
+  | "session_revoked"
+  | "user_sessions_revoked";
 
 /**
  * Permanently delete candidates and everything attached to them: applications, stage

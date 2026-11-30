@@ -2,7 +2,7 @@
 
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { invites, passwordResets, roleIdFor, roles, sessions, users } from "@pennyats/db";
+import { auditLog, invites, passwordResets, roleIdFor, roles, sessions, users } from "@pennyats/db";
 import type { FormState } from "@/components/form";
 import { hashToken, newToken, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -13,6 +13,23 @@ import { field, isEmail, isUuid, normalizeEmail } from "@/lib/validation";
 
 const INVITE_DAYS = 7;
 const RESET_HOURS = 24;
+
+/** Administrators can end another person's sessions without changing that account. */
+export async function revokeUserSessionsAction(userId: string, _: FormState, form: FormData): Promise<FormState> {
+  const admin = await requireUser("users.manage");
+  if (isDemoMode()) return { error: DEMO_BLOCKED };
+  if (!isUuid(userId) || userId === admin.id) return { error: "Use Active sessions to manage your own sign-ins." };
+  if (form.get("confirm") !== "on") return { error: "Confirm that you want to sign out this user." };
+  const removed = await db().transaction(async (tx) => {
+    const rows = await tx.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
+    if (rows.length) await tx.insert(auditLog).values({
+      action: "user_sessions_revoked", actorId: admin.id, data: { targetUserId: userId, count: rows.length },
+    });
+    return rows.length;
+  });
+  revalidatePath("/settings/users");
+  return { message: removed ? `Signed out ${removed} session${removed === 1 ? "" : "s"}.` : "No active sessions were found." };
+}
 
 /** Creates an invite, emailing it when SMTP is available and returning a manual fallback. */
 export async function createInviteAction(_: FormState, form: FormData): Promise<FormState> {
