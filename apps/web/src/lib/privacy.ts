@@ -30,6 +30,7 @@ import {
   type AuditAction,
   type AuditRetentionSettings,
 } from "./audit";
+import { openSensitiveField } from "./field-encryption";
 import { storage } from "./storage";
 
 // No Next.js imports in this file: the scheduled purge script (scripts/privacy-purge.mts) uses it too.
@@ -288,7 +289,13 @@ export async function exportCandidate(candidateId: string) {
   return {
     exportedAt: new Date().toISOString(),
     profile: { ...profile, resumeOnFile: Boolean(resumeKey) },
-    voluntaryEeo: eeo ?? null,
+    voluntaryEeo: eeo ? {
+      ...eeo,
+      gender: eeo.gender
+        ? openSensitiveField(eeo.gender, { candidateId, field: "eeo.gender" }) : null,
+      raceEthnicity: eeo.raceEthnicity
+        ? openSensitiveField(eeo.raceEthnicity, { candidateId, field: "eeo.raceEthnicity" }) : null,
+    } : null,
     applications: apps.map(({ id, ...a }) => ({
       ...a,
       scorecards: cards.filter((c) => c.applicationId === id).map(({ applicationId, ...c }) => c),

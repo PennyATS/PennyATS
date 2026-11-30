@@ -33,6 +33,12 @@ export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/** Hash of this request's session cookie; never expose the bearer token to a page. */
+export async function currentSessionId(): Promise<string | null> {
+  const token = (await cookies()).get(COOKIE)?.value;
+  return token ? hashToken(token) : null;
+}
+
 // Mark the cookie Secure when the app is served over https. Self-hosters testing on
 // plain http (e.g. `next start` on localhost) would otherwise be unable to sign in.
 const secureCookie = (process.env.APP_URL ?? "").startsWith("https://");

@@ -63,6 +63,12 @@ The target user is often a founder or founding recruiter adopting their first AT
 - [#132](https://github.com/PennyATS/PennyATS/issues/132) First-run setup wizard for email, calendar, and AI, with Test buttons and skippable steps. The checklist (Admin, Setup checklist, and a card on Home) is built with a browser test; a timed run by a first-time user is still to do.
 - [#146](https://github.com/PennyATS/PennyATS/issues/146) First-sign-in product tour and hiring steps on the setup checklist, replayable from Help and Settings.
 
+## 7. Production readiness and long-term support
+
+[#176](https://github.com/PennyATS/PennyATS/issues/176) coordinates evidence-backed security and disaster recovery work for self-hosted deployments with real candidate data. It extends encryption [#118](https://github.com/PennyATS/PennyATS/issues/118) and account security [#103](https://github.com/PennyATS/PennyATS/issues/103), and adds focused tracks for [secure uploads and private storage #180](https://github.com/PennyATS/PennyATS/issues/180), [complete backups and verified recovery #177](https://github.com/PennyATS/PennyATS/issues/177), [operational readiness #179](https://github.com/PennyATS/PennyATS/issues/179), and [integrated security and recovery evidence #178](https://github.com/PennyATS/PennyATS/issues/178). The [production-readiness gap analysis](docs/production-readiness.md) records current evidence and limits. The hiring-cycle proof matrix remains in [#125](https://github.com/PennyATS/PennyATS/issues/125); compliance support in [#122](https://github.com/PennyATS/PennyATS/issues/122) is shipped.
+
+Work ships in separately reviewed PRs. A capability is described as implemented and verified only after its code, tests, and deployment assumptions are checked. Self-hosters retain control of keys, storage, backup destinations, and monitoring. No cloud provider, external telemetry, or AI service is required.
+
 ## Already on the roadmap
 
 - Access and administration: [#93](https://github.com/PennyATS/PennyATS/issues/93) to [#105](https://github.com/PennyATS/PennyATS/issues/105)

@@ -123,7 +123,7 @@ test("records access, auth, settings, and confidentiality audit events without s
 
     // 4. Settings change records key + before/after.
     await admin.goto("/settings/email");
-    await admin.getByLabel("Company name").fill(`Audit Co ${randomUUID().slice(0, 4)}`);
+    await admin.getByRole("textbox", { name: "Company name" }).fill(`Audit Co ${randomUUID().slice(0, 4)}`);
     await admin.getByRole("button", { name: "Save" }).click();
     await expect(admin.locator("main")).toContainText("Company name saved.");
 

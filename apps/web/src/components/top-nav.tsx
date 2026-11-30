@@ -334,6 +334,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
       dataTour: "nav-admin",
       match: (p) => p.startsWith("/settings"),
       items: [
+        { href: "/settings/sessions", label: "Active sessions", icon: "settings" },
         { href: "/settings/calendar", label: "Google Calendar", icon: "settings" },
         ...(!canAdmin && can(user, "users.invite") ? [{ href: "/settings/users", label: "Users and invites", icon: "candidates" as const }] : []),
         ...(!canAdmin && can(user, "audit.view") ? [{ href: "/settings/audit", label: "Audit log", icon: "settings" as const }] : []),

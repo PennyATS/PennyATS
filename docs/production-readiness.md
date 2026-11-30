@@ -1,0 +1,51 @@
+# Production readiness: evidence and gaps
+
+This is a starting inventory for [#176](https://github.com/PennyATS/PennyATS/issues/176), not a production certification or a promise of uptime. It records what the repository currently shows and what still needs implementation or an isolated deployment test. [The threat model](threat-model.md) and [security policy](../SECURITY.md) remain the source for threat assumptions and private vulnerability reporting. Do not put exploit details in public issues.
+
+## Coordination
+
+- [#122](https://github.com/PennyATS/PennyATS/issues/122) is closed. Its EEO isolation, request tracking, and [compliance guide](compliance.md) are existing work to preserve.
+- [#125](https://github.com/PennyATS/PennyATS/issues/125) owns the hiring-cycle browser scenario, screenshots, and its coverage matrix. Security and recovery tests belong in their own files and PRs. Shared CI or documentation edits need coordination with that PR.
+- [#157](https://github.com/PennyATS/PennyATS/issues/157) is closed; the nonce-based CSP extends the existing security headers. Review its behavior on supported deployment paths when the integrated suite runs.
+
+## Sensitive data and recovery assets
+
+| Data or asset | Why it needs protection | Current protection and decision to make |
+| --- | --- | --- |
+| Candidate contact details and searchable resume text | Identifies applicants and appears in search, exports, and integrations | Role/job access and RLS apply. Selective field encryption in #118 must preserve authorized search and export. |
+| Resume and attachment bytes | Untrusted content and personal data on persistent storage | Private local disk keys and authorized download exist. #180 covers validation, scanning, quarantine, and storage portability. |
+| Interview notes, phone screens, scorecards, and compensation | Sensitive hiring decisions and pay information | Named permissions and RLS apply. #118 must classify fields before choosing encryption. |
+| Voluntary EEO responses | Special-purpose, sensitive responses | #122 stores them separately from hiring records; the integrated review must verify they stay outside reviewer, API, export-for-hiring, and AI paths. |
+| Sessions, reset tokens, API keys, OAuth tokens, and webhook secrets | Can grant access or act on connected systems | Session/reset/API tokens are hashed; selected recoverable secrets are encrypted with AUTH_SECRET. #103 and #118 cover remaining lifecycle and key-rotation work. |
+| Database, uploads, configuration, keys, and exports | Together form the recoverable instance | Manual backup guidance exists. #177 must define a complete consistent set and verify restoration. |
+
+## Capability matrix
+
+“Implemented; verification pending” means code or a documented path exists, but this initiative has not completed an isolated end-to-end check. “Host/operator responsibility” identifies a deployment control that application code cannot supply by itself.
+
+| Capability | Current state | Evidence and next check |
+| --- | --- | --- |
+| Named permissions and job-scoped access | Implemented; verification pending | `apps/web/src/lib/permissions.ts`, `apps/web/src/lib/auth.ts`, and `apps/web/tests/integration/security.spec.ts`; exercise role and job boundaries after new features. |
+| PostgreSQL row-level security | Implemented; verification pending | [RLS guide](rls.md), `packages/db/migrations/0026_row_level_security.sql`, and `apps/web/tests/integration/rls.spec.ts`; check each new data table and restricted app-role run. |
+| Security headers and Content Security Policy | Implemented; verification pending | `apps/web/src/middleware.ts`, `apps/web/next.config.ts`, [#157](https://github.com/PennyATS/PennyATS/issues/157), and the security suite. |
+| Supply-chain release evidence | Implemented; verification pending | [Release verification](../SECURITY.md#verifying-a-release) and CI workflows; inspect an actual published release artifact. |
+| Privacy tools and EEO isolation | Implemented; verification pending | `apps/web/src/lib/privacy.ts`, [compliance guide](compliance.md), and [#122](https://github.com/PennyATS/PennyATS/issues/122); rerun disposable-database isolation tests after encryption changes. |
+| TLS in transit and database/disk encryption at rest | Host/operator responsibility | [Deployment guide](deploy.md#https-and-network-access) requires a TLS reverse proxy; storage and database encryption depend on the chosen host. #118 should make requirements and verification explicit. |
+| Selective candidate field encryption and key rotation | Planned | [#118](https://github.com/PennyATS/PennyATS/issues/118). Existing recoverable secret encryption with AUTH_SECRET is narrower than candidate-data encryption. |
+| MFA, session inventory, revocation controls, configurable expiry | Planned or partial | [#103](https://github.com/PennyATS/PennyATS/issues/103). `apps/web/src/lib/auth.ts` has hashed session tokens and expiry; the account-security lifecycle still needs review and implementation. |
+| Upload validation and private downloads | Implemented; verification pending | `apps/web/src/lib/validation.ts`, `apps/web/src/lib/storage.ts`, and `apps/web/src/app/api/resumes/[id]/route.ts`; test every upload entry point and unauthorized download. |
+| Malware scanning, quarantine, and S3-compatible storage | Planned | [#180](https://github.com/PennyATS/PennyATS/issues/180). Files currently use local persistent disk; no scanner or quarantine status is shown in the current storage path. |
+| Database connectivity health | Implemented; verification pending | `apps/web/src/app/api/health/route.ts` returns only `ok` and checks `select 1`; simulate failure without exposing infrastructure details. |
+| Storage, scanner, backup, and job readiness/alerts | Planned | [#179](https://github.com/PennyATS/PennyATS/issues/179). Keep public health output minimal and telemetry optional. |
+| Complete scheduled backup with verified restore | Planned | [#177](https://github.com/PennyATS/PennyATS/issues/177). [Current guidance](deploy.md#persistent-data-and-backups) covers manual `pg_dump` and an upload archive, with writes paused for consistency. |
+| Integrated security and recovery evidence | Planned | [#178](https://github.com/PennyATS/PennyATS/issues/178); separate from #125's product-flow proof. |
+
+## Dependencies and verification order
+
+1. Extend [#118](https://github.com/PennyATS/PennyATS/issues/118) with a field inventory and key design before migrating data. Decide which fields must remain searchable, reportable, or exportable. Version ciphertext and test old-key reads, rotation, and lost-key limits.
+2. Extend [#103](https://github.com/PennyATS/PennyATS/issues/103) without changing the permission model or blocking future SSO. Test MFA enrollment/recovery, revocation, password reset, and privilege boundaries with disposable accounts.
+3. Implement [#180](https://github.com/PennyATS/PennyATS/issues/180) before downstream resume parsing or indexing depends on unscanned uploads. Test with synthetic files and EICAR only.
+4. Implement [#177](https://github.com/PennyATS/PennyATS/issues/177) against a fresh isolated instance. Include database, upload bytes, schema/app version, configuration, and recoverable keys in a manifest; verify relationships and file hashes after restore. Measure RPO and RTO before publishing targets. Never automatically overwrite production.
+5. Expose only safe operational signals from [#179](https://github.com/PennyATS/PennyATS/issues/179), then run [#178](https://github.com/PennyATS/PennyATS/issues/178) across the completed controls.
+
+Each focused PR should record its test command, environment, CI result, and known limitation on its issue. Production operators must configure TLS, private database and storage access, encryption at rest, off-host encrypted backup destinations, key custody, retention, alerts, and restore drills for their own infrastructure. The application must remain usable without an external AI, scanner, key manager, or telemetry provider; where a configured safety check is required and unavailable, its failure behavior must be explicit.
