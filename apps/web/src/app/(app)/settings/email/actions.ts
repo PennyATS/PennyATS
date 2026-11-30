@@ -15,8 +15,8 @@ export async function testSmtpAction(_: FormState): Promise<FormState> {
 }
 
 export async function saveCompanyNameAction(_: FormState, form: FormData): Promise<FormState> {
-  await requireUser("settings.manage");
-  await saveCompanyName(field(form, "companyName", 120));
+  const admin = await requireUser("settings.manage");
+  await saveCompanyName(field(form, "companyName", 120), admin.id);
   revalidatePath("/settings/email");
   return { message: "Company name saved." };
 }

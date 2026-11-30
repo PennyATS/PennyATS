@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { settings } from "@pennyats/db";
 import { getCompanyName } from "./candidate-email";
 import { db } from "./db";
+import { saveAuditedSetting } from "./privacy";
 import { storage } from "./storage";
 
 const KEY = "careers_branding";
@@ -78,12 +79,12 @@ export async function getCareersBranding(): Promise<CareersBranding> {
   return readBranding(row?.value);
 }
 
-export async function saveCareersBranding(next: CareersBranding): Promise<void> {
+export async function saveCareersBranding(
+  next: CareersBranding,
+  actorId: string | null = null,
+): Promise<void> {
   const value = { accent: next.accent, logoKey: next.logoKey };
-  await db()
-    .insert(settings)
-    .values({ key: KEY, value })
-    .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+  await saveAuditedSetting(KEY, value, actorId);
 }
 
 export async function loadCareersBrandingView(): Promise<CareersBrandingView> {
@@ -95,17 +96,21 @@ export async function loadCareersBrandingView(): Promise<CareersBrandingView> {
   };
 }
 
-export async function replaceCareersLogo(bytes: Uint8Array, extension: string): Promise<string> {
+export async function replaceCareersLogo(
+  bytes: Uint8Array,
+  extension: string,
+  actorId: string | null = null,
+): Promise<string> {
   const current = await getCareersBranding();
   const key = await storage.put(bytes, extension);
-  await saveCareersBranding({ ...current, logoKey: key });
+  await saveCareersBranding({ ...current, logoKey: key }, actorId);
   if (current.logoKey) await storage.delete(current.logoKey);
   return key;
 }
 
-export async function clearCareersLogo(): Promise<void> {
+export async function clearCareersLogo(actorId: string | null = null): Promise<void> {
   const current = await getCareersBranding();
-  await saveCareersBranding({ ...current, logoKey: null });
+  await saveCareersBranding({ ...current, logoKey: null }, actorId);
   if (current.logoKey) await storage.delete(current.logoKey);
 }
 

@@ -48,12 +48,20 @@ export async function createInviteAction(_: FormState, form: FormData): Promise<
   if (existing) return { error: "That person already has an account." };
 
   const token = newToken();
-  await db().insert(invites).values({
-    tokenHash: hashToken(token),
-    email,
-    roleId: await roleIdFor(db(), role),
-    invitedBy: admin.id,
-    expiresAt: new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000),
+  const roleId = await roleIdFor(db(), role);
+  await db().transaction(async (tx) => {
+    await tx.insert(invites).values({
+      tokenHash: hashToken(token),
+      email,
+      roleId,
+      invitedBy: admin.id,
+      expiresAt: new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000),
+    });
+    await tx.insert(auditLog).values({
+      action: "user_invited",
+      actorId: admin.id,
+      data: { email, role },
+    });
   });
   revalidatePath("/settings/users");
 
@@ -77,21 +85,31 @@ export async function revokeInviteAction(inviteId: string): Promise<void> {
   const user = await requireUser("users.invite");
   if (!isUuid(inviteId)) return;
   const [invite] = await db()
-    .select({ role: roles.key })
+    .select({ role: roles.key, email: invites.email })
     .from(invites)
     .innerJoin(roles, eq(roles.id, invites.roleId))
     .where(eq(invites.id, inviteId));
   // Same rule as inviting: only invites to roles this person could have created.
   if (!invite || !isRole(invite.role) || !canAssignRole(user, invite.role)) return;
-  await db()
-    .delete(invites)
-    .where(and(eq(invites.id, inviteId), isNull(invites.acceptedAt)));
+  await db().transaction(async (tx) => {
+    const deleted = await tx
+      .delete(invites)
+      .where(and(eq(invites.id, inviteId), isNull(invites.acceptedAt)))
+      .returning({ id: invites.id });
+    if (deleted.length > 0) {
+      await tx.insert(auditLog).values({
+        action: "user_invite_revoked",
+        actorId: user.id,
+        data: { email: invite.email, role: invite.role },
+      });
+    }
+  });
   revalidatePath("/settings/users");
 }
 
 /** Generate a one-time reset link for an active user; any older link is revoked. */
 export async function createPasswordResetAction(userId: string, _: FormState, _form: FormData): Promise<FormState> {
-  await requireUser("users.manage");
+  const admin = await requireUser("users.manage");
   // Demo visitors share accounts, so nobody may lock the others out or add real people.
   if (isDemoMode()) return { error: DEMO_BLOCKED };
   if (!isUuid(userId)) return { error: "User not found." };
@@ -107,6 +125,11 @@ export async function createPasswordResetAction(userId: string, _: FormState, _f
       tokenHash: hashToken(token),
       userId,
       expiresAt: new Date(Date.now() + RESET_HOURS * 60 * 60 * 1000),
+    });
+    await tx.insert(auditLog).values({
+      action: "password_reset_issued",
+      actorId: admin.id,
+      data: { targetUserId: user.id, email: user.email },
     });
     return user;
   });
@@ -130,7 +153,7 @@ export async function createPasswordResetAction(userId: string, _: FormState, _f
 
 /** Change a role or deactivate/reactivate an account without deleting its attribution. */
 export async function updateUserAction(userId: string, _: FormState, form: FormData): Promise<FormState> {
-  await requireUser("users.manage");
+  const actor = await requireUser("users.manage");
   // Demo visitors share accounts, so nobody may lock the others out or add real people.
   if (isDemoMode()) return { error: DEMO_BLOCKED };
   if (!isUuid(userId)) return { error: "User not found." };
@@ -150,7 +173,7 @@ export async function updateUserAction(userId: string, _: FormState, form: FormD
     // Serialize role and status changes so two admins cannot each remove the other last admin.
     await tx.execute(sql`select pg_advisory_xact_lock(21472, 1)`);
     const [target] = await tx
-      .select({ role: roles.key, active: users.active })
+      .select({ email: users.email, role: roles.key, active: users.active })
       .from(users)
       .innerJoin(roles, eq(roles.id, users.roleId))
       .where(eq(users.id, userId));
@@ -175,9 +198,27 @@ export async function updateUserAction(userId: string, _: FormState, form: FormD
       return { message: "No change needed." } as const;
     }
     await tx.update(users).set({ roleId: await roleIdFor(tx, nextRole), active: nextActive }).where(eq(users.id, userId));
+    if (nextRole !== target.role) {
+      await tx.insert(auditLog).values({
+        action: "user_role_changed",
+        actorId: actor.id,
+        data: { targetUserId: userId, email: target.email, before: target.role, after: nextRole },
+      });
+    }
     if (target.active && !nextActive) {
       await tx.delete(sessions).where(eq(sessions.userId, userId));
       await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId));
+      await tx.insert(auditLog).values({
+        action: "user_deactivated",
+        actorId: actor.id,
+        data: { targetUserId: userId, email: target.email },
+      });
+    } else if (!target.active && nextActive) {
+      await tx.insert(auditLog).values({
+        action: "user_reactivated",
+        actorId: actor.id,
+        data: { targetUserId: userId, email: target.email },
+      });
     }
     return { message: intent === "role" ? "Role saved." : nextActive ? "User reactivated." : "User deactivated." } as const;
   });

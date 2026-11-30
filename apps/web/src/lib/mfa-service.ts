@@ -84,13 +84,23 @@ export async function getPendingMfaChallenge(): Promise<{
 }
 
 /** Shared post-password gate for sign-in, password reset, setup, and invite acceptance. */
-export async function completePasswordSignIn(userId: string): Promise<never> {
+export async function completePasswordSignIn(
+  userId: string,
+  signIn?: { method: string },
+): Promise<never> {
   if (await hasVerifiedMfa(userId)) {
     await startMfaChallenge(userId);
     redirect("/login/mfa");
   }
   await clearMfaChallenge();
   await startSession(userId);
+  if (signIn) {
+    await db().insert(auditLog).values({
+      action: "auth_sign_in",
+      actorId: userId,
+      data: { method: signIn.method },
+    });
+  }
   redirect("/");
 }
 

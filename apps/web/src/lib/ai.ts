@@ -4,6 +4,7 @@ import { settings } from "@pennyats/db";
 import { keyHint, readAiSettings, type AiFeature, type AiSettings } from "./ai-rules";
 import { db } from "./db";
 import { isDemoMode } from "./demo";
+import { saveAuditedSetting } from "./privacy";
 import { createRateLimiter } from "./rate-limit";
 
 // Every AI feature goes through here: it checks the provider is configured and the feature
@@ -21,11 +22,8 @@ export async function getAiSettings(): Promise<AiSettings> {
   return readAiSettings(row?.value, process.env.AI_REDACT_PII !== "false");
 }
 
-export async function saveAiSettings(value: AiSettings): Promise<void> {
-  await db()
-    .insert(settings)
-    .values({ key: SETTINGS_KEY, value })
-    .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+export async function saveAiSettings(value: AiSettings, actorId: string | null = null): Promise<void> {
+  await saveAuditedSetting(SETTINGS_KEY, value, actorId);
 }
 
 /** What the settings page shows. Never includes the key itself. */

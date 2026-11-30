@@ -1,43 +1,14 @@
+import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import { apiKeys, auditLog, users } from "@pennyats/db";
 import { ActionForm, SubmitButton } from "@/components/form";
+import { auditActionLabel, formatAuditActor, formatAuditDetails } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { expiredCandidateIds, getPrivacySettings } from "@/lib/privacy";
 import { MAX_RETENTION_MONTHS } from "@/lib/privacy-rules";
 import { purgeNowAction, savePrivacyAction } from "./actions";
-
-const ACTION_LABELS: Record<string, string> = {
-  candidate_deleted: "Deleted a candidate",
-  candidate_exported: "Exported a candidate's data",
-  retention_purge: "Retention purge",
-  privacy_settings_changed: "Changed privacy settings",
-  api_key_created: "Created an API key",
-  api_key_revoked: "Revoked an API key",
-  webhook_created: "Added a webhook",
-  webhook_changed: "Turned a webhook on or off",
-  webhook_deleted: "Deleted a webhook",
-  api_write: "Change through the API",
-  workspace_exported: "Exported all hiring data",
-  workspace_imported: "Imported hiring data",
-  team_role_changed: "Changed a hiring team role",
-  session_revoked: "Signed out a session",
-  user_sessions_revoked: "Signed out user sessions",
-  mfa_enrolled: "Enabled two-factor sign-in",
-  mfa_disabled: "Turned off two-factor sign-in",
-  mfa_recovery_code_used: "Used a two-factor recovery code",
-  mfa_recovery_codes_regenerated: "Regenerated two-factor recovery codes",
-};
-
-/** Who did it: a person, a person's API key, or an AI agent using one. */
-function actorText(entry: { action: string; actor: string | null; actorType: string; keyName: string | null; data: Record<string, unknown> }) {
-  const key = entry.keyName ?? (typeof entry.data.key === "string" ? entry.data.key : "an API key");
-  if (entry.actorType === "agent") return `Agent ${typeof entry.data.agent === "string" ? `"${entry.data.agent}" ` : ""}via ${key}, as ${entry.actor ?? "a removed user"}`;
-  if (entry.actorType === "system") return entry.action === "retention_purge" ? "Scheduled job" : "Command line";
-  if (entry.actorType === "api_key") return `${key}, as ${entry.actor ?? "a removed user"}`;
-  return entry.actor ?? "Scheduled job";
-}
 
 export default async function PrivacySettingsPage() {
   // Head of Talent reads the audit log here; only people who manage settings change them.
@@ -157,8 +128,15 @@ export default async function PrivacySettingsPage() {
       </a>
       </>}
 
-      <h2 className="mt-10 text-lg font-semibold">Audit log</h2>
-      <p className="muted mt-1 text-sm">Proof that requests were handled. Deleted people&apos;s details are never kept here.</p>
+      <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold">Audit log</h2>
+          <p className="muted mt-1 text-sm">Proof that requests were handled. Deleted people&apos;s details are never kept here.</p>
+        </div>
+        <Link href="/settings/audit" className="btn btn-secondary">
+          Filter and export audit log
+        </Link>
+      </div>
       {log.length === 0 ? (
         <p className="muted mt-3 text-sm">Nothing yet.</p>
       ) : (
@@ -175,16 +153,9 @@ export default async function PrivacySettingsPage() {
             {log.map((entry, i) => (
               <tr key={i}>
                 <td>{entry.createdAt.toLocaleString()}</td>
-                <td>{ACTION_LABELS[entry.action] ?? entry.action}</td>
-                <td>{actorText(entry)}</td>
-                <td className="muted">
-                  {typeof entry.data.count === "number" && `${entry.data.count} deleted. `}
-                  {typeof entry.data.reason === "string" && entry.data.reason}
-                  {entry.action === "api_write" && `${String(entry.data.method)} ${String(entry.data.route)}`}
-                  {typeof entry.data.name === "string" && entry.action.startsWith("api_key") && `${entry.data.name} `}
-                  {typeof entry.data.url === "string" && entry.data.url}
-                  {entry.action === "mfa_recovery_code_used" && typeof entry.data.remainingCodes === "number" && `${entry.data.remainingCodes} recovery codes left`}
-                </td>
+                <td>{auditActionLabel(entry.action)}</td>
+                <td>{formatAuditActor(entry)}</td>
+                <td className="muted">{formatAuditDetails(entry)}</td>
               </tr>
             ))}
           </tbody>
