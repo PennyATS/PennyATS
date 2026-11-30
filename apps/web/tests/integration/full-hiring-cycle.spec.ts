@@ -155,7 +155,7 @@ test("complete hiring cycle from draft job to report", async ({ page, browser })
     await page.getByRole("button", { name: "Mark hired" }).click();
     await expect.poll(async () => (await db.select({ status: applications.status }).from(applications).where(eq(applications.id, applicationId)))[0].status).toBe("hired");
     await page.reload();
-    await expect(page.getByText(/^Hired · applied /)).toBeVisible();
+    await expect(page.getByText(/^hired · applied /)).toBeVisible();
     await proof(page, "08-hired-candidate");
   });
 
