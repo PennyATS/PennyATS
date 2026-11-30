@@ -8,6 +8,7 @@ import {
   roleIdFor,
   sessions,
   userMfa,
+  userOnboarding,
   userRecoveryCodes,
   users,
 } from "@pennyats/db";
@@ -37,6 +38,7 @@ async function createSyntheticUser(label: string) {
     })
     .returning({ id: users.id, email: users.email });
   createdUserIds.push(user.id);
+  await db.insert(userOnboarding).values({ userId: user.id, tourSeenAt: new Date() });
   return user;
 }
 
@@ -151,7 +153,7 @@ test("enrollment confirms TOTP before activation, restricts pre-MFA access, bloc
     await expect(challengePage).toHaveURL(/\/login\/mfa/);
     const preCookies = await challengePage.context().cookies();
     expect(preCookies.some((c) => c.name === "pennyats_session")).toBe(false);
-    const challengeCookie = preCookies.find((c) => c.name === "pennyats_mfa");
+    const challengeCookie = preCookies.find((c) => c.name === "pennyats_challenge");
     expect(challengeCookie?.httpOnly).toBe(true);
     expect(challengeCookie?.sameSite).toBe("Lax");
 

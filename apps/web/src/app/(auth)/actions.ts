@@ -13,7 +13,7 @@ import {
 } from "@pennyats/db";
 import { cookies } from "next/headers";
 import type { FormState } from "@/components/form";
-import { endSession, hashToken, MFA_CHALLENGE_COOKIE, startSession } from "@/lib/auth";
+import { endSession, hashToken, CHALLENGE_COOKIE, startSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { MAX_MFA_CHALLENGE_ATTEMPTS } from "@/lib/mfa";
 import {
@@ -164,7 +164,7 @@ export async function verifyMfaLoginAction(_: FormState, form: FormData): Promis
     return { error: "Invalid authentication code." };
   }
 
-  (await cookies()).delete(MFA_CHALLENGE_COOKIE);
+  (await cookies()).delete(CHALLENGE_COOKIE);
   await startSession(challenge.userId);
   redirect("/");
 }

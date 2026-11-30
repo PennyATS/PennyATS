@@ -19,7 +19,7 @@ Every signed-in person can enroll an authenticator app under **Admin or More →
 ### Sign-in, password reset, and abuse protections
 
 - **Unenrolled accounts** continue to sign in normally with email and password.
-- **Enrolled accounts** receive a short-lived (5-minute), HTTP-only `pennyats_mfa` challenge cookie after verifying their password on `/login` or resetting their password via `/reset/<token>`. That challenge cannot access protected pages, server actions, or API routes. A normal `pennyats_session` is created only after verifying a valid 6-digit TOTP code or an unused recovery code at `/login/mfa`.
+- **Enrolled accounts** receive a short-lived (5-minute), HTTP-only `pennyats_challenge` cookie after verifying their password on `/login` or resetting their password via `/reset/<token>`. That challenge cannot access protected pages, server actions, or API routes. A normal `pennyats_session` is created only after verifying a valid 6-digit TOTP code or an unused recovery code at `/login/mfa`.
 - **Replay and brute-force protection**: accepted TOTP time steps are recorded monotonically (`last_used_step`) so a code cannot be replayed in the same or trailing 30-second window. Challenges are invalidated after 5 failed attempts, and verification endpoints enforce per-account and per-IP rate limits.
 
 ### Recovery and sensitive settings changes

@@ -11,7 +11,7 @@ import { isUuid } from "./validation";
 import { can, isRole, permissionsForRole, type Permission, type Role } from "./permissions";
 
 const COOKIE = "pennyats_session";
-export const MFA_CHALLENGE_COOKIE = "pennyats_mfa";
+export const CHALLENGE_COOKIE = "pennyats_challenge";
 const SESSION_DAYS = 30;
 
 /** `permissions` is resolved when the session is loaded, so checks with `can()` don't re-query. */
@@ -65,9 +65,9 @@ export async function endSession(): Promise<void> {
   const token = jar.get(COOKIE)?.value;
   if (token) await db().delete(sessions).where(eq(sessions.id, hashToken(token)));
   jar.delete(COOKIE);
-  const mfaToken = jar.get(MFA_CHALLENGE_COOKIE)?.value;
-  if (mfaToken) await db().delete(mfaChallenges).where(eq(mfaChallenges.id, hashToken(mfaToken)));
-  jar.delete(MFA_CHALLENGE_COOKIE);
+  const challengeToken = jar.get(CHALLENGE_COOKIE)?.value;
+  if (challengeToken) await db().delete(mfaChallenges).where(eq(mfaChallenges.id, hashToken(challengeToken)));
+  jar.delete(CHALLENGE_COOKIE);
 }
 
 /** Timestamp when this session last verified the user's primary credential. */

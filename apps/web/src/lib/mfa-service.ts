@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, count, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { auditLog, mfaChallenges, userMfa, userRecoveryCodes, users, type Db } from "@pennyats/db";
-import { endSession, hashToken, MFA_CHALLENGE_COOKIE, newToken, secureCookie, startSession } from "./auth";
+import { endSession, hashToken, CHALLENGE_COOKIE, newToken, secureCookie, startSession } from "./auth";
 import { db } from "./db";
 import {
   cleanTotpInput,
@@ -34,7 +34,7 @@ export async function startMfaChallenge(userId: string): Promise<void> {
   const token = newToken();
   await db().delete(mfaChallenges).where(lt(mfaChallenges.expiresAt, now));
   await db().insert(mfaChallenges).values({ id: hashToken(token), userId, expiresAt });
-  (await cookies()).set(MFA_CHALLENGE_COOKIE, token, {
+  (await cookies()).set(CHALLENGE_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: secureCookie,
@@ -45,11 +45,11 @@ export async function startMfaChallenge(userId: string): Promise<void> {
 
 export async function clearMfaChallenge(): Promise<void> {
   const jar = await cookies();
-  const token = jar.get(MFA_CHALLENGE_COOKIE)?.value;
+  const token = jar.get(CHALLENGE_COOKIE)?.value;
   if (token) {
     await db().delete(mfaChallenges).where(eq(mfaChallenges.id, hashToken(token)));
   }
-  jar.delete(MFA_CHALLENGE_COOKIE);
+  jar.delete(CHALLENGE_COOKIE);
 }
 
 export async function getPendingMfaChallenge(): Promise<{
@@ -58,7 +58,7 @@ export async function getPendingMfaChallenge(): Promise<{
   email: string;
   attempts: number;
 } | null> {
-  const token = (await cookies()).get(MFA_CHALLENGE_COOKIE)?.value;
+  const token = (await cookies()).get(CHALLENGE_COOKIE)?.value;
   if (!token) return null;
   const challengeId = hashToken(token);
   const [row] = await db()
