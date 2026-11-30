@@ -12,7 +12,9 @@ test("a PDF filename and MIME header cannot disguise non-PDF resume bytes", asyn
   await page.getByLabel("Email").fill("admin@example.com");
   await page.getByLabel("Password").fill("pennyats-demo");
   await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).not.toHaveURL(/\/login/);
   await page.goto(`/candidates/${candidate.id}`);
+  await expect(page.getByRole("heading", { name: "Jordan Lee", level: 1 })).toBeVisible();
   await page.getByLabel("Resume file").setInputFiles({
     name: "spoofed.pdf", mimeType: "application/pdf", buffer: Buffer.from("<html>not a resume</html>"),
   });
