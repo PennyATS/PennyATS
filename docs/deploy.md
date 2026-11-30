@@ -69,3 +69,5 @@ docker run --rm --volumes-from "$(docker compose -f docker/docker-compose.yml ps
 ```
 
 Run these commands while the app is running, and pause writes during the backup so the database and files describe the same point in time. Store backups encrypted away from the host, test restores, and expire backups according to your data retention policy. Candidate deletion in the app does not remove data from existing backups.
+
+For a checksummed recovery set that also inventories an encrypted configuration and secrets copy, use the [backup-set and isolated-recovery guide](backup-recovery.md). Its verifier detects changed or missing backup components; it does not replace a restore drill.
