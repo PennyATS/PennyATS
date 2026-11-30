@@ -1,7 +1,7 @@
 /** Job creation helpers shared by the job form actions and the public API. */
 import { and, eq, inArray, like, max, or } from "drizzle-orm";
 import { teamRoleForJobField } from "./permissions";
-import { DEFAULT_STAGES, jobTeam, jobs, stages, users, type Db } from "@pennyats/db";
+import { auditLog, DEFAULT_STAGES, jobTeam, jobs, stages, users, type Db } from "@pennyats/db";
 import { db } from "./db";
 import { slugify } from "./validation";
 
@@ -54,6 +54,13 @@ export async function createJob(
     const [job] = await tx.insert(jobs).values({ ...values, slug, createdBy }).returning({ id: jobs.id });
     await tx.insert(stages).values(DEFAULT_STAGES.map((name, position) => ({ jobId: job.id, name, position })));
     await addPeopleToTeam(tx, job.id, values);
+    if (values.confidential) {
+      await tx.insert(auditLog).values({
+        action: "job_confidentiality_changed",
+        actorId: createdBy,
+        data: { job_id: job.id, before: false, after: true },
+      });
+    }
     return job.id;
   });
 }

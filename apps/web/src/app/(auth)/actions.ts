@@ -3,9 +3,11 @@
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import {
+  auditLog,
   hashPassword,
   instance,
   invites,
+  roles,
   users,
   roleIdFor,
   verifyPassword,
@@ -48,11 +50,21 @@ export async function setupAction(_: FormState, form: FormData): Promise<FormSta
       .insert(users)
       .values({ name, email, passwordHash, roleId: await roleIdFor(tx, "admin") })
       .returning({ id: users.id });
+    await tx.insert(auditLog).values({
+      action: "workspace_setup",
+      actorId: user.id,
+      data: { email, role: "admin" },
+    });
     return user.id;
   });
 
   if (!userId) redirect("/login");
   await startSession(userId);
+  await db().insert(auditLog).values({
+    action: "auth_sign_in",
+    actorId: userId,
+    data: { method: "setup" },
+  });
   redirect("/");
 }
 
@@ -69,9 +81,23 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
   const [user] = await db().select().from(users).where(eq(users.email, email));
   // Verify even when the user doesn't exist, so response time doesn't reveal which emails have accounts.
   const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || !user.active || !ok) return { error: "Email or password is incorrect." };
+  if (!user || !user.active || !ok) {
+    const reason = !user ? "unknown_account" : !user.active ? "inactive_account" : "invalid_credentials";
+    await db().insert(auditLog).values({
+      action: "auth_sign_in_failed",
+      actorId: user?.id ?? null,
+      actorType: user ? "user" : "system",
+      data: { email, reason },
+    });
+    return { error: "Email or password is incorrect." };
+  }
 
   await startSession(user.id);
+  await db().insert(auditLog).values({
+    action: "auth_sign_in",
+    actorId: user.id,
+    data: { method: "password" },
+  });
   redirect("/");
 }
 
@@ -114,6 +140,22 @@ export async function acceptInviteAction(
         .returning({ id: users.id });
       // Roll back so the invite stays unused if the account already exists.
       if (!user) throw new AccountExists();
+      const [assignedRole] = await tx
+        .select({ key: roles.key })
+        .from(roles)
+        .where(eq(roles.id, invite.roleId));
+      await tx.insert(auditLog).values([
+        {
+          action: "user_invite_accepted",
+          actorId: user.id,
+          data: { email: invite.email, ...(assignedRole ? { role: assignedRole.key } : {}) },
+        },
+        {
+          action: "auth_sign_in",
+          actorId: user.id,
+          data: { method: "invite" },
+        },
+      ]);
       return { userId: user.id } as const;
     })
     .catch((err: unknown) => {
