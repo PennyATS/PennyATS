@@ -10,7 +10,12 @@ const proofDir = resolve(process.cwd(), "../../docs/screenshots/hiring-cycle");
 
 async function proof(page: Page, name: string) {
   await mkdir(proofDir, { recursive: true });
-  await page.screenshot({ path: join(proofDir, `${name}.png`), animations: "disabled" });
+  await page.screenshot({
+    path: join(proofDir, `${name}.png`),
+    animations: "disabled",
+    // Next's development indicator is test-server chrome, not PennyATS UI.
+    style: "nextjs-portal { visibility: hidden !important; }",
+  });
 }
 
 test("complete hiring cycle from draft job to report", async ({ page, browser }) => {
@@ -52,6 +57,7 @@ test("complete hiring cycle from draft job to report", async ({ page, browser })
     const [job] = await db.select({ slug: jobs.slug, status: jobs.status }).from(jobs).where(eq(jobs.id, jobId));
     expect(job.status).toBe("draft");
     slug = job.slug;
+    await page.evaluate(() => window.scrollTo(0, 0));
     await proof(page, "01-draft-job");
   });
 
@@ -148,6 +154,8 @@ test("complete hiring cycle from draft job to report", async ({ page, browser })
     await page.goto(`/candidates/${candidateId}`);
     await page.getByRole("button", { name: "Mark hired" }).click();
     await expect.poll(async () => (await db.select({ status: applications.status }).from(applications).where(eq(applications.id, applicationId)))[0].status).toBe("hired");
+    await page.reload();
+    await expect(page.getByText(/^Hired · applied /)).toBeVisible();
     await proof(page, "08-hired-candidate");
   });
 
