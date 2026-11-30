@@ -8,6 +8,9 @@ const db = createDb(process.env.TEST_DATABASE_URL);
 
 test("an admin works through the setup checklist", async ({ page }) => {
   await db.delete(settings).where(eq(settings.key, "setup_checklist"));
+  // Other browser tests may set a company name on the shared DB; restore the default
+  // so "Name your company" is still open and Skip is available.
+  await db.delete(settings).where(eq(settings.key, "company"));
 
   await test.step("sign in and find the checklist on Home", async () => {
     await page.goto("/login");
@@ -76,4 +79,5 @@ test("an admin works through the setup checklist", async ({ page }) => {
   });
 
   await db.delete(settings).where(eq(settings.key, "setup_checklist"));
+  await db.delete(settings).where(eq(settings.key, "company"));
 });
