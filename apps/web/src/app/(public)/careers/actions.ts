@@ -12,6 +12,7 @@ import { DEMO_LIMITS, isDemoMode } from "@/lib/demo";
 import { clientIp } from "@/lib/request";
 import { extensionOf, storage } from "@/lib/storage";
 import { checkResume, parseCandidate } from "@/lib/validation";
+import { checkResumeContent } from "@/lib/resume-content";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
 import { recordCareersFunnelEvent } from "@/lib/careers-funnel";
 import { parseEeo } from "@/lib/eeo";
@@ -49,7 +50,10 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
   if (file instanceof File && file.size > 0) {
     const problem = checkResume(file.name, file.size);
     if (problem) return { error: problem };
-    const key = await storage.put(new Uint8Array(await file.arrayBuffer()), extensionOf(file.name));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const contentProblem = checkResumeContent(file.name, bytes);
+    if (contentProblem) return { error: contentProblem };
+    const key = await storage.put(bytes, extensionOf(file.name));
     resume = { key, name: file.name.slice(0, 200) };
   }
 
