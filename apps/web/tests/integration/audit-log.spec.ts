@@ -117,7 +117,7 @@ test("records access, auth, settings, and confidentiality audit events without s
     await row.getByRole("button", { name: "Send or create reset link" }).click();
     await expect(row).toContainText("Reset link for");
 
-    await row.getByRole("checkbox", { name: "Confirm" }).check();
+    await row.getByRole("checkbox", { name: "Confirm", exact: true }).check();
     await row.getByRole("button", { name: "Deactivate" }).click();
     await expect(row).toContainText("User deactivated.");
 
