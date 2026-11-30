@@ -34,9 +34,9 @@ export default async function SessionsPage() {
           </div>
         ))}
       </div>
-      {rows.length > 1 && <ActionForm action={revokeOtherSessionsAction} className="mt-6">
+      <ActionForm action={revokeOtherSessionsAction} className="mt-6">
         <SubmitButton>Sign out all other sessions</SubmitButton>
-      </ActionForm>}
+      </ActionForm>
     </div>
   );
 }
