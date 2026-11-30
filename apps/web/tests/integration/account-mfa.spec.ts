@@ -223,6 +223,8 @@ test("recovery codes work once, password reset enforces MFA, and disabling or re
     const enrollCode = generateTotpCode(rawSecret, Date.now() - TOTP_PERIOD_SECONDS * 1000);
     await ownerPage.getByLabel("Authenticator code (6 digits)").fill(enrollCode);
     await ownerPage.getByRole("button", { name: "Activate two-factor sign-in" }).click();
+    await expect(ownerPage.getByRole("status")).toContainText("Two-factor sign-in is active");
+    await expect(ownerPage.getByTestId("recovery-code-item")).toHaveCount(10);
     const codes = await ownerPage.getByTestId("recovery-code-item").allTextContents();
     expect(codes).toHaveLength(10);
 
