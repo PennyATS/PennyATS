@@ -24,9 +24,9 @@ function refresh() {
 }
 
 export async function saveBrandingAction(_: FormState, form: FormData): Promise<FormState> {
-  await requireUser("settings.manage");
+  const admin = await requireUser("settings.manage");
   const companyName = field(form, "companyName", 120);
-  await saveCompanyName(companyName);
+  await saveCompanyName(companyName, admin.id);
 
   const accent = parseAccent(form.get("accent"));
   if (!accent) return { error: "Pick an accent color as a six-digit hex value, like #176b4d." };
@@ -34,26 +34,26 @@ export async function saveBrandingAction(_: FormState, form: FormData): Promise<
   if (!contrast.ok) return { error: contrast.message };
 
   const current = await getCareersBranding();
-  await saveCareersBranding({ accent, logoKey: current.logoKey });
+  await saveCareersBranding({ accent, logoKey: current.logoKey }, admin.id);
   refresh();
   return { message: `Saved. ${contrast.message}` };
 }
 
 export async function uploadLogoAction(_: FormState, form: FormData): Promise<FormState> {
-  await requireUser("settings.manage");
+  const admin = await requireUser("settings.manage");
   const file = form.get("logo");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a logo image to upload." };
   if (file.size > LOGO_MAX_BYTES) return { error: "Logo must be 512 KB or smaller." };
   const ext = extensionOf(file.name);
   if (!LOGO_TYPES[ext]) return { error: "Logo must be a PNG, JPEG, WebP, or GIF image." };
   const bytes = new Uint8Array(await file.arrayBuffer());
-  await replaceCareersLogo(bytes, ext);
+  await replaceCareersLogo(bytes, ext, admin.id);
   refresh();
   return { message: "Logo updated. It appears on the public careers pages." };
 }
 
 export async function removeLogoAction(): Promise<void> {
-  await requireUser("settings.manage");
-  await clearCareersLogo();
+  const admin = await requireUser("settings.manage");
+  await clearCareersLogo(admin.id);
   refresh();
 }

@@ -6,8 +6,8 @@ import { aiErrorMessage, allowAiCall, getAiFor, saveAiSettings } from "@/lib/ai"
 import { parseAiForm } from "@/lib/ai-rules";
 import { requireUser } from "@/lib/auth";
 export async function saveAiSettingsAction(_: FormState, form: FormData): Promise<FormState> {
-  await requireUser("settings.manage");
-  await saveAiSettings(parseAiForm(form));
+  const admin = await requireUser("settings.manage");
+  await saveAiSettings(parseAiForm(form), admin.id);
   revalidatePath("/settings/ai");
   return { message: "Saved." };
 }

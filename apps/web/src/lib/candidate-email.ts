@@ -14,6 +14,7 @@ import { db } from "./db";
 import {
   emailDocument, mergeValues, renderEmailHtml, renderEmailTemplate, templateHtml,
 } from "./email-templates";
+import { saveAuditedSetting } from "./privacy";
 import { sendSmtp, smtpConfigured, type OutboundMessage } from "./smtp";
 
 const COMPANY_KEY = "company";
@@ -25,10 +26,9 @@ export async function getCompanyName(): Promise<string> {
   return typeof name === "string" && name.trim() ? name.trim() : BRAND.name;
 }
 
-export async function saveCompanyName(name: string | null): Promise<void> {
+export async function saveCompanyName(name: string | null, actorId: string | null = null): Promise<void> {
   const value = { name: name ?? "" };
-  await db().insert(settings).values({ key: COMPANY_KEY, value })
-    .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+  await saveAuditedSetting(COMPANY_KEY, value, actorId);
 }
 
 export type EmailAttempt =

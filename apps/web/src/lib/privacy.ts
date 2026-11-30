@@ -1,4 +1,4 @@
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, count, eq, inArray, lt, sql } from "drizzle-orm";
 import {
   activity,
   applicationNotes,
@@ -22,12 +22,47 @@ import { db } from "./db";
 import { asSystem } from "./db-context";
 import { readPrivacySettings, retentionCutoff, type PrivacySettings } from "./privacy-rules";
 import { openSchedulingBody } from "./scheduling-secrets";
+import {
+  buildSettingsAuditData,
+  readAuditSettings,
+  redactAuditValue,
+  settingsChangedEqual,
+  type AuditAction,
+  type AuditRetentionSettings,
+} from "./audit";
 import { openSensitiveField } from "./field-encryption";
 import { storage } from "./storage";
 
 // No Next.js imports in this file: the scheduled purge script (scripts/privacy-purge.mts) uses it too.
 
 const SETTINGS_KEY = "privacy";
+const AUDIT_SETTINGS_KEY = "audit";
+
+export type { AuditAction, AuditRetentionSettings };
+
+/** Writes a workspace setting and records a redacted before/after snapshot in `audit_log`. */
+export async function saveAuditedSetting(
+  key: string,
+  value: unknown,
+  actorId: string | null,
+): Promise<void> {
+  await db().transaction(async (tx) => {
+    const [existing] = await tx.select().from(settings).where(eq(settings.key, key));
+    const before = existing?.value ?? null;
+    await tx
+      .insert(settings)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
+    if (!settingsChangedEqual(before, value)) {
+      await tx.insert(auditLog).values({
+        action: "settings_changed",
+        actorId,
+        actorType: actorId ? "user" : "system",
+        data: buildSettingsAuditData(key, before, value),
+      });
+    }
+  });
+}
 
 export async function getPrivacySettings(): Promise<PrivacySettings> {
   const [row] = await db().select().from(settings).where(eq(settings.key, SETTINGS_KEY));
@@ -35,31 +70,49 @@ export async function getPrivacySettings(): Promise<PrivacySettings> {
 }
 
 export async function savePrivacySettings(value: PrivacySettings, actorId: string): Promise<void> {
-  await db().transaction(async (tx) => {
-    await tx
-      .insert(settings)
-      .values({ key: SETTINGS_KEY, value })
-      .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
-    await tx.insert(auditLog).values({ action: "privacy_settings_changed", actorId, data: { ...value } });
-  });
+  await saveAuditedSetting(SETTINGS_KEY, value, actorId);
 }
 
-export type AuditAction =
-  | "candidate_deleted"
-  | "candidate_exported"
-  | "retention_purge"
-  | "privacy_settings_changed"
-  | "api_key_created"
-  | "api_key_revoked"
-  | "webhook_created"
-  | "webhook_changed"
-  | "webhook_deleted"
-  | "api_write"
-  | "workspace_exported"
-  | "workspace_imported"
-  | "team_role_changed"
-  | "session_revoked"
-  | "user_sessions_revoked";
+export async function getAuditSettings(): Promise<AuditRetentionSettings> {
+  const [row] = await db().select().from(settings).where(eq(settings.key, AUDIT_SETTINGS_KEY));
+  return readAuditSettings(row?.value);
+}
+
+export async function saveAuditSettings(value: AuditRetentionSettings, actorId: string): Promise<void> {
+  await saveAuditedSetting(AUDIT_SETTINGS_KEY, value, actorId);
+}
+
+export async function expiredAuditEntryCount(months: number, now: Date = new Date()): Promise<number> {
+  const cutoff = retentionCutoff(months, now);
+  const [{ total }] = await db()
+    .select({ total: count() })
+    .from(auditLog)
+    .where(lt(auditLog.createdAt, cutoff));
+  return total;
+}
+
+export async function purgeExpiredAuditEntries(
+  months: number,
+  actorId: string | null,
+  now: Date = new Date(),
+): Promise<number> {
+  const cutoff = retentionCutoff(months, now);
+  return db().transaction(async (tx) => {
+    const removed = await tx
+      .delete(auditLog)
+      .where(lt(auditLog.createdAt, cutoff))
+      .returning({ id: auditLog.id });
+    if (removed.length > 0) {
+      await tx.insert(auditLog).values({
+        action: "audit_retention_purge",
+        actorId,
+        actorType: actorId ? "user" : "system",
+        data: { count: removed.length, retentionMonths: months },
+      });
+    }
+    return removed.length;
+  });
+}
 
 /**
  * Permanently delete candidates and everything attached to them: applications, stage
@@ -271,5 +324,12 @@ export async function logAudit(
   data: Record<string, unknown> = {},
   via: { actorType?: "user" | "api_key" | "agent" | "system"; apiKeyId?: string | null } = {},
 ) {
-  await db().insert(auditLog).values({ action, actorId, data, actorType: via.actorType ?? "user", apiKeyId: via.apiKeyId ?? null });
+  const safeData = redactAuditValue(data) as Record<string, unknown>;
+  await db().insert(auditLog).values({
+    action,
+    actorId,
+    data: safeData,
+    actorType: via.actorType ?? (actorId ? "user" : "system"),
+    apiKeyId: via.apiKeyId ?? null,
+  });
 }

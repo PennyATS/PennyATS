@@ -74,12 +74,24 @@ export async function updateJobAction(jobId: string, _: FormState, form: FormDat
   if (!can(user, "jobs.edit_compensation", { jobId })) stripPay(parsed.value);
   const peopleError = await checkPeople(parsed.value);
   if (peopleError) return { error: peopleError };
+  const [before] = await db()
+    .select({ confidential: jobs.confidential })
+    .from(jobs)
+    .where(eq(jobs.id, jobId));
   // The slug stays the same on edit so careers page links keep working.
   await db()
     .update(jobs)
     .set({ ...parsed.value, updatedAt: new Date() })
     .where(eq(jobs.id, jobId));
   await addPeopleToTeam(db(), jobId, parsed.value);
+  const nextConfidential = Boolean(parsed.value.confidential);
+  if (before && Boolean(before.confidential) !== nextConfidential) {
+    await logAudit("job_confidentiality_changed", user.id, {
+      job_id: jobId,
+      before: Boolean(before.confidential),
+      after: nextConfidential,
+    });
+  }
   revalidatePath(`/jobs/${jobId}`);
   return { message: "Saved." };
 }
@@ -148,16 +160,21 @@ export async function deleteStageAction(jobId: string, stageId: string): Promise
 /* ---------- Hiring team ---------- */
 
 export async function addTeamMemberAction(jobId: string, form: FormData): Promise<void> {
-  await requireJobAccess("jobs.edit", jobId);
+  const actor = await requireJobAccess("jobs.edit", jobId);
   const userId = field(form, "userId", 64);
   const teamRole = form.get("teamRole");
   if (!userId || !isUuid(userId)) return;
   const [exists] = await db().select({ id: users.id }).from(users).where(eq(users.id, userId));
   if (!exists) return;
-  await db()
+  const resolvedRole = isTeamRole(teamRole) ? teamRole : "interviewer";
+  const inserted = await db()
     .insert(jobTeam)
-    .values({ jobId, userId, teamRole: isTeamRole(teamRole) ? teamRole : "interviewer" })
-    .onConflictDoNothing();
+    .values({ jobId, userId, teamRole: resolvedRole })
+    .onConflictDoNothing()
+    .returning({ userId: jobTeam.userId });
+  if (inserted.length > 0) {
+    await logAudit("team_role_changed", actor.id, { job_id: jobId, user_id: userId, team_role: resolvedRole });
+  }
   stagePath(jobId);
 }
 
@@ -172,10 +189,15 @@ export async function setTeamRoleAction(jobId: string, userId: string, form: For
 }
 
 export async function removeTeamMemberAction(jobId: string, userId: string): Promise<void> {
-  await requireJobAccess("jobs.edit", jobId);
-  await db()
+  const actor = await requireJobAccess("jobs.edit", jobId);
+  if (!isUuid(userId)) return;
+  const removed = await db()
     .delete(jobTeam)
-    .where(and(eq(jobTeam.jobId, jobId), eq(jobTeam.userId, userId)));
+    .where(and(eq(jobTeam.jobId, jobId), eq(jobTeam.userId, userId)))
+    .returning({ userId: jobTeam.userId });
+  if (removed.length > 0) {
+    await logAudit("team_role_changed", actor.id, { job_id: jobId, user_id: userId, team_role: "removed" });
+  }
   stagePath(jobId);
 }
 
