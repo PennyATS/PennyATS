@@ -19,6 +19,7 @@ import { smtpConfigured } from "@/lib/smtp";
 import { extensionOf, storage } from "@/lib/storage";
 import { normalizeTag, parseTags, rejectionReasonText } from "@/lib/candidate-review";
 import { checkResume, field, isUuid, parseCandidate } from "@/lib/validation";
+import { checkResumeContent } from "@/lib/resume-content";
 
 /** Recruiter adds someone by hand (sourced, referral, etc.). Email is optional here. */
 export async function addCandidateAction(jobId: string, _: FormState, form: FormData): Promise<FormState> {
@@ -34,7 +35,10 @@ export async function addCandidateAction(jobId: string, _: FormState, form: Form
   if (file instanceof File && file.size > 0) {
     const problem = checkResume(file.name, file.size);
     if (problem) return { error: problem };
-    const key = await storage.put(new Uint8Array(await file.arrayBuffer()), extensionOf(file.name));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const contentProblem = checkResumeContent(file.name, bytes);
+    if (contentProblem) return { error: contentProblem };
+    const key = await storage.put(bytes, extensionOf(file.name));
     resume = { key, name: file.name.slice(0, 200) };
   }
 
@@ -158,6 +162,8 @@ export async function uploadResumeAction(candidateId: string, _: FormState, form
   if (!row) return { error: "Candidate not found." };
 
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const contentProblem = checkResumeContent(file.name, bytes);
+  if (contentProblem) return { error: contentProblem };
   const ext = extensionOf(file.name);
   const key = await storage.put(bytes, ext);
   const text = ext === ".txt" ? new TextDecoder().decode(bytes).slice(0, 100_000) : undefined;
