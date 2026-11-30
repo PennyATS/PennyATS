@@ -67,6 +67,20 @@ async function submitPasswordLogin(
   return page;
 }
 
+/** Submit one wrong MFA code after the previous ActionForm round-trip has settled. */
+async function submitWrongMfaCode(page: Page, code = "000000") {
+  const field = page.getByLabel("Authentication or recovery code");
+  const verify = page.getByRole("button", { name: "Verify and sign in" });
+  await expect(verify).toBeEnabled();
+  await field.fill(code);
+  await expect(field).toHaveValue(code);
+  const response = page.waitForResponse(
+    (res) => res.url().includes("/login/mfa") && res.request().method() === "POST",
+  );
+  await verify.click();
+  await response;
+}
+
 test.afterAll(async () => {
   if (createdUserIds.length > 0) {
     await db.delete(users).where(inArray(users.id, createdUserIds));
@@ -384,16 +398,16 @@ test("MFA challenge enforces attempt and rate limits and row-level security isol
     }
 
     // 5 incorrect codes invalidate the MFA challenge and force password sign-in again.
+    // Wait for each ActionForm settle before the next fill — React 19 resets the form after
+    // the action, and racing fill/click leaves an empty required field that never POSTs.
     const sharedIp = "198.51.100.77";
     bruteForcePage = await submitPasswordLogin(browser, target.email, INITIAL_PASSWORD, sharedIp);
     await expect(bruteForcePage).toHaveURL(/\/login\/mfa/);
     for (let attempt = 1; attempt <= 4; attempt++) {
-      await bruteForcePage.getByLabel("Authentication or recovery code").fill("000000");
-      await bruteForcePage.getByRole("button", { name: "Verify and sign in" }).click();
+      await submitWrongMfaCode(bruteForcePage);
       await expect(bruteForcePage.locator('p[role="alert"]')).toContainText("Invalid authentication code");
     }
-    await bruteForcePage.getByLabel("Authentication or recovery code").fill("000000");
-    await bruteForcePage.getByRole("button", { name: "Verify and sign in" }).click();
+    await submitWrongMfaCode(bruteForcePage);
     await expect(bruteForcePage.locator('p[role="alert"]')).toContainText(
       "Too many incorrect codes. Sign in with your password again.",
     );
@@ -405,12 +419,10 @@ test("MFA challenge enforces attempt and rate limits and row-level security isol
     rateLimitPage = await submitPasswordLogin(browser, target.email, INITIAL_PASSWORD, sharedIp);
     await expect(rateLimitPage).toHaveURL(/\/login\/mfa/);
     for (let attempt = 1; attempt <= 3; attempt++) {
-      await rateLimitPage.getByLabel("Authentication or recovery code").fill("000000");
-      await rateLimitPage.getByRole("button", { name: "Verify and sign in" }).click();
+      await submitWrongMfaCode(rateLimitPage);
       await expect(rateLimitPage.locator('p[role="alert"]')).toContainText("Invalid authentication code");
     }
-    await rateLimitPage.getByLabel("Authentication or recovery code").fill("000000");
-    await rateLimitPage.getByRole("button", { name: "Verify and sign in" }).click();
+    await submitWrongMfaCode(rateLimitPage);
     await expect(rateLimitPage.locator('p[role="alert"]')).toContainText(
       "Too many verification attempts. Try again in 15 minutes.",
     );
