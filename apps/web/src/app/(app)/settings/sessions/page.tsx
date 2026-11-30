@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, desc, eq, gt } from "drizzle-orm";
 import { sessions } from "@pennyats/db";
 import { ActionForm, SubmitButton } from "@/components/form";
@@ -20,7 +21,13 @@ export default async function SessionsPage() {
   return (
     <div className="max-w-3xl">
       <h1 className="text-2xl font-semibold tracking-tight">Active sessions</h1>
-      <p className="muted mt-2 text-sm">Sessions remain valid until they expire or you end them. A signed-out session loses access on its next request.</p>
+      <p className="muted mt-2 text-sm">
+        Sessions remain valid until they expire or you end them. A signed-out session loses access on its next request. Manage two-factor sign-in and recovery codes in{" "}
+        <Link href="/settings/security" className="font-medium text-[var(--accent)] hover:underline">
+          Account security
+        </Link>
+        .
+      </p>
       <div className="mt-6 space-y-3">
         {rows.map((row) => (
           <div key={row.id} className="card flex flex-wrap items-center justify-between gap-4">

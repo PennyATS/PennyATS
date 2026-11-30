@@ -28,6 +28,8 @@ services:
       STORAGE_DIR: /app/apps/web/.data/uploads
       # Scripts run in this container (such as pnpm webhooks:deliver) open stored secrets too.
       AUTH_SECRET: ${AUTH_SECRET:-}
+      PENNYATS_MFA_KEYS: ${PENNYATS_MFA_KEYS:-}
+      PENNYATS_MFA_ACTIVE_KEY: ${PENNYATS_MFA_ACTIVE_KEY:-}
       # Password for the restricted role the app connects as (row-level security, docs/rls.md).
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:-pennyats}}
     volumes:
@@ -49,9 +51,11 @@ services:
       # The app connects as pennyats_app, which cannot bypass row-level security (#119).
       APP_DATABASE_URL: ${COMPOSE_APP_DATABASE_URL:-postgres://pennyats_app:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:-pennyats}}@db:5432/pennyats}
       APP_URL: ${APP_URL:-http://localhost:3000}
-      # Required. Encrypts stored calendar tokens and webhook secrets; the app refuses to start
+      # Required. Encrypts stored calendar tokens, webhook secrets, and TOTP secrets; the app refuses to start
       # without a random value of 32+ characters. Generate one with: openssl rand -base64 32
       AUTH_SECRET: ${AUTH_SECRET:-}
+      PENNYATS_MFA_KEYS: ${PENNYATS_MFA_KEYS:-}
+      PENNYATS_MFA_ACTIVE_KEY: ${PENNYATS_MFA_ACTIVE_KEY:-}
       AI_PROVIDER: ${AI_PROVIDER:-}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}

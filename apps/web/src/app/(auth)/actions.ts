@@ -1,18 +1,27 @@
 "use server";
 
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import {
   hashPassword,
   instance,
   invites,
+  mfaChallenges,
   users,
   roleIdFor,
   verifyPassword,
 } from "@pennyats/db";
+import { cookies } from "next/headers";
 import type { FormState } from "@/components/form";
-import { endSession, hashToken, startSession } from "@/lib/auth";
+import { endSession, hashToken, MFA_CHALLENGE_COOKIE, startSession } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { MAX_MFA_CHALLENGE_ATTEMPTS } from "@/lib/mfa";
+import {
+  clearMfaChallenge,
+  completePasswordSignIn,
+  getPendingMfaChallenge,
+  verifyUserMfaFactorTx,
+} from "@/lib/mfa-service";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { DEMO_LIMITS, isDemoMode } from "@/lib/demo";
 import { clientIp } from "@/lib/request";
@@ -20,6 +29,8 @@ import { readPassword } from "@/lib/password";
 import { field, isEmail, normalizeEmail } from "@/lib/validation";
 
 const loginLimiter = createRateLimiter({ limit: isDemoMode() ? DEMO_LIMITS.loginPer15Min : 10, windowMs: 15 * 60 * 1000 });
+const mfaChallengeLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60 * 1000 });
+const mfaIpLimiter = createRateLimiter({ limit: 20, windowMs: 15 * 60 * 1000 });
 
 /** First-run setup: creates the first admin. Only works once. */
 export async function setupAction(_: FormState, form: FormData): Promise<FormState> {
@@ -52,8 +63,7 @@ export async function setupAction(_: FormState, form: FormData): Promise<FormSta
   });
 
   if (!userId) redirect("/login");
-  await startSession(userId);
-  redirect("/");
+  await completePasswordSignIn(userId);
 }
 
 export async function loginAction(_: FormState, form: FormData): Promise<FormState> {
@@ -71,8 +81,97 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
   const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
   if (!user || !user.active || !ok) return { error: "Email or password is incorrect." };
 
-  await startSession(user.id);
+  await completePasswordSignIn(user.id);
+}
+
+export async function verifyMfaLoginAction(_: FormState, form: FormData): Promise<FormState> {
+  const code = field(form, "code", 64);
+  if (!code) return { error: "Enter a 6-digit authenticator code or recovery code." };
+  const ip = await clientIp();
+  if (!mfaIpLimiter(ip)) {
+    return { error: "Too many verification attempts. Try again in 15 minutes." };
+  }
+
+  const challenge = await getPendingMfaChallenge();
+  if (!challenge) {
+    await clearMfaChallenge();
+    redirect("/login");
+  }
+  if (!mfaChallengeLimiter(`${ip}:${challenge.userId}`)) {
+    return { error: "Too many verification attempts. Try again in 15 minutes." };
+  }
+
+  // Persist each attempt before validating the factor so failed tries cannot roll back.
+  const [attempt] = await db()
+    .update(mfaChallenges)
+    .set({ attempts: sql`${mfaChallenges.attempts} + 1` })
+    .where(
+      and(
+        eq(mfaChallenges.id, challenge.challengeId),
+        gt(mfaChallenges.expiresAt, new Date()),
+        lt(mfaChallenges.attempts, MAX_MFA_CHALLENGE_ATTEMPTS),
+      ),
+    )
+    .returning({ attempts: mfaChallenges.attempts });
+  if (!attempt) {
+    await clearMfaChallenge();
+    redirect("/login");
+  }
+
+  const result = await db()
+    .transaction(async (tx) => {
+      const [activeUser] = await tx
+        .select({ active: users.active })
+        .from(users)
+        .where(eq(users.id, challenge.userId));
+      if (!activeUser?.active) return { ok: false as const, reason: "expired" as const };
+
+      const verified = await verifyUserMfaFactorTx(tx, challenge.userId, code, "login");
+      if (!verified.ok) return verified;
+
+      const [consumed] = await tx
+        .delete(mfaChallenges)
+        .where(eq(mfaChallenges.id, challenge.challengeId))
+        .returning({ id: mfaChallenges.id });
+      if (!consumed) throw new ChallengeAlreadyUsed();
+      return verified;
+    })
+    .catch((err: unknown) => {
+      if (err instanceof ChallengeAlreadyUsed) {
+        return { ok: false as const, reason: "expired" as const };
+      }
+      throw err;
+    });
+
+  if (!result.ok) {
+    if (result.reason === "expired") {
+      await clearMfaChallenge();
+      redirect("/login");
+    }
+    if (attempt.attempts >= MAX_MFA_CHALLENGE_ATTEMPTS) {
+      await clearMfaChallenge();
+      return { error: "Too many incorrect codes. Sign in with your password again." };
+    }
+    if (result.reason === "key_unavailable") {
+      return {
+        error:
+          "Two-factor verification is unavailable. Use a recovery code or ask an administrator to check the server encryption key.",
+      };
+    }
+    if (result.reason === "replayed") {
+      return { error: "That authentication code was already used. Wait for the next code or use a recovery code." };
+    }
+    return { error: "Invalid authentication code." };
+  }
+
+  (await cookies()).delete(MFA_CHALLENGE_COOKIE);
+  await startSession(challenge.userId);
   redirect("/");
+}
+
+export async function cancelMfaLoginAction(): Promise<void> {
+  await clearMfaChallenge();
+  redirect("/login");
 }
 
 export async function logoutAction(): Promise<void> {
@@ -124,11 +223,11 @@ export async function acceptInviteAction(
     });
 
   if ("error" in result) return { error: result.error };
-  await startSession(result.userId);
-  redirect("/");
+  await completePasswordSignIn(result.userId);
 }
 
 class AccountExists extends Error {}
+class ChallengeAlreadyUsed extends Error {}
 
 // Well-formed hash that never matches, used to keep login timing uniform.
 const DUMMY_HASH =

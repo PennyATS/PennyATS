@@ -22,6 +22,12 @@ const ACTION_LABELS: Record<string, string> = {
   workspace_exported: "Exported all hiring data",
   workspace_imported: "Imported hiring data",
   team_role_changed: "Changed a hiring team role",
+  session_revoked: "Signed out a session",
+  user_sessions_revoked: "Signed out user sessions",
+  mfa_enrolled: "Enabled two-factor sign-in",
+  mfa_disabled: "Turned off two-factor sign-in",
+  mfa_recovery_code_used: "Used a two-factor recovery code",
+  mfa_recovery_codes_regenerated: "Regenerated two-factor recovery codes",
 };
 
 /** Who did it: a person, a person's API key, or an AI agent using one. */
@@ -177,6 +183,7 @@ export default async function PrivacySettingsPage() {
                   {entry.action === "api_write" && `${String(entry.data.method)} ${String(entry.data.route)}`}
                   {typeof entry.data.name === "string" && entry.action.startsWith("api_key") && `${entry.data.name} `}
                   {typeof entry.data.url === "string" && entry.data.url}
+                  {entry.action === "mfa_recovery_code_used" && typeof entry.data.remainingCodes === "number" && `${entry.data.remainingCodes} recovery codes left`}
                 </td>
               </tr>
             ))}

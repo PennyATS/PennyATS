@@ -20,7 +20,8 @@ Set these values in the repo-root `.env` file before a public deployment:
 | `DATABASE_URL` | Database connection for scripts running on the host, such as `pnpm db:migrate`. |
 | `POSTGRES_PASSWORD` | Database user password. The default `pennyats` is for local evaluation only. |
 | `COMPOSE_DATABASE_URL` | Optional app and migration connection to the `db` service. Set this if the password needs URL encoding. |
-| `AUTH_SECRET` | Required. A random value of at least 32 characters, for example from `openssl rand -base64 32`. Encrypts stored calendar tokens, webhook signing secrets, and scheduling mail settings. The app refuses to start when it is missing, short, or an example value. |
+| `AUTH_SECRET` | Required. A random value of at least 32 characters, for example from `openssl rand -base64 32`. Encrypts stored calendar tokens, webhook signing secrets, scheduling mail settings, and default TOTP two-factor secrets. The app refuses to start when it is missing, short, or an example value. |
+| `PENNYATS_MFA_KEYS`, `PENNYATS_MFA_ACTIVE_KEY` | Optional independent keyring for TOTP two-factor secrets and key rotation; see [account security](account-security.md). Without it, a domain-separated key is derived from `AUTH_SECRET`. |
 | `APP_URL` | Public HTTPS origin, such as `https://ats.example.com`. Used for links and secure login cookies. |
 | `APP_PORT` | Host port for the app, default `3000`. Bound to `127.0.0.1`. |
 | `POSTGRES_PORT` | Host port for Postgres, default `5432`. Bound to `127.0.0.1`. |

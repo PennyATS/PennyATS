@@ -1,11 +1,11 @@
 "use server";
 
 import { and, eq, gt } from "drizzle-orm";
-import { redirect } from "next/navigation";
-import { hashPassword, passwordResets, sessions, users } from "@pennyats/db";
+import { hashPassword, mfaChallenges, passwordResets, sessions, users } from "@pennyats/db";
 import type { FormState } from "@/components/form";
-import { hashToken, startSession } from "@/lib/auth";
+import { hashToken } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { completePasswordSignIn } from "@/lib/mfa-service";
 import { isResetToken, readPassword } from "@/lib/password";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
@@ -42,10 +42,10 @@ export async function resetPasswordAction(token: string, _: FormState, form: For
     if (!consumed) return null;
     await tx.update(users).set({ passwordHash }).where(eq(users.id, consumed.userId));
     await tx.delete(sessions).where(eq(sessions.userId, consumed.userId));
+    await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, consumed.userId));
     return consumed.userId;
   });
 
   if (!userId) return { error: INVALID_LINK };
-  await startSession(userId);
-  redirect("/");
+  await completePasswordSignIn(userId);
 }

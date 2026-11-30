@@ -2,7 +2,7 @@
 
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { auditLog, invites, passwordResets, roleIdFor, roles, sessions, users } from "@pennyats/db";
+import { auditLog, invites, mfaChallenges, passwordResets, roleIdFor, roles, sessions, users } from "@pennyats/db";
 import type { FormState } from "@/components/form";
 import { hashToken, newToken, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -22,6 +22,7 @@ export async function revokeUserSessionsAction(userId: string, _: FormState, for
   if (form.get("confirm") !== "on") return { error: "Confirm that you want to sign out this user." };
   const removed = await db().transaction(async (tx) => {
     const rows = await tx.delete(sessions).where(eq(sessions.userId, userId)).returning({ id: sessions.id });
+    await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId));
     if (rows.length) await tx.insert(auditLog).values({
       action: "user_sessions_revoked", actorId: admin.id, data: { targetUserId: userId, count: rows.length },
     });
@@ -176,6 +177,7 @@ export async function updateUserAction(userId: string, _: FormState, form: FormD
     await tx.update(users).set({ roleId: await roleIdFor(tx, nextRole), active: nextActive }).where(eq(users.id, userId));
     if (target.active && !nextActive) {
       await tx.delete(sessions).where(eq(sessions.userId, userId));
+      await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId));
     }
     return { message: intent === "role" ? "Role saved." : nextActive ? "User reactivated." : "User deactivated." } as const;
   });

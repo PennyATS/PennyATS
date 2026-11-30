@@ -58,7 +58,11 @@ export type AuditAction =
   | "workspace_imported"
   | "team_role_changed"
   | "session_revoked"
-  | "user_sessions_revoked";
+  | "user_sessions_revoked"
+  | "mfa_enrolled"
+  | "mfa_disabled"
+  | "mfa_recovery_code_used"
+  | "mfa_recovery_codes_regenerated";
 
 /**
  * Permanently delete candidates and everything attached to them: applications, stage

@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { and, eq, gt, lt } from "drizzle-orm";
-import { applications, interviews, roles, sessions, users } from "@pennyats/db";
+import { applications, interviews, mfaChallenges, roles, sessions, users } from "@pennyats/db";
 import { db } from "./db";
 import { bindActor } from "./db-context";
 import { canSeeCandidate, canSeeJob, loadJobPermissions } from "./hiring";
@@ -11,6 +11,7 @@ import { isUuid } from "./validation";
 import { can, isRole, permissionsForRole, type Permission, type Role } from "./permissions";
 
 const COOKIE = "pennyats_session";
+export const MFA_CHALLENGE_COOKIE = "pennyats_mfa";
 const SESSION_DAYS = 30;
 
 /** `permissions` is resolved when the session is loaded, so checks with `can()` don't re-query. */
@@ -41,14 +42,15 @@ export async function currentSessionId(): Promise<string | null> {
 
 // Mark the cookie Secure when the app is served over https. Self-hosters testing on
 // plain http (e.g. `next start` on localhost) would otherwise be unable to sign in.
-const secureCookie = (process.env.APP_URL ?? "").startsWith("https://");
+export const secureCookie = (process.env.APP_URL ?? "").startsWith("https://");
 
 export async function startSession(userId: string): Promise<void> {
   const token = newToken();
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  await db().insert(sessions).values({ id: hashToken(token), userId, expiresAt });
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  await db().insert(sessions).values({ id: hashToken(token), userId, reauthenticatedAt: now, expiresAt });
   // Opportunistic cleanup instead of a cron job.
-  await db().delete(sessions).where(lt(sessions.expiresAt, new Date()));
+  await db().delete(sessions).where(lt(sessions.expiresAt, now));
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -63,6 +65,31 @@ export async function endSession(): Promise<void> {
   const token = jar.get(COOKIE)?.value;
   if (token) await db().delete(sessions).where(eq(sessions.id, hashToken(token)));
   jar.delete(COOKIE);
+  const mfaToken = jar.get(MFA_CHALLENGE_COOKIE)?.value;
+  if (mfaToken) await db().delete(mfaChallenges).where(eq(mfaChallenges.id, hashToken(mfaToken)));
+  jar.delete(MFA_CHALLENGE_COOKIE);
+}
+
+/** Timestamp when this session last verified the user's primary credential. */
+export async function currentSessionReauthenticatedAt(): Promise<Date | null> {
+  const id = await currentSessionId();
+  if (!id) return null;
+  const [row] = await db()
+    .select({ reauthenticatedAt: sessions.reauthenticatedAt })
+    .from(sessions)
+    .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date())));
+  return row?.reauthenticatedAt ?? null;
+}
+
+export async function markCurrentSessionReauthenticated(): Promise<boolean> {
+  const id = await currentSessionId();
+  if (!id) return false;
+  const rows = await db()
+    .update(sessions)
+    .set({ reauthenticatedAt: new Date() })
+    .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date())))
+    .returning({ id: sessions.id });
+  return rows.length > 0;
 }
 
 /** The signed-in user, or null. Cached per request. */
