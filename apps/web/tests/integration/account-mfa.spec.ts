@@ -114,7 +114,7 @@ test("enrollment confirms TOTP before activation, restricts pre-MFA access, bloc
     // Wrong 6-digit code fails and keeps MFA inactive.
     await setupPage.getByLabel("Authenticator code (6 digits)").fill("000000");
     await setupPage.getByRole("button", { name: "Activate two-factor sign-in" }).click();
-    await expect(setupPage.getByRole("alert")).toContainText("Invalid 6-digit authenticator code");
+    await expect(setupPage.locator('p[role="alert"]')).toContainText("Invalid 6-digit authenticator code");
     const [stillPending] = await db.select().from(userMfa).where(eq(userMfa.userId, enrolled.id));
     expect(stillPending.verifiedAt).toBeNull();
 
@@ -168,7 +168,7 @@ test("enrollment confirms TOTP before activation, restricts pre-MFA access, bloc
     // Incorrect code on challenge page does not create a session.
     await challengePage.getByLabel("Authentication or recovery code").fill("000000");
     await challengePage.getByRole("button", { name: "Verify and sign in" }).click();
-    await expect(challengePage.getByRole("alert")).toContainText("Invalid authentication code");
+    await expect(challengePage.locator('p[role="alert"]')).toContainText("Invalid authentication code");
     expect((await challengePage.context().cookies()).some((c) => c.name === "pennyats_session")).toBe(false);
 
     // Valid TOTP code completes sign-in and grants normal session access.
@@ -182,7 +182,7 @@ test("enrollment confirms TOTP before activation, restricts pre-MFA access, bloc
     await expect(replayPage).toHaveURL(/\/login\/mfa/);
     await replayPage.getByLabel("Authentication or recovery code").fill(loginCode);
     await replayPage.getByRole("button", { name: "Verify and sign in" }).click();
-    await expect(replayPage.getByRole("alert")).toContainText("already used");
+    await expect(replayPage.locator('p[role="alert"]')).toContainText("already used");
     expect((await replayPage.context().cookies()).some((c) => c.name === "pennyats_session")).toBe(false);
 
     // Compatibility with personal session revocation from PR #184.
@@ -239,7 +239,7 @@ test("recovery codes work once, password reset enforces MFA, and disabling or re
     await expect(reusePage).toHaveURL(/\/login\/mfa/);
     await reusePage.getByLabel("Authentication or recovery code").fill(codes[0]);
     await reusePage.getByRole("button", { name: "Verify and sign in" }).click();
-    await expect(reusePage.getByRole("alert")).toContainText("Invalid authentication code");
+    await expect(reusePage.locator('p[role="alert"]')).toContainText("Invalid authentication code");
 
     // Password reset revokes existing sessions AND still enforces MFA before creating a new session.
     const resetToken = newToken();
@@ -278,16 +278,16 @@ test("recovery codes work once, password reset enforces MFA, and disabling or re
     // Without recent reauthentication, both regenerate and disable are rejected and do not consume codes[2].
     await resetPage.locator("#regen-factor-code").fill(codes[2]);
     await resetPage.getByRole("button", { name: "Regenerate recovery codes" }).click();
-    await expect(resetPage.getByRole("alert")).toContainText("Confirm your current password");
+    await expect(resetPage.locator('p[role="alert"]')).toContainText("Confirm your current password");
 
     await resetPage.locator("#disable-factor-code").fill(codes[2]);
     await resetPage.getByRole("button", { name: "Turn off two-factor sign-in" }).click();
-    await expect(resetPage.getByRole("alert")).toContainText("Confirm your current password");
+    await expect(resetPage.locator('p[role="alert"]')).toContainText("Confirm your current password");
 
     // Wrong password fails reauthentication; valid password refreshes reauthenticatedAt.
     await resetPage.getByLabel("Current password").fill("wrong-password-1234");
     await resetPage.getByRole("button", { name: "Confirm password" }).click();
-    await expect(resetPage.getByRole("alert")).toContainText("Current password is incorrect");
+    await expect(resetPage.locator('p[role="alert"]')).toContainText("Current password is incorrect");
 
     await resetPage.getByLabel("Current password").fill(RESET_PASSWORD);
     await resetPage.getByRole("button", { name: "Confirm password" }).click();
@@ -304,7 +304,7 @@ test("recovery codes work once, password reset enforces MFA, and disabling or re
     // Old unused code codes[3] is now invalid; wrong code cannot disable MFA; new code disables MFA.
     await resetPage.locator("#disable-factor-code").fill(codes[3]);
     await resetPage.getByRole("button", { name: "Turn off two-factor sign-in" }).click();
-    await expect(resetPage.getByRole("alert")).toContainText("Enter a valid 6-digit authenticator code");
+    await expect(resetPage.locator('p[role="alert"]')).toContainText("Enter a valid 6-digit authenticator code");
 
     await resetPage.locator("#disable-factor-code").fill(regeneratedCodes[0]);
     await resetPage.getByRole("button", { name: "Turn off two-factor sign-in" }).click();
@@ -387,11 +387,11 @@ test("MFA challenge enforces attempt and rate limits and row-level security isol
     for (let attempt = 1; attempt <= 4; attempt++) {
       await bruteForcePage.getByLabel("Authentication or recovery code").fill("000000");
       await bruteForcePage.getByRole("button", { name: "Verify and sign in" }).click();
-      await expect(bruteForcePage.getByRole("alert")).toContainText("Invalid authentication code");
+      await expect(bruteForcePage.locator('p[role="alert"]')).toContainText("Invalid authentication code");
     }
     await bruteForcePage.getByLabel("Authentication or recovery code").fill("000000");
     await bruteForcePage.getByRole("button", { name: "Verify and sign in" }).click();
-    await expect(bruteForcePage.getByRole("alert")).toContainText(
+    await expect(bruteForcePage.locator('p[role="alert"]')).toContainText(
       "Too many incorrect codes. Sign in with your password again.",
     );
 
@@ -404,11 +404,11 @@ test("MFA challenge enforces attempt and rate limits and row-level security isol
     for (let attempt = 1; attempt <= 3; attempt++) {
       await rateLimitPage.getByLabel("Authentication or recovery code").fill("000000");
       await rateLimitPage.getByRole("button", { name: "Verify and sign in" }).click();
-      await expect(rateLimitPage.getByRole("alert")).toContainText("Invalid authentication code");
+      await expect(rateLimitPage.locator('p[role="alert"]')).toContainText("Invalid authentication code");
     }
     await rateLimitPage.getByLabel("Authentication or recovery code").fill("000000");
     await rateLimitPage.getByRole("button", { name: "Verify and sign in" }).click();
-    await expect(rateLimitPage.getByRole("alert")).toContainText(
+    await expect(rateLimitPage.locator('p[role="alert"]')).toContainText(
       "Too many verification attempts. Try again in 15 minutes.",
     );
   } finally {
