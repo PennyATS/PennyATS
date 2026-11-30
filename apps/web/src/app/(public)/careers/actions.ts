@@ -15,6 +15,7 @@ import { checkResume, parseCandidate } from "@/lib/validation";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
 import { recordCareersFunnelEvent } from "@/lib/careers-funnel";
 import { parseEeo } from "@/lib/eeo";
+import { sealSensitiveField } from "@/lib/field-encryption";
 
 const applyLimiter = createRateLimiter({ limit: isDemoMode() ? DEMO_LIMITS.applyPerHour : 5, windowMs: 60 * 60 * 1000 });
 
@@ -62,8 +63,13 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
       actorId: null,
     });
     if (added.created && eeo) {
-      await tx.insert(candidateEeoResponses).values({ candidateId: added.candidateId, ...eeo })
-        .onConflictDoUpdate({ target: candidateEeoResponses.candidateId, set: { ...eeo, submittedAt: new Date() } });
+      const sealed = {
+        gender: eeo.gender ? sealSensitiveField(eeo.gender, { candidateId: added.candidateId, field: "eeo.gender" }) : null,
+        raceEthnicity: eeo.raceEthnicity
+          ? sealSensitiveField(eeo.raceEthnicity, { candidateId: added.candidateId, field: "eeo.raceEthnicity" }) : null,
+      };
+      await tx.insert(candidateEeoResponses).values({ candidateId: added.candidateId, ...sealed })
+        .onConflictDoUpdate({ target: candidateEeoResponses.candidateId, set: { ...sealed, submittedAt: new Date() } });
     }
     return added;
   });

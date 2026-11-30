@@ -15,6 +15,7 @@
     "test": "pnpm -r test",
     "test:integration": "node scripts/run-integration.mjs",
     "privacy:purge": "pnpm --filter @pennyats/web privacy:purge",
+    "fields:reencrypt": "pnpm --filter @pennyats/web fields:reencrypt",
     "webhooks:deliver": "pnpm --filter @pennyats/web webhooks:deliver",
     "api:spec": "pnpm --filter @pennyats/web api:spec",
     "schema:generate": "pnpm --filter @pennyats/schema generate",
