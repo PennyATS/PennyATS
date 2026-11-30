@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { canSeeCandidate } from "@/lib/hiring";
 import { storage } from "@/lib/storage";
 import { isUuid } from "@/lib/validation";
+import { safeResumeDownloadName } from "@/lib/resume-content";
 
 const TYPES: Record<string, string> = {
   pdf: "application/pdf",
@@ -31,12 +32,13 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (!bytes) return new Response("Not found", { status: 404 });
 
   const ext = candidate.key.split(".").pop() ?? "";
-  const fileName = (candidate.name ?? `resume.${ext}`).replace(/["\r\n]/g, "");
+  const fileName = safeResumeDownloadName(candidate.name, ext);
+  const asciiName = fileName.replace(/[^\x20-\x7e]/g, "_");
   return new Response(Buffer.from(bytes), {
     headers: {
       "Content-Type": TYPES[ext] ?? "application/octet-stream",
       // Always download rather than render inline, so an uploaded file can't run in our origin.
-      "Content-Disposition": `attachment; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, no-store",
     },
