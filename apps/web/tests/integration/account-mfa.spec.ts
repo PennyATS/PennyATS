@@ -3,6 +3,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   auditLog,
   hashPassword,
+  mfaChallenges,
   passwordResets,
   postgres,
   roleIdFor,
@@ -67,18 +68,37 @@ async function submitPasswordLogin(
   return page;
 }
 
-/** Submit one wrong MFA code after the previous ActionForm round-trip has settled. */
-async function submitWrongMfaCode(page: Page, code = "000000") {
+/**
+ * Submit one wrong MFA code and wait until the ActionForm has settled.
+ * When `expectedAttempts` is set, poll the challenge row so a raced/skipped submit
+ * cannot count as success just because a stale "Invalid" alert is still on screen.
+ */
+async function submitWrongMfaCode(
+  page: Page,
+  opts?: { userId?: string; expectedAttempts?: number; code?: string },
+) {
+  const code = opts?.code ?? "000000";
   const field = page.getByLabel("Authentication or recovery code");
   const verify = page.getByRole("button", { name: "Verify and sign in" });
   await expect(verify).toBeEnabled();
+  await expect(field).toHaveValue("");
   await field.fill(code);
   await expect(field).toHaveValue(code);
-  const response = page.waitForResponse(
-    (res) => res.url().includes("/login/mfa") && res.request().method() === "POST",
-  );
   await verify.click();
-  await response;
+  if (opts?.userId != null && opts.expectedAttempts != null) {
+    await expect
+      .poll(async () => {
+        const [row] = await db
+          .select({ attempts: mfaChallenges.attempts })
+          .from(mfaChallenges)
+          .where(eq(mfaChallenges.userId, opts.userId!));
+        return row?.attempts ?? -1;
+      })
+      .toBe(opts.expectedAttempts);
+  }
+  // React 19 resets ActionForm inputs after the action; wait so the next fill is not raced.
+  await expect(field).toHaveValue("");
+  await expect(verify).toBeEnabled();
 }
 
 test.afterAll(async () => {
@@ -398,13 +418,11 @@ test("MFA challenge enforces attempt and rate limits and row-level security isol
     }
 
     // 5 incorrect codes invalidate the MFA challenge and force password sign-in again.
-    // Wait for each ActionForm settle before the next fill — React 19 resets the form after
-    // the action, and racing fill/click leaves an empty required field that never POSTs.
     const sharedIp = "198.51.100.77";
     bruteForcePage = await submitPasswordLogin(browser, target.email, INITIAL_PASSWORD, sharedIp);
     await expect(bruteForcePage).toHaveURL(/\/login\/mfa/);
     for (let attempt = 1; attempt <= 4; attempt++) {
-      await submitWrongMfaCode(bruteForcePage);
+      await submitWrongMfaCode(bruteForcePage, { userId: target.id, expectedAttempts: attempt });
       await expect(bruteForcePage.locator('p[role="alert"]')).toContainText("Invalid authentication code");
     }
     await submitWrongMfaCode(bruteForcePage);
@@ -419,7 +437,7 @@ test("MFA challenge enforces attempt and rate limits and row-level security isol
     rateLimitPage = await submitPasswordLogin(browser, target.email, INITIAL_PASSWORD, sharedIp);
     await expect(rateLimitPage).toHaveURL(/\/login\/mfa/);
     for (let attempt = 1; attempt <= 3; attempt++) {
-      await submitWrongMfaCode(rateLimitPage);
+      await submitWrongMfaCode(rateLimitPage, { userId: target.id, expectedAttempts: attempt });
       await expect(rateLimitPage.locator('p[role="alert"]')).toContainText("Invalid authentication code");
     }
     await submitWrongMfaCode(rateLimitPage);
