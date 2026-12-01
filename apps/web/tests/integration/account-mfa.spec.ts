@@ -69,9 +69,9 @@ async function submitPasswordLogin(
 }
 
 /**
- * Submit one wrong MFA code and wait until the ActionForm has settled.
- * When `expectedAttempts` is set, poll the challenge row so a raced/skipped submit
- * cannot count as success just because a stale "Invalid" alert is still on screen.
+ * Submit one wrong MFA code. Clear the field first (ActionForm reset is not reliable
+ * enough under Playwright), then optionally poll mfa_challenges.attempts so a skipped
+ * submit cannot look green from a stale Invalid alert.
  */
 async function submitWrongMfaCode(
   page: Page,
@@ -81,7 +81,7 @@ async function submitWrongMfaCode(
   const field = page.getByLabel("Authentication or recovery code");
   const verify = page.getByRole("button", { name: "Verify and sign in" });
   await expect(verify).toBeEnabled();
-  await expect(field).toHaveValue("");
+  await field.fill("");
   await field.fill(code);
   await expect(field).toHaveValue(code);
   await verify.click();
@@ -96,8 +96,6 @@ async function submitWrongMfaCode(
       })
       .toBe(opts.expectedAttempts);
   }
-  // React 19 resets ActionForm inputs after the action; wait so the next fill is not raced.
-  await expect(field).toHaveValue("");
   await expect(verify).toBeEnabled();
 }
 
