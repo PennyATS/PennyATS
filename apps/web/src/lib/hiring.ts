@@ -108,7 +108,7 @@ export async function addApplication(
   input: {
     jobId: string;
     candidate: CandidateInput & { source: string | null };
-    resume?: { key: string; name: string };
+    resume?: { key: string; name: string; scanStatus?: string; scannedAt?: Date };
     /** Set when the applicant agreed to the privacy notice. */
     consentedAt?: Date;
     actorId: string | null;
@@ -118,12 +118,20 @@ export async function addApplication(
 ): Promise<{ candidateId: string; applicationId: string | null; created: boolean }> {
   const { candidate, resume, consentedAt } = input;
   let candidateId: string;
+  const resumeFields = resume
+    ? {
+        resumeKey: resume.key,
+        resumeName: resume.name,
+        resumeScanStatus: resume.scanStatus ?? null,
+        resumeScannedAt: resume.scannedAt ?? null,
+      }
+    : null;
 
   if (candidate.email) {
     // Insert-then-select keeps this safe when two submissions with one email race.
     await ex
       .insert(candidates)
-      .values({ ...candidate, resumeKey: resume?.key, resumeName: resume?.name, consentedAt })
+      .values({ ...candidate, ...resumeFields, consentedAt })
       .onConflictDoNothing({ target: candidates.email });
     const [existing] = await ex
       .select({ id: candidates.id })
@@ -131,11 +139,11 @@ export async function addApplication(
       .where(eq(candidates.email, candidate.email));
     candidateId = existing.id;
     // A returning candidate's newest resume and consent replace the old ones.
-    if (resume || consentedAt) {
+    if (resumeFields || consentedAt) {
       await ex
         .update(candidates)
         .set({
-          ...(resume ? { resumeKey: resume.key, resumeName: resume.name } : {}),
+          ...(resumeFields ?? {}),
           ...(consentedAt ? { consentedAt } : {}),
         })
         .where(eq(candidates.id, candidateId));
@@ -143,7 +151,7 @@ export async function addApplication(
   } else {
     const [created] = await ex
       .insert(candidates)
-      .values({ ...candidate, resumeKey: resume?.key, resumeName: resume?.name, consentedAt })
+      .values({ ...candidate, ...resumeFields, consentedAt })
       .returning({ id: candidates.id });
     candidateId = created.id;
   }

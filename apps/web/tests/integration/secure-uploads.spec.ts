@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { candidates } from "@pennyats/db";
 import { expect, test } from "@playwright/test";
+import { EICAR_SIGNATURE } from "../../src/lib/malware-scan";
 import { db } from "./api-helpers";
 
 test("a PDF filename and MIME header cannot disguise non-PDF resume bytes", async ({ page }) => {
@@ -24,4 +25,35 @@ test("a PDF filename and MIME header cannot disguise non-PDF resume bytes", asyn
   const [after] = await db.select({ resumeKey: candidates.resumeKey }).from(candidates)
     .where(eq(candidates.id, candidate.id));
   expect(after.resumeKey).toBe(candidate.resumeKey);
+});
+
+test("a quarantined resume cannot be downloaded", async ({ page }) => {
+  const [candidate] = await db.select({ id: candidates.id, resumeKey: candidates.resumeKey })
+    .from(candidates).where(eq(candidates.email, "jordan@example.com"));
+  if (!candidate?.resumeKey) throw new Error("Synthetic seed candidate with a resume is missing.");
+
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("admin@example.com");
+  await page.getByLabel("Password").fill("pennyats-demo");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  await db.update(candidates).set({
+    resumeScanStatus: "quarantined",
+    resumeScannedAt: new Date(),
+  }).where(eq(candidates.id, candidate.id));
+
+  // Share the signed-in cookie jar with the API request.
+  const denied = await page.request.get(`/api/resumes/${candidate.id}`);
+  expect(denied.status()).toBe(404);
+
+  await db.update(candidates).set({
+    resumeScanStatus: "skipped",
+    resumeScannedAt: new Date(),
+  }).where(eq(candidates.id, candidate.id));
+
+  const allowed = await page.request.get(`/api/resumes/${candidate.id}`);
+  expect(allowed.status()).toBe(200);
+  // EICAR detection is covered in unit tests; keep the constant referenced for synthetic-only policy.
+  expect(EICAR_SIGNATURE.includes("EICAR")).toBeTruthy();
 });

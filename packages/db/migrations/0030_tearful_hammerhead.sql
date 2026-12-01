@@ -1,0 +1,3 @@
+ALTER TABLE "candidates" ADD COLUMN "resume_scan_status" text;--> statement-breakpoint
+ALTER TABLE "candidates" ADD COLUMN "resume_scanned_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "candidates" ADD CONSTRAINT "candidates_resume_scan_status_check" CHECK ("candidates"."resume_scan_status" is null or "candidates"."resume_scan_status" in ('clean', 'quarantined', 'failed', 'skipped'));
