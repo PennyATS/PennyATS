@@ -96,7 +96,10 @@ async function submitWrongMfaCode(
       })
       .toBe(opts.expectedAttempts);
   }
-  await expect(verify).toBeEnabled();
+  // Non-terminal attempts keep the challenge form; lockout redirects to password sign-in.
+  if (opts?.expectedAttempts != null) {
+    await expect(verify).toBeEnabled();
+  }
 }
 
 test.afterAll(async () => {
