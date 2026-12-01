@@ -69,6 +69,40 @@ The target user is often a founder or founding recruiter adopting their first AT
 
 Work ships in separately reviewed PRs. A capability is described as implemented and verified only after its code, tests, and deployment assumptions are checked. Self-hosters retain control of keys, storage, backup destinations, and monitoring. No cloud provider, external telemetry, or AI service is required.
 
+### Status and evidence, 30 November 2026
+
+Use **planned** for an issue without merged implementation, **in progress** for active work, **implemented on a branch** for an open PR, **merged** for code on `main`, **verified** only for a stated passing test and environment, and **production ready** only after the applicable operational evidence is complete. These states are not interchangeable. [The gap matrix](docs/production-readiness.md) is a starting inventory; it does not certify a deployment.
+
+- [#102](https://github.com/PennyATS/PennyATS/issues/102): access and configuration audit logging, filters, CSV export, and retention **merged** in [#188](https://github.com/PennyATS/PennyATS/pull/188); a browser selector fix **merged** in [#192](https://github.com/PennyATS/PennyATS/pull/192). Deployment-specific verification remains an operator task.
+- [#103](https://github.com/PennyATS/PennyATS/issues/103): session revocation **merged** in [#184](https://github.com/PennyATS/PennyATS/pull/184). Optional TOTP and recovery codes are **implemented on a branch**, [#187](https://github.com/PennyATS/PennyATS/pull/187), with a failing browser/database CI job tracked by [#190](https://github.com/PennyATS/PennyATS/issues/190) and [#193](https://github.com/PennyATS/PennyATS/issues/193). Required MFA, password policy, and configurable timeouts remain **planned**. The parent issue stays open.
+- [#118](https://github.com/PennyATS/PennyATS/issues/118): voluntary EEO field encryption and key rotation **merged** in [#182](https://github.com/PennyATS/PennyATS/pull/182). Broader candidate fields, tokens, resume bytes, and host encryption remain open scope.
+- [#125](https://github.com/PennyATS/PennyATS/issues/125): a hiring-cycle Playwright test is **implemented on a branch**, [#170](https://github.com/PennyATS/PennyATS/pull/170), with passing latest PR CI. Published screenshots, video, and coverage matrix remain outstanding. The issue stays open.
+- [#177](https://github.com/PennyATS/PennyATS/issues/177): portable backup-set tooling and an isolated synthetic restore drill **merged** in [#183](https://github.com/PennyATS/PennyATS/pull/183). Production scheduling, encrypted off-host retention, alerts, provider runbooks, and measured recovery objectives remain open.
+- [#179](https://github.com/PennyATS/PennyATS/issues/179): database and storage readiness probes **merged** in [#186](https://github.com/PennyATS/PennyATS/pull/186). Scanner, backup, background-job, logging, and alert signals remain open.
+- [#180](https://github.com/PennyATS/PennyATS/issues/180): resume content validation **merged** in [#185](https://github.com/PennyATS/PennyATS/pull/185). Malware scanning, quarantine, scanner outage handling, portable private object storage, and cleanup remain open.
+- [#178](https://github.com/PennyATS/PennyATS/issues/178) integrated security and recovery evidence is **planned**. [#176](https://github.com/PennyATS/PennyATS/issues/176) stays open until its child tracks and operational evidence are complete.
+
+### Security launch requirements
+
+- Account protection ([#103](https://github.com/PennyATS/PennyATS/issues/103), [#190](https://github.com/PennyATS/PennyATS/issues/190)): verify optional TOTP MFA and single-use recovery codes; add enforceable organization-wide or role-based MFA, configurable minimum and common-password policies across every password flow, and configurable absolute session expiration and idle timeouts. Test enrollment, recovery, lockout, revocation, and privilege boundaries.
+- Data protection ([#118](https://github.com/PennyATS/PennyATS/issues/118)): classify candidate contact details, notes, resumes, EEO answers, and recoverable integration secrets; encrypt selected sensitive candidate data while preserving authorized search, export, retention, and deletion. Document key custody, versioning, rotation, migration, recovery, and lost-key limits. Require host-level PostgreSQL and storage encryption guidance without tying the app to a provider.
+- Uploads ([#180](https://github.com/PennyATS/PennyATS/issues/180)): make resume and attachment storage private and durable across local and S3-compatible backends; validate every upload path, add configurable malware scanning and quarantine before access or processing, define scanner-outage behavior, and clean up rejected or orphaned objects.
+- Assurance ([#178](https://github.com/PennyATS/PennyATS/issues/178), [#196](https://github.com/PennyATS/PennyATS/issues/196)): maintain authorization and RLS regression tests, automated secret and dependency vulnerability scanning, and a documented vulnerability disclosure and remediation process. Obtain an independent penetration test or security assessment and track remediation before making a security-launch claim. CI checks and a threat model are evidence, not a certification.
+
+### Reliability and disaster recovery
+
+- Backups ([#177](https://github.com/PennyATS/PennyATS/issues/177)): schedule complete database and attachment backup sets with encrypted off-host storage, manifests and integrity checks; automate isolated restoration drills using synthetic data and verify relational links, files, and keys. Define and measure recovery point and recovery time objectives for supported deployments before publishing targets.
+- Deployments ([#177](https://github.com/PennyATS/PennyATS/issues/177), [#179](https://github.com/PennyATS/PennyATS/issues/179)): document migration and rollback strategies, safe upgrade sequencing, and provider-neutral runbooks for Compose and managed PostgreSQL/storage. Restoration must never silently overwrite production.
+- Operations ([#179](https://github.com/PennyATS/PennyATS/issues/179)): provide uptime/liveness and readiness monitoring, database and storage capacity alerts, scanner and background-job monitoring, backup freshness and failure alerts, and privacy-preserving error reports and structured logs. Test degraded states without leaking candidate data or secrets. Run performance and load tests against stated deployment sizes.
+
+### Long-term support
+
+Track supported release versions, security patch and disclosure timelines, dependency maintenance, upgrade and compatibility guidance, release automation, incident-response runbooks, and reproducible performance evidence in [#197](https://github.com/PennyATS/PennyATS/issues/197). Automate routine operational maintenance where practical while leaving key custody, backup destinations, and incident decisions with the self-hoster. Current [supported-version guidance](SECURITY.md#supported-versions) is pre-1.0 and does not promise an SLA.
+
+### Product verification and public proof
+
+Complete [#125](https://github.com/PennyATS/PennyATS/issues/125) across the full hiring cycle, then publish a reproducible matrix and screenshots. Follow-up issues cover [cross-browser and mobile #171](https://github.com/PennyATS/PennyATS/issues/171), [role-specific workflows #172](https://github.com/PennyATS/PennyATS/issues/172), [fresh-install and Docker #173](https://github.com/PennyATS/PennyATS/issues/173), [external service integrations #174](https://github.com/PennyATS/PennyATS/issues/174), and [demo video #175](https://github.com/PennyATS/PennyATS/issues/175). Host and verify a public demo and website before describing them as available; [#10](https://github.com/PennyATS/PennyATS/issues/10) remains a non-hosted demo implementation. Use synthetic data in public artifacts.
+
 ## Already on the roadmap
 
 - Access and administration: [#93](https://github.com/PennyATS/PennyATS/issues/93) to [#105](https://github.com/PennyATS/PennyATS/issues/105)
