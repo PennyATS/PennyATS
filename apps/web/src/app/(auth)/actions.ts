@@ -166,7 +166,7 @@ export async function verifyMfaLoginAction(_: FormState, form: FormData): Promis
     }
     if (attempt.attempts >= MAX_MFA_CHALLENGE_ATTEMPTS) {
       await clearMfaChallenge();
-      return { error: "Too many incorrect codes. Sign in with your password again." };
+      redirect("/login?mfa=locked");
     }
     if (result.reason === "key_unavailable") {
       return {
