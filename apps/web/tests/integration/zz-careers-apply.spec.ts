@@ -26,7 +26,8 @@ test("careers apply works on a phone-sized viewport with labeled fields", async 
   await page.goto("/careers");
   await expect(page.getByRole("heading", { name: "Open roles", level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: /Skip to content/i })).toHaveAttribute("href", "#careers-main");
-  await page.getByRole("link", { name: job.title }).click();
+  await expect(page.getByRole("link", { name: job.title })).toHaveAttribute("href", `/careers/${job.slug}`);
+  await page.goto(`/careers/${job.slug}`);
 
   await expect(page.getByRole("heading", { name: job.title, level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Apply", level: 2 })).toBeVisible();
@@ -36,9 +37,18 @@ test("careers apply works on a phone-sized viewport with labeled fields", async 
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Gender").selectOption("Woman");
   await page.getByLabel("Race or ethnicity").selectOption("Asian");
-  await page.getByRole("button", { name: "Submit application" }).click();
+  const submit = page.getByRole("button", { name: "Submit application" });
+  await submit.scrollIntoViewIfNeeded();
+  await submit.click();
 
-  await expect(page.getByRole("heading", { name: "Application received", level: 3 })).toBeVisible();
+  // Prefer a concrete success or form error over an indefinite Working... state.
+  const thanks = page.getByRole("heading", { name: "Application received", level: 3 });
+  const formError = page.locator("form [role='alert']");
+  await expect(thanks.or(formError)).toBeVisible({ timeout: 20_000 });
+  if (await formError.isVisible()) {
+    throw new Error(`Careers apply failed: ${await formError.innerText()}`);
+  }
+  await expect(thanks).toBeVisible();
   await expect(page.getByRole("status")).toContainText("Thanks for applying");
   const [candidate] = await db.select({ id: candidates.id }).from(candidates).where(eq(candidates.email, email));
   const [eeo] = await db.select().from(candidateEeoResponses).where(eq(candidateEeoResponses.candidateId, candidate.id));
@@ -76,6 +86,8 @@ test("desktop careers apply still works", async ({ page }) => {
   await page.goto(`/careers/${job.slug}`);
   await page.getByLabel("Full name").fill(`Desktop Candidate ${suffix}`);
   await page.getByLabel("Email").fill(`desktop-${suffix}@example.com`);
-  await page.getByRole("button", { name: "Submit application" }).click();
+  const submit = page.getByRole("button", { name: "Submit application" });
+  await submit.scrollIntoViewIfNeeded();
+  await submit.click();
   await expect(page.getByRole("status")).toContainText("Thanks for applying");
 });

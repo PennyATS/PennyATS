@@ -23,65 +23,70 @@ const applyLimiter = createRateLimiter({ limit: isDemoMode() ? DEMO_LIMITS.apply
 const THANKS = "Thanks for applying. We'll be in touch.";
 
 export async function applyAction(jobId: string, _: FormState, form: FormData): Promise<FormState> {
-  // Honeypot: real people never see or fill the "website" field. Bots get a fake success.
-  if (form.get("website")) return { message: THANKS };
+  try {
+    // Honeypot: real people never see or fill the "website" field. Bots get a fake success.
+    if (form.get("website")) return { message: THANKS };
 
-  if (!applyLimiter(await clientIp())) {
-    return { error: "Too many applications from your network. Try again later." };
-  }
-
-  const [job] = await db()
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(and(eq(jobs.id, jobId), eq(jobs.status, "open"), eq(jobs.confidential, false)));
-  if (!job) return { error: "This role is no longer accepting applications." };
-
-  const parsed = parseCandidate(form, { requireEmail: true });
-  if (!parsed.ok) return { error: parsed.error };
-
-  const privacy = await getPrivacySettings();
-  const consented = form.get("consent") === "on";
-  if (privacy.requireConsent && !consented) {
-    return { error: "Please confirm you've read the privacy notice." };
-  }
-
-  let resume: { key: string; name: string } | undefined;
-  const file = form.get("resume");
-  if (file instanceof File && file.size > 0) {
-    const problem = checkResume(file.name, file.size);
-    if (problem) return { error: problem };
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const contentProblem = checkResumeContent(file.name, bytes);
-    if (contentProblem) return { error: contentProblem };
-    const key = await storage.put(bytes, extensionOf(file.name));
-    resume = { key, name: file.name.slice(0, 200) };
-  }
-
-  const eeo = process.env.EEO_COLLECTION_ENABLED === "true" ? parseEeo(form) : null;
-  const result = await db().transaction(async (tx) => {
-    const added = await addApplication(tx, {
-      jobId: job.id,
-      candidate: { ...parsed.value, source: "Careers page" },
-      resume,
-      consentedAt: privacy.requireConsent && consented ? new Date() : undefined,
-      actorId: null,
-    });
-    if (added.created && eeo) {
-      const sealed = {
-        gender: eeo.gender ? sealSensitiveField(eeo.gender, { candidateId: added.candidateId, field: "eeo.gender" }) : null,
-        raceEthnicity: eeo.raceEthnicity
-          ? sealSensitiveField(eeo.raceEthnicity, { candidateId: added.candidateId, field: "eeo.raceEthnicity" }) : null,
-      };
-      await tx.insert(candidateEeoResponses).values({ candidateId: added.candidateId, ...sealed })
-        .onConflictDoUpdate({ target: candidateEeoResponses.candidateId, set: { ...sealed, submittedAt: new Date() } });
+    if (!applyLimiter(await clientIp())) {
+      return { error: "Too many applications from your network. Try again later." };
     }
-    return added;
-  });
-  if (result.created && result.applicationId) await sendStageEntryEmail(result.applicationId, null, null);
-  void deliverDueWebhooks();
-  // Count every real submit (including a repeat apply for the same email) for the careers funnel.
-  void recordCareersFunnelEvent(job.id, "submit");
-  // Same reply whether or not they had already applied, so the form can't be used
-  // to check whether someone is a candidate.
-  return { message: THANKS };
+
+    const [job] = await db()
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.id, jobId), eq(jobs.status, "open"), eq(jobs.confidential, false)));
+    if (!job) return { error: "This role is no longer accepting applications." };
+
+    const parsed = parseCandidate(form, { requireEmail: true });
+    if (!parsed.ok) return { error: parsed.error };
+
+    const privacy = await getPrivacySettings();
+    const consented = form.get("consent") === "on";
+    if (privacy.requireConsent && !consented) {
+      return { error: "Please confirm you've read the privacy notice." };
+    }
+
+    let resume: { key: string; name: string } | undefined;
+    const file = form.get("resume");
+    if (file instanceof File && file.size > 0) {
+      const problem = checkResume(file.name, file.size);
+      if (problem) return { error: problem };
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const contentProblem = checkResumeContent(file.name, bytes);
+      if (contentProblem) return { error: contentProblem };
+      const key = await storage.put(bytes, extensionOf(file.name));
+      resume = { key, name: file.name.slice(0, 200) };
+    }
+
+    const eeo = process.env.EEO_COLLECTION_ENABLED === "true" ? parseEeo(form) : null;
+    const result = await db().transaction(async (tx) => {
+      const added = await addApplication(tx, {
+        jobId: job.id,
+        candidate: { ...parsed.value, source: "Careers page" },
+        resume,
+        consentedAt: privacy.requireConsent && consented ? new Date() : undefined,
+        actorId: null,
+      });
+      if (added.created && eeo) {
+        const sealed = {
+          gender: eeo.gender ? sealSensitiveField(eeo.gender, { candidateId: added.candidateId, field: "eeo.gender" }) : null,
+          raceEthnicity: eeo.raceEthnicity
+            ? sealSensitiveField(eeo.raceEthnicity, { candidateId: added.candidateId, field: "eeo.raceEthnicity" }) : null,
+        };
+        await tx.insert(candidateEeoResponses).values({ candidateId: added.candidateId, ...sealed })
+          .onConflictDoUpdate({ target: candidateEeoResponses.candidateId, set: { ...sealed, submittedAt: new Date() } });
+      }
+      return added;
+    });
+    if (result.created && result.applicationId) await sendStageEntryEmail(result.applicationId, null, null);
+    void deliverDueWebhooks();
+    // Count every real submit (including a repeat apply for the same email) for the careers funnel.
+    void recordCareersFunnelEvent(job.id, "submit");
+    // Same reply whether or not they had already applied, so the form can't be used
+    // to check whether someone is a candidate.
+    return { message: THANKS };
+  } catch {
+    // Never leave the public form pending forever when storage, encryption, or RLS fails.
+    return { error: "We couldn't submit your application. Please try again." };
+  }
 }

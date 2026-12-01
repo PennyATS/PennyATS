@@ -30,6 +30,12 @@ export const AUDIT_ACTION_LABELS = {
   settings_changed: "Changed workspace settings",
   job_confidentiality_changed: "Changed job confidentiality",
   audit_retention_purge: "Audit log retention purge",
+  session_revoked: "Signed out a session",
+  user_sessions_revoked: "Signed out user sessions",
+  mfa_enrolled: "Enabled two-factor sign-in",
+  mfa_disabled: "Turned off two-factor sign-in",
+  mfa_recovery_code_used: "Used a two-factor recovery code",
+  mfa_recovery_codes_regenerated: "Regenerated two-factor recovery codes",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTION_LABELS;
@@ -270,6 +276,9 @@ export function formatAuditDetails(entry: { action: string; data: Record<string,
   }
   if (entry.action === "workspace_exported" && typeof safe.candidates === "number") {
     parts.push(`${safe.candidates} candidates`);
+  }
+  if (entry.action === "mfa_recovery_code_used" && typeof safe.remainingCodes === "number") {
+    parts.push(`${safe.remainingCodes} recovery codes left`);
   }
 
   if (parts.length > 0) return parts.join(" · ");

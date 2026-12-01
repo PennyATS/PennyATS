@@ -44,7 +44,8 @@ export default async function CareerJobPage({ params }: { params: Promise<{ slug
 
   return (
     <>
-      <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: jsonLd }} />
+      {/* Browsers strip nonce from the DOM after applying CSP; suppress the known hydration warning. */}
+      <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: jsonLd }} />
       <p className="text-sm">
         <Link href="/careers" className="link">
           All open roles

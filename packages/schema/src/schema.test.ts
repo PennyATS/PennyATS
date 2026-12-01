@@ -43,6 +43,9 @@ test("every column of every covered table is mapped to a field or excluded with 
 // Instance plumbing that never belongs in a hiring-data export.
 const SYSTEM_TABLES = new Set([
   "sessions",
+  "mfa_challenges",
+  "user_mfa",
+  "user_recovery_codes",
   "invites",
   "password_resets",
   "settings",
