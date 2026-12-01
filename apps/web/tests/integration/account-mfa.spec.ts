@@ -427,9 +427,8 @@ test("MFA challenge enforces attempt and rate limits and row-level security isol
       await expect(bruteForcePage.locator('p[role="alert"]')).toContainText("Invalid authentication code");
     }
     await submitWrongMfaCode(bruteForcePage);
-    await expect(bruteForcePage.locator('p[role="alert"]')).toContainText(
-      "Too many incorrect codes. Sign in with your password again.",
-    );
+    await expect(bruteForcePage).toHaveURL(/\/login$/);
+    expect((await bruteForcePage.context().cookies()).some((c) => c.name === "pennyats_challenge")).toBe(false);
 
     await bruteForcePage.goto("/login/mfa");
     await expect(bruteForcePage).toHaveURL(/\/login$/);
