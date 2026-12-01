@@ -1,5 +1,7 @@
 # PennyATS
 
+Shared agent workflow and checkpoint rules are canonical in [AGENTS.md](AGENTS.md). Read them before starting work. The project-specific guidance below remains in force.
+
 Open source applicant tracking system for founders, founding recruiters, and small teams. Self-hosted, bring your own Postgres, bring your own AI API key. AI features are off by default.
 
 Status: milestone 6 (AI) done. Login with roles, invites, jobs with editable stages and hiring teams, a public careers page with apply form, privacy notice and consent, a kanban pipeline board per job with a job overview and pipeline health checks, an interview loop (interview plan per stage, interviews per candidate, scorecards tied to interviews), scorecards, candidate profiles with notes and an activity timeline, privacy tools (permanent delete, data export, retention purge, audit log), reports (funnel, time in stage, time to hire, sources, rejection reasons, interviewer activity),, opt-in AI (job description drafts, interview feedback summaries) with an admin settings page, a public REST API (/api/v1) with scoped API keys, an OpenAPI document, and signed webhooks, an MCP server for AI assistants, and an open, versioned data format with workspace export and import. No CSV import from other ATSs yet. Polish and launch is next. The UI is deliberately bare until a theme is chosen.

@@ -1,5 +1,25 @@
 # Agent instructions
 
+These are the canonical development workflow rules for Codex, Claude Code, Cursor, Gemini, Antigravity, and GitHub Copilot. Agent-specific instruction files point here; preserve their project-specific guidance.
+
+## Preserve and isolate work
+
+- Before editing, inspect the current branch, worktrees, uncommitted and untracked files, unpushed commits, stashes, related PRs and CI, and existing instructions. Do not discard, overwrite, reset, or stash another contributor's work without authorization.
+- Use a dedicated branch or worktree for each task. Inspect shared files before changing them. Do not force-push or rewrite another agent's commits, or silently take ownership of unfinished work.
+- Never put secrets, credentials, real candidate data, database dumps, or unrelated changes in a commit or PR. Never push incomplete work directly to `main`.
+
+## Incremental checkpoints
+
+- Commit and push each coherent implementation milestone, or after about 10–15 minutes of active implementation, whichever comes first. Do not defer all commits until the task is done.
+- Checkpoint before expensive tests, lengthy refactors, and additional implementation phases. Run relevant lightweight verification and inspect staged changes before committing.
+- Label incomplete checkpoints clearly in commit messages and draft PR descriptions. Open a draft PR early.
+- At every meaningful checkpoint, update the issue or PR with the branch, latest pushed commit SHA, completed and remaining acceptance criteria, tests and results, known failures or blockers, and recommended next action. Make each update usable as a final handoff if the agent stops unexpectedly.
+- If work stops unfinished, leave a handoff comment and keep the issue In Progress.
+
+## Definition of done
+
+A task is complete only when its acceptance criteria are satisfied, required verification passes, changes are committed and pushed, its PR is merged, and the issue and project board reflect the result. Do not automatically close a broad parent issue when a PR completes only part of it; reference the parent and track remaining criteria separately.
+
 ## Issue tracking
 
 Create a detailed GitHub issue for every user prompt about this repository, including fixes, features, design changes, questions, and follow-up requests. Create separate issues when one prompt contains distinct requests. Do this before starting implementation whenever GitHub is available.
