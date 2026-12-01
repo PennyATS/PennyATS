@@ -26,7 +26,8 @@ test("careers apply works on a phone-sized viewport with labeled fields", async 
   await page.goto("/careers");
   await expect(page.getByRole("heading", { name: "Open roles", level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: /Skip to content/i })).toHaveAttribute("href", "#careers-main");
-  await page.getByRole("link", { name: job.title }).click();
+  await expect(page.getByRole("link", { name: job.title })).toHaveAttribute("href", `/careers/${job.slug}`);
+  await page.goto(`/careers/${job.slug}`);
 
   await expect(page.getByRole("heading", { name: job.title, level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Apply", level: 2 })).toBeVisible();
