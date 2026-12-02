@@ -8,6 +8,9 @@ test("public health endpoints expose only availability and readiness is live", a
 
   const ready = await request.get("/api/ready");
   expect(ready.status()).toBe(200);
-  expect(await ready.json()).toEqual({ ok: true, checks: { database: true, storage: true } });
+  expect(await ready.json()).toEqual({
+    ok: true,
+    checks: { database: true, storage: true, scanner: true, backup: true, jobs: true },
+  });
   expect(ready.headers()["cache-control"]).toBe("no-store");
 });

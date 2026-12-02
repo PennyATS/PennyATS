@@ -29,6 +29,8 @@ Set these values in the repo-root `.env` file before a public deployment:
 | `APP_PORT` | Host port for the app, default `3000`. Bound to `127.0.0.1`. |
 | `POSTGRES_PORT` | Host port for Postgres, default `5432`. Bound to `127.0.0.1`. |
 | `STORAGE_DIR` | Host-run app upload path. In Compose this is fixed at `/app/apps/web/.data/uploads` and backed by the uploads volume. |
+| `PENNYATS_BACKUP_STATUS_FILE`, `PENNYATS_BACKUP_MAX_AGE_HOURS` | Optional backup freshness for `/api/ready`; see [operations readiness](operations-readiness.md). |
+| `PENNYATS_JOBS_STATUS_FILE`, `PENNYATS_JOBS_MAX_AGE_HOURS` | Optional background-job heartbeat for `/api/ready`. |
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`, `AI_REDACT_PII` | Optional AI settings; leave the key blank to keep AI off. |
 | `EEO_COLLECTION_ENABLED` | Optional voluntary demographic questions on the public apply form. Defaults to `false`; see [compliance guidance](compliance.md#voluntary-demographic-data). |
 
