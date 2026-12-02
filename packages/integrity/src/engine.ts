@@ -28,7 +28,7 @@ export async function runRules(
     if (cfg?.enabled === false) continue;
     ranRuleIds.push(rule.meta.id);
     try {
-      for (const finding of await rule.evaluate(subject, lookup)) {
+      for (const finding of await rule.evaluate(subject, lookup, cfg)) {
         const severity = capSeverity(finding.severity, cfg?.severityCeiling);
         findings.set(finding.key, { ...finding, severity });
       }

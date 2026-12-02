@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { candidates } from "@pennyats/db";
+import { candidateDocumentFingerprints, candidates } from "@pennyats/db";
 import type { IntegritySubject } from "@pennyats/integrity";
 import { db } from "../db";
 
@@ -16,6 +16,10 @@ export async function loadSubject(candidateId: string, applicationId?: string | 
     .from(candidates)
     .where(eq(candidates.id, candidateId));
   if (!row) return null;
+  const fingerprints = await db()
+    .select({ sha256: candidateDocumentFingerprints.sha256 })
+    .from(candidateDocumentFingerprints)
+    .where(eq(candidateDocumentFingerprints.candidateId, candidateId));
   return {
     candidateId: row.id,
     applicationId: applicationId ?? null,
@@ -23,5 +27,6 @@ export async function loadSubject(candidateId: string, applicationId?: string | 
     email: row.email,
     phone: row.phone,
     profileUrl: row.linkedinUrl,
+    documentHashes: fingerprints.map((f) => f.sha256),
   };
 }

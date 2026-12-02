@@ -1,14 +1,29 @@
-import { and, ne, sql } from "drizzle-orm";
-import { candidates } from "@pennyats/db";
-import { normalizePhone, normalizeProfileUrl, type IntegrityLookup, type RelatedCandidate } from "@pennyats/integrity";
+import { and, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { candidateDocumentFingerprints, candidates, integritySubmissionEvents } from "@pennyats/db";
+import {
+  emailAliasKey,
+  normalizeName,
+  normalizePhone,
+  normalizeProfileUrl,
+  type IntegrityLookup,
+  type RelatedCandidate,
+} from "@pennyats/integrity";
 import { db } from "../db";
 
 /** Upper bound on rows pulled for one comparison; the exact normalized match is checked in code. */
 const CANDIDATE_POOL = 500;
 
-function escapeLike(value: string): string {
-  return value.replace(/[\%_]/g, (c) => `\${c}`);
+/** Escape LIKE wildcards (and the escape character) so a value is matched literally. */
+export function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (c) => "\\" + c);
 }
+
+
+const ACCENTED = "áàâäãåāéèêëēíìîïīóòôöõōúùûüūñçšžýÿ";
+const PLAIN = "aaaaaaaeeeeeiiiiiooooooouuuuuncszyy";
+
+/** SQL that lower-cases a name and folds common accents, to pre-filter before the exact comparison in code. */
+const foldedName = sql`translate(lower(${candidates.fullName}), ${ACCENTED}, ${PLAIN})`;
 
 /**
  * Looks up other records in this workspace. The SQL narrows with a cheap pre-filter and the
@@ -51,6 +66,73 @@ export function createLookup(): IntegrityLookup {
       return rows
         .filter((r) => normalizeProfileUrl(r.url) === urlKey)
         .map((r) => ({ candidateId: r.id, fullName: r.fullName }));
+    },
+
+    async findByDocumentHash(sha256, excludeCandidateId): Promise<RelatedCandidate[]> {
+      const rows = await db()
+        .selectDistinct({ id: candidates.id, fullName: candidates.fullName })
+        .from(candidateDocumentFingerprints)
+        .innerJoin(candidates, eq(candidates.id, candidateDocumentFingerprints.candidateId))
+        .where(and(eq(candidateDocumentFingerprints.sha256, sha256), ne(candidates.id, excludeCandidateId)))
+        .limit(CANDIDATE_POOL);
+      return rows.map((r) => ({ candidateId: r.id, fullName: r.fullName }));
+    },
+
+    async findByNameKey(nameKey, excludeCandidateId): Promise<RelatedCandidate[]> {
+      // Two of the longest words narrow the pool; the package normalizer decides the match.
+      const words = nameKey.split(" ").sort((a, b) => b.length - a.length).slice(0, 2);
+      const rows = await db()
+        .select({ id: candidates.id, fullName: candidates.fullName })
+        .from(candidates)
+        .where(and(ne(candidates.id, excludeCandidateId), ...words.map((w) => sql`${foldedName} like ${`%${escapeLike(w)}%`}`)))
+        .limit(CANDIDATE_POOL);
+      return rows.filter((r) => normalizeName(r.fullName) === nameKey).map((r) => ({ candidateId: r.id, fullName: r.fullName }));
+    },
+
+    async findByEmailAliasKey(aliasKey, excludeCandidateId): Promise<RelatedCandidate[]> {
+      const [local, domain] = aliasKey.split("@") as [string, string];
+      // Only Gmail folds dots and plus tags (see emailAliasKey), so only those addresses can alias.
+      if (domain !== "gmail.com") return [];
+      const rows = await db()
+        .select({ id: candidates.id, fullName: candidates.fullName, email: candidates.email })
+        .from(candidates)
+        .where(
+          and(
+            ne(candidates.id, excludeCandidateId),
+            sql`lower(${candidates.email}) ~ '@(gmail|googlemail)[.]com$'`,
+            sql`regexp_replace(split_part(lower(${candidates.email}), '@', 1), '[.]|[+].*$', '', 'g') = ${local}`,
+          ),
+        )
+        .limit(CANDIDATE_POOL);
+      return rows.filter((r) => emailAliasKey(r.email) === aliasKey).map((r) => ({ candidateId: r.id, fullName: r.fullName }));
+    },
+
+    async countSubmissions(candidateId, windowHours) {
+      const since = new Date(Date.now() - windowHours * 60 * 60 * 1000);
+      const [mine] = await db()
+        .select({ n: sql<number>`count(*)::int` })
+        .from(integritySubmissionEvents)
+        .where(and(eq(integritySubmissionEvents.candidateId, candidateId), gte(integritySubmissionEvents.createdAt, since)));
+      const hashes = await db()
+        .selectDistinct({ hash: integritySubmissionEvents.ipHash })
+        .from(integritySubmissionEvents)
+        .where(
+          and(
+            eq(integritySubmissionEvents.candidateId, candidateId),
+            gte(integritySubmissionEvents.createdAt, since),
+            isNotNull(integritySubmissionEvents.ipHash),
+          ),
+        );
+      const list = hashes.map((h) => h.hash).filter((h): h is string => Boolean(h));
+      let byNetwork = 0;
+      if (list.length) {
+        const [net] = await db()
+          .select({ n: sql<number>`count(*)::int` })
+          .from(integritySubmissionEvents)
+          .where(and(inArray(integritySubmissionEvents.ipHash, list), gte(integritySubmissionEvents.createdAt, since)));
+        byNetwork = net?.n ?? 0;
+      }
+      return { byCandidate: mine?.n ?? 0, byNetwork };
     },
   };
 }

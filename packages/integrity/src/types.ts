@@ -9,11 +9,21 @@
 /** `info` is context. `needs_review` asks a person to look. There is no higher level. */
 export type Severity = "info" | "needs_review";
 
+/** A number an organization may tune for a rule. The engine always clamps it into [min, max]. */
+export interface RuleParam {
+  label: string;
+  default: number;
+  min: number;
+  max: number;
+}
+
 export interface RuleMeta {
   id: string;
   version: number;
   title: string;
   defaultSeverity: Severity;
+  /** Tunable thresholds, keyed by name. Absent for rules with nothing to tune. */
+  params?: Record<string, RuleParam>;
   /** Plain language: what a finding from this rule does show. Published in docs. */
   canEstablish: string;
   /** Plain language: what a finding from this rule does not show. Published in docs. */
@@ -29,6 +39,16 @@ export interface IntegritySubject {
   phone: string | null;
   /** Professional profile URL as entered, for example a LinkedIn address. */
   profileUrl: string | null;
+  /** SHA-256 (hex) of each resume file this candidate has uploaded. Never the file. */
+  documentHashes?: string[];
+}
+
+/** Application submissions seen in a window. Counts only, so nothing identifying leaves the host. */
+export interface SubmissionCounts {
+  /** Submissions by this same candidate (one email address). */
+  byCandidate: number;
+  /** Submissions from the same network address hash as this candidate's, across everyone. */
+  byNetwork: number;
 }
 
 /** What the engine knows about another record in the same workspace. */
@@ -47,6 +67,14 @@ export interface IntegrityLookup {
   findByPhoneKey(phoneKey: string, excludeCandidateId: string): Promise<RelatedCandidate[]>;
   /** Other candidates whose canonical profile URL key equals `urlKey`. */
   findByProfileUrlKey(urlKey: string, excludeCandidateId: string): Promise<RelatedCandidate[]>;
+  /** Other candidates who uploaded a file with this SHA-256. */
+  findByDocumentHash(sha256: string, excludeCandidateId: string): Promise<RelatedCandidate[]>;
+  /** Other candidates whose normalized name (see `normalizeName`) equals `nameKey`. */
+  findByNameKey(nameKey: string, excludeCandidateId: string): Promise<RelatedCandidate[]>;
+  /** Other candidates whose email alias key (see `emailAliasKey`) equals `aliasKey`. */
+  findByEmailAliasKey(aliasKey: string, excludeCandidateId: string): Promise<RelatedCandidate[]>;
+  /** Submission counts for this candidate over the last `windowHours`. */
+  countSubmissions(candidateId: string, windowHours: number): Promise<SubmissionCounts>;
 }
 
 export interface Evidence {
@@ -72,13 +100,15 @@ export interface Finding {
 
 export interface Rule {
   meta: RuleMeta;
-  evaluate(subject: IntegritySubject, lookup: IntegrityLookup): Promise<Finding[]>;
+  evaluate(subject: IntegritySubject, lookup: IntegrityLookup, config?: RuleConfig): Promise<Finding[]>;
 }
 
 export interface RuleConfig {
   enabled?: boolean;
   /** Never report above this severity. Lets an organization turn a rule down to `info`. */
   severityCeiling?: Severity;
+  /** Thresholds for rules that declare `params`. Unknown names are ignored; values are clamped. */
+  params?: Record<string, number>;
 }
 
 /** Organization-level configuration, keyed by rule id. Unknown ids are ignored. */

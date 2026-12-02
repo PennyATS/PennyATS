@@ -61,6 +61,8 @@ export async function persistRun(input: {
           target: integrityFindings.key,
           set: {
             lastSeenAt: finishedAt,
+            // Counts in an explanation (for example submission volume) stay current on the same finding.
+            explanation: finding.explanation,
             // A configuration change can lower the ceiling; keep the stored severity in step.
             severity: finding.severity,
             // Seen again after a gap: back to open. Any human decision is kept as it is.
