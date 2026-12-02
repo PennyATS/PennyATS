@@ -31,6 +31,7 @@ import {
   type AuditRetentionSettings,
 } from "./audit";
 import { openSensitiveField } from "./field-encryption";
+import { exportIntegrity } from "./integrity/export";
 import { storage } from "./storage";
 
 // No Next.js imports in this file: the scheduled purge script (scripts/privacy-purge.mts) uses it too.
@@ -315,6 +316,8 @@ export async function exportCandidate(candidateId: string) {
     })),
     notes: candidateNotes,
     emails: sent.map(({ candidateId: _, sentBy: __, ...e }) => e),
+    // Candidate integrity (#215): observations, reviews, document fingerprints, submission events.
+    integrity: await exportIntegrity(candidateId),
   };
 }
 

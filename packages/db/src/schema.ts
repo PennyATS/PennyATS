@@ -718,6 +718,158 @@ export const auditLog = pgTable(
   (t) => [index("audit_log_created_idx").on(t.createdAt)],
 );
 
+/* ---------- Candidate integrity (#214, #215) ---------- */
+/*
+ * Observations that ask a person to look, never determinations. Nothing here stores a score,
+ * probability, or ranking, and nothing here changes an application. Every table cascades on
+ * candidate delete and is part of the candidate data export. See docs/integrity/architecture.md.
+ */
+
+/** One execution of the integrity rules for a candidate. A failed run is recorded with a short code, never as clean. */
+export const integrityCheckRuns = pgTable(
+  "integrity_check_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    applicationId: uuid("application_id").references(() => applications.id, { onDelete: "set null" }),
+    /** apply, add, import, or manual. */
+    trigger: text("trigger").notNull(),
+    /** The rules that ran, for example "phone.shared@1,profile_url.shared@1". */
+    ruleSet: text("rule_set").notNull(),
+    /** completed, partial (some rule errored), or failed (nothing could be checked). */
+    status: text("status").notNull(),
+    /** Short machine code such as rule_failed or run_failed. Raw error text is never stored. */
+    errorCode: text("error_code"),
+    findingsObserved: integer("findings_observed").notNull().default(0),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("integrity_check_runs_candidate_idx").on(t.candidateId, t.startedAt),
+    check("integrity_check_runs_trigger_check", sql`${t.trigger} in ('apply', 'add', 'import', 'manual')`),
+    check("integrity_check_runs_status_check", sql`${t.status} in ('completed', 'partial', 'failed')`),
+  ],
+);
+
+/** An observation. `key` is stable per rule, version, subject, and evidence, so reruns upsert the same row. */
+export const integrityFindings = pgTable(
+  "integrity_findings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    key: text("key").notNull(),
+    ruleId: text("rule_id").notNull(),
+    ruleVersion: integer("rule_version").notNull(),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    applicationId: uuid("application_id").references(() => applications.id, { onDelete: "set null" }),
+    /** info or needs_review. There is no higher level and no numeric score. */
+    severity: text("severity").notNull(),
+    /** open, reviewed, dismissed, resolved, or not_observed (a later run no longer saw it). */
+    status: text("status").notNull().default("open"),
+    title: text("title").notNull(),
+    /** Plain language, never accuses the candidate and never names another person. */
+    explanation: text("explanation").notNull(),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("integrity_findings_key_idx").on(t.key),
+    index("integrity_findings_candidate_idx").on(t.candidateId, t.status),
+    check("integrity_findings_severity_check", sql`${t.severity} in ('info', 'needs_review')`),
+    check(
+      "integrity_findings_status_check",
+      sql`${t.status} in ('open', 'reviewed', 'dismissed', 'resolved', 'not_observed')`,
+    ),
+  ],
+);
+
+/**
+ * What a finding rests on. One row per related record. The related candidate cascades, so
+ * deleting that person removes the link instead of leaving an id behind. The matched value is
+ * kept only as a short hash.
+ */
+export const integrityFindingEvidence = pgTable(
+  "integrity_finding_evidence",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    findingId: uuid("finding_id")
+      .notNull()
+      .references(() => integrityFindings.id, { onDelete: "cascade" }),
+    /** Which field matched, for example phone or profile_url. */
+    kind: text("kind").notNull(),
+    valueHash: text("value_hash").notNull(),
+    relatedCandidateId: uuid("related_candidate_id").references(() => candidates.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("integrity_finding_evidence_unique_idx").on(t.findingId, t.kind, t.relatedCandidateId),
+    index("integrity_finding_evidence_related_idx").on(t.relatedCandidateId),
+  ],
+);
+
+/** A person's decision about a finding. The latest review sets the finding's status. */
+export const integrityReviews = pgTable(
+  "integrity_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    findingId: uuid("finding_id")
+      .notNull()
+      .references(() => integrityFindings.id, { onDelete: "cascade" }),
+    reviewerId: uuid("reviewer_id").references(() => users.id, { onDelete: "set null" }),
+    /** reviewed, dismissed, resolved, or reopened. */
+    action: text("action").notNull(),
+    note: text("note"),
+    /** A dismissal that should hold for this pair of records. */
+    rememberPair: boolean("remember_pair").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("integrity_reviews_finding_idx").on(t.findingId, t.createdAt),
+    check("integrity_reviews_action_check", sql`${t.action} in ('reviewed', 'dismissed', 'resolved', 'reopened')`),
+  ],
+);
+
+/** SHA-256 and size of an uploaded document. The file itself is never copied here. */
+export const candidateDocumentFingerprints = pgTable(
+  "candidate_document_fingerprints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    sha256: text("sha256").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("candidate_document_fingerprints_unique_idx").on(t.candidateId, t.sha256),
+    index("candidate_document_fingerprints_sha_idx").on(t.sha256),
+  ],
+);
+
+/** One row per application submission, for volume checks. The IP is stored only as a keyed hash and purged on a short retention. */
+export const integritySubmissionEvents = pgTable(
+  "integrity_submission_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    ipHash: text("ip_hash"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("integrity_submission_events_created_idx").on(t.createdAt),
+    index("integrity_submission_events_candidate_idx").on(t.candidateId, t.createdAt),
+  ],
+);
+
 /* ---------- Public API and webhooks ---------- */
 
 /**

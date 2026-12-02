@@ -26,6 +26,7 @@
   "dependencies": {
     "@pennyats/ai": "workspace:*",
     "@pennyats/db": "workspace:*",
+    "@pennyats/integrity": "workspace:*",
     "@pennyats/redact": "workspace:*",
     "@pennyats/schema": "workspace:*",
     "@tiptap/pm": "^3.35.0",

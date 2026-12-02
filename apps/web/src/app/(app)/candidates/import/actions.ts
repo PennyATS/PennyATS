@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { CSV_MAX_BYTES, importFields, parseImportCsv, planCandidateImport, type ImportMapping, type RowError } from "@/lib/candidate-import";
 import { csvRowsToWorkspaceDocument } from "@/lib/candidate-import-format";
 import { db } from "@/lib/db";
+import { scheduleIntegrityChecksForImport } from "@/lib/integrity";
 import { logAudit } from "@/lib/privacy";
 
 export type ImportResult = {
@@ -50,6 +51,8 @@ export async function importCandidatesAction(form: FormData): Promise<ImportResu
       created_applications: created,
       skipped_applications: skipped,
     });
+    // Integrity observations (#215): after the import commits; never throws, never changes an application.
+    await scheduleIntegrityChecksForImport(plan.rows.map((row) => row.email), { actorId: user.id });
     if (created) {
       revalidatePath("/candidates");
       for (const jobId of new Set(plan.rows.map((row) => row.jobId))) revalidatePath(`/jobs/${jobId}`);

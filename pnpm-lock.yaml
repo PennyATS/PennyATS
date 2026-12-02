@@ -16,6 +16,9 @@ importers:
       '@pennyats/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@pennyats/integrity':
+        specifier: workspace:*
+        version: link:../../packages/integrity
       '@pennyats/redact':
         specifier: workspace:*
         version: link:../../packages/redact

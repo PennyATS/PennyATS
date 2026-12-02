@@ -45,6 +45,8 @@ export const PERMISSION_GROUPS = {
   Email: ["email.send", "templates.view", "templates.manage"],
   Reports: ["reports.view", "reports.view_all", "reports.export", "dashboards.executive"],
   Privacy: ["privacy.export", "privacy.delete"],
+  /** Candidate integrity observations (#215). Never granted through a hiring team role. */
+  Integrity: ["integrity.view", "integrity.review", "integrity.configure"],
   Administration: ["users.invite", "users.manage", "roles.manage", "settings.manage", "audit.view"],
 } as const;
 
@@ -187,6 +189,13 @@ const HIRING: readonly Permission[] = [
 
 const INSTANCE_ADMIN: readonly Permission[] = ["users.manage", "roles.manage", "settings.manage"];
 
+/**
+ * Seeing and reviewing integrity observations (#215). Not part of HIRING and not in any team role
+ * preset: Coordinator, Hiring Manager, Interviewer, and Executive get none. Changing the rules
+ * (`integrity.configure`) is Admin and Head of Talent only.
+ */
+const INTEGRITY_REVIEWER: readonly Permission[] = ["integrity.view", "integrity.review"];
+
 const pick = (list: readonly Permission[]) => PERMISSIONS.filter((p) => list.includes(p));
 
 export type RolePreset = { name: string; description: string; permissions: readonly Permission[] };
@@ -206,12 +215,12 @@ export const ROLE_PRESETS: Record<Role, RolePreset> = {
   ta_manager: {
     name: "Talent Acquisition Manager",
     description: "Runs the recruiting team: every job and candidate, all reports and exports, and inviting people to roles with no more access than their own.",
-    permissions: pick([...HIRING, "reports.view_all", "reports.export", "dashboards.executive", "users.invite"]),
+    permissions: pick([...HIRING, ...INTEGRITY_REVIEWER, "reports.view_all", "reports.export", "dashboards.executive", "users.invite"]),
   },
   recruiter: {
     name: "Recruiter",
-    description: "The full hiring workflow on every job. Reports cover the jobs they are on the hiring team for.",
-    permissions: pick(HIRING),
+    description: "The full hiring workflow on every job, including reviewing integrity observations. Reports cover the jobs they are on the hiring team for.",
+    permissions: pick([...HIRING, ...INTEGRITY_REVIEWER]),
   },
   coordinator: {
     name: "Recruiting Coordinator",
