@@ -218,6 +218,13 @@
       "when": 1796167542692,
       "tag": "0030_tearful_hammerhead",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796186992050,
+      "tag": "0031_living_blazing_skull",
+      "breakpoints": true
     }
   ]
 }
