@@ -3,7 +3,7 @@
  * All data is synthetic. The data-layer tests call the adapter directly; the hook tests drive the
  * real apply form, the CSV import, and the add-candidate form in a browser.
  */
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { and, asc, count, eq, getTableColumns, inArray } from "drizzle-orm";
 import {
   activity,
@@ -45,7 +45,7 @@ test.describe.configure({ mode: "serial" });
 
 const db = createDb(process.env.TEST_DATABASE_URL);
 const suffix = randomUUID().slice(0, 8);
-const digits = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join("");
+const digits = (n: number) => Array.from({ length: n }, () => randomInt(10)).join("");
 
 /** Synthetic phone numbers in two spellings that normalize to the same key. */
 // Fresh numbers for every test, so records left over from one test never match another.
