@@ -38,7 +38,7 @@ This is a starting inventory for [#176](https://github.com/PennyATS/PennyATS/iss
 | Database connectivity health | Implemented; verification pending | `apps/web/src/app/api/health/route.ts` returns only `ok` and checks `select 1`; simulate failure without exposing infrastructure details. |
 | Storage, scanner, backup, and job readiness/alerts | Storage probe merged; other signals planned | [#186](https://github.com/PennyATS/PennyATS/pull/186) added liveness and database/storage readiness. [#179](https://github.com/PennyATS/PennyATS/issues/179) remains open for scanner, backup, job, logging, and alert signals. |
 | Complete scheduled backup with verified restore | Portable set and synthetic drill merged; production operation planned | [#183](https://github.com/PennyATS/PennyATS/pull/183) added checksummed backup tooling and an isolated synthetic restore drill. [#177](https://github.com/PennyATS/PennyATS/issues/177) remains open for scheduling, encrypted off-host retention, alerts, provider runbooks, and measured RPO/RTO. |
-| Integrated security and recovery evidence | Planned | [#178](https://github.com/PennyATS/PennyATS/issues/178); separate from #125's product-flow proof. |
+| Integrated security and recovery evidence | Implemented; verification pending CI | [security-trust.md](security-trust.md), `security-recovery.spec.ts`, and sealed-upload restore drill for [#178](https://github.com/PennyATS/PennyATS/issues/178). |
 
 ## Dependencies and verification order
 
