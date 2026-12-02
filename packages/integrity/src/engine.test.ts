@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { runRules } from "./engine";
 import { normalizePhone, normalizeProfileUrl } from "./normalize";
 import { phoneShared, profileUrlShared } from "./rules";
@@ -128,7 +129,7 @@ test("every rule documents what it can and cannot establish", () => {
 });
 
 test("the package stays decoupled: no database, framework, AI, or pipeline imports", () => {
-  const dir = new URL(".", import.meta.url).pathname;
+  const dir = fileURLToPath(new URL(".", import.meta.url));
   const forbidden = /from\s+["'](?:@pennyats\/(?:db|ai|redact|mcp|schema)|next|react|drizzle-orm|postgres)(?:\/[^"']*)?["']|pipeline|candidate-email|sendStageEntryEmail|rejection/i;
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))) {
     const source = readFileSync(join(dir, file), "utf8");
