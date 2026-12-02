@@ -20,9 +20,11 @@ Set these values in the repo-root `.env` file before a public deployment:
 | `DATABASE_URL` | Database connection for scripts running on the host, such as `pnpm db:migrate`. |
 | `POSTGRES_PASSWORD` | Database user password. The default `pennyats` is for local evaluation only. |
 | `COMPOSE_DATABASE_URL` | Optional app and migration connection to the `db` service. Set this if the password needs URL encoding. |
-| `AUTH_SECRET` | Required. A random value of at least 32 characters, for example from `openssl rand -base64 32`. Encrypts stored calendar tokens, webhook signing secrets, scheduling mail settings, default TOTP two-factor secrets, and default EEO field encryption. The app refuses to start when it is missing, short, or an example value. |
+| `AUTH_SECRET` | Required. A random value of at least 32 characters, for example from `openssl rand -base64 32`. Encrypts stored calendar tokens, webhook signing secrets, scheduling mail bodies, uploaded file bytes, default TOTP two-factor secrets, and default EEO field encryption. The app refuses to start when it is missing, short, or an example value. |
 | `PENNYATS_MFA_KEYS`, `PENNYATS_MFA_ACTIVE_KEY` | Optional independent keyring for TOTP two-factor secrets and key rotation; see [account security](account-security.md). Without it, a domain-separated key is derived from `AUTH_SECRET`. |
-| `PENNYATS_FIELD_KEYS`, `PENNYATS_FIELD_ACTIVE_KEY` | Optional independent keyring for voluntary EEO field encryption and rotation; see [field encryption and key custody](encryption.md). Without it, a domain-separated key is derived from `AUTH_SECRET`. |
+| `PENNYATS_FIELD_KEYS`, `PENNYATS_FIELD_ACTIVE_KEY` | Optional independent keyring for voluntary EEO field encryption and rotation; see [encryption](encryption.md). Without it, a domain-separated key is derived from `AUTH_SECRET`. |
+| `PENNYATS_SECRET_KEYS`, `PENNYATS_SECRET_ACTIVE_KEY` | Optional independent keyring for webhook, calendar, and scheduling secrets; see [encryption](encryption.md). |
+| `PENNYATS_FILE_KEYS`, `PENNYATS_FILE_ACTIVE_KEY` | Optional independent keyring for uploaded file bytes at rest; see [encryption](encryption.md). |
 | `APP_URL` | Public HTTPS origin, such as `https://ats.example.com`. Used for links and secure login cookies. |
 | `APP_PORT` | Host port for the app, default `3000`. Bound to `127.0.0.1`. |
 | `POSTGRES_PORT` | Host port for Postgres, default `5432`. Bound to `127.0.0.1`. |
@@ -30,13 +32,23 @@ Set these values in the repo-root `.env` file before a public deployment:
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`, `AI_REDACT_PII` | Optional AI settings; leave the key blank to keep AI off. |
 | `EEO_COLLECTION_ENABLED` | Optional voluntary demographic questions on the public apply form. Defaults to `false`; see [compliance guidance](compliance.md#voluntary-demographic-data). |
 
-`DATABASE_URL` in `.env` is for running database scripts on the host. Compose constructs the container connection from `COMPOSE_DATABASE_URL` (or the default using `POSTGRES_PASSWORD`), where the database hostname is `db`. If the password contains `@`, `:`, `/`, `#`, `%`, or other URL-reserved characters, set `COMPOSE_DATABASE_URL` explicitly and percent-encode only its password portion. Changing the password in `.env` does not change an already initialized Postgres volume; change the database role password inside Postgres first, then update `.env`. Keep `AUTH_SECRET` stable and back it up with the database: changing or losing it breaks saved calendar connections (people reconnect them) and webhook signing secrets (delete and re-add each webhook). `AI_PROVIDER` accepts `anthropic` or `openai`; set `AI_API_KEY` to that provider's key and optionally choose `AI_MODEL`. `AI_BASE_URL` points OpenAI requests to a compatible server. `AI_REDACT_PII` defaults to `true` and replaces emails, phones, and links before model calls; it does not detect names.
+`DATABASE_URL` in `.env` is for running database scripts on the host. Compose constructs the container connection from `COMPOSE_DATABASE_URL` (or the default using `POSTGRES_PASSWORD`), where the database hostname is `db`. If the password contains `@`, `:`, `/`, `#`, `%`, or other URL-reserved characters, set `COMPOSE_DATABASE_URL` explicitly and percent-encode only its password portion. Changing the password in `.env` does not change an already initialized Postgres volume; change the database role password inside Postgres first, then update `.env`. Keep `AUTH_SECRET` stable and back it up with the database and uploads: changing or losing it breaks default-key calendar connections, webhook signing secrets, scheduling mail bodies, sealed upload bytes, MFA secrets, and EEO field ciphertext unless those features use dedicated keyrings. `AI_PROVIDER` accepts `anthropic` or `openai`; set `AI_API_KEY` to that provider's key and optionally choose `AI_MODEL`. `AI_BASE_URL` points OpenAI requests to a compatible server. `AI_REDACT_PII` defaults to `true` and replaces emails, phones, and links before model calls; it does not detect names.
 
 The Docker build excludes `.env` and local uploads. Runtime configuration is passed to containers through Compose. Keep `.env` private and use a secret manager if your deployment platform provides one.
 
 ## HTTPS and network access
 
 The app listens on loopback port 3000 on the host. Put a reverse proxy with TLS (for example Caddy or Nginx) in front of `127.0.0.1:3000`, and set `APP_URL` to the exact public `https://` origin. Terminate HTTPS at the proxy and forward requests to the app. Keep Postgres on loopback; do not expose port 5432 publicly.
+
+## Database and upload encryption at rest
+
+Application-level field, secret, and file encryption is documented in [encryption.md](encryption.md). It does **not** replace host encryption:
+
+- Enable disk or volume encryption (or the managed provider’s encryption-at-rest setting) for the PostgreSQL data directory and the uploads volume.
+- Restrict who can mount those volumes, read backup archives, or open the secret files that hold `AUTH_SECRET` and optional keyrings.
+- Treat key backups as part of the recovery set; a database restore without the matching keys leaves sealed EEO answers, integration secrets, and resume files unreadable.
+
+Compose volumes inherit the Docker host’s disk encryption. On managed Postgres or object storage, turn on the provider encryption toggle and record custody of the provider keys in your runbook.
 
 To serve the public careers page on a company subdomain or subpath (for example `careers.acme.com` or `acme.com/careers`), see [careers.md](careers.md).
 
