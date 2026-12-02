@@ -5,11 +5,13 @@
  */
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { touchStatusFile } from "../src/lib/readiness";
 import { deliverDueWebhooks } from "../src/lib/webhooks";
 
 const rootEnv = fileURLToPath(new URL("../../../.env", import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const count = await deliverDueWebhooks();
+await touchStatusFile(process.env.PENNYATS_JOBS_STATUS_FILE);
 console.log(`Attempted ${count} webhook deliver${count === 1 ? "y" : "ies"}.`);
 process.exit(0);
