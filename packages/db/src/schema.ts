@@ -175,6 +175,8 @@ export const userOnboarding = pgTable("user_onboarding", {
   tourSeenAt: timestamp("tour_seen_at", { withTimezone: true }),
   /** When the user hid the setup checklist from Home. Null means still show it. */
   checklistDismissedAt: timestamp("checklist_dismissed_at", { withTimezone: true }),
+  /** The user's Home widget layout (#209). Null means the default layout. Parsed by lib/home-layout.ts. */
+  homeLayout: jsonb("home_layout"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

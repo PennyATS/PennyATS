@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { userOnboarding } from "@pennyats/db";
 import { db } from "./db";
+import { parseHomeLayout, type HomeLayout } from "./home-layout";
 
 export type OnboardingRow = {
   tourSeenAt: Date | null;
@@ -50,4 +51,22 @@ export async function clearTourSeen(userId: string): Promise<void> {
 
 export async function setChecklistDismissed(userId: string, dismissed: boolean): Promise<void> {
   await upsert(userId, { checklistDismissedAt: dismissed ? new Date() : null });
+}
+
+/** The user's saved Home layout (#209), or null for the default. Bad stored values read as null. */
+export async function getHomeLayout(userId: string): Promise<HomeLayout | null> {
+  const [row] = await db()
+    .select({ homeLayout: userOnboarding.homeLayout })
+    .from(userOnboarding)
+    .where(eq(userOnboarding.userId, userId));
+  return row?.homeLayout ? parseHomeLayout(row.homeLayout) : null;
+}
+
+/** Save the user's Home layout; null clears it back to the default. Touches only this column. */
+export async function setHomeLayout(userId: string, layout: HomeLayout | null): Promise<void> {
+  const updatedAt = new Date();
+  await db()
+    .insert(userOnboarding)
+    .values({ userId, homeLayout: layout, updatedAt })
+    .onConflictDoUpdate({ target: userOnboarding.userId, set: { homeLayout: layout, updatedAt } });
 }
