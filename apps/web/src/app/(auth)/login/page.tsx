@@ -7,13 +7,19 @@ import { loginAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ mfa?: string }> }) {
   if (!(await isSetupComplete())) redirect("/setup");
   if (await getCurrentUser()) redirect("/");
+  const { mfa } = await searchParams;
 
   return (
     <>
       <h1 className="mb-4 text-xl font-semibold">Sign in</h1>
+      {mfa === "locked" && (
+        <p role="alert" className="error mb-4 text-sm">
+          Too many incorrect codes. Sign in with your password again.
+        </p>
+      )}
       {isDemoMode() && (
         <div className="inset mb-4 text-sm">
           <p className="font-medium">Demo accounts</p>

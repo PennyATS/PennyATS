@@ -1,11 +1,11 @@
 "use server";
 
 import { and, eq, gt } from "drizzle-orm";
-import { redirect } from "next/navigation";
-import { auditLog, hashPassword, passwordResets, sessions, users } from "@pennyats/db";
+import { auditLog, hashPassword, mfaChallenges, passwordResets, sessions, users } from "@pennyats/db";
 import type { FormState } from "@/components/form";
-import { hashToken, startSession } from "@/lib/auth";
+import { hashToken } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { completePasswordSignIn } from "@/lib/mfa-service";
 import { isResetToken, readPassword } from "@/lib/password";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
@@ -42,14 +42,16 @@ export async function resetPasswordAction(token: string, _: FormState, form: For
     if (!consumed) return null;
     await tx.update(users).set({ passwordHash }).where(eq(users.id, consumed.userId));
     await tx.delete(sessions).where(eq(sessions.userId, consumed.userId));
-    await tx.insert(auditLog).values([
-      { action: "password_reset_completed", actorId: consumed.userId, data: {} },
-      { action: "auth_sign_in", actorId: consumed.userId, data: { method: "password_reset" } },
-    ]);
+    await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, consumed.userId));
+    // Sign-in audit is written only when the session actually starts (after any MFA step).
+    await tx.insert(auditLog).values({
+      action: "password_reset_completed",
+      actorId: consumed.userId,
+      data: {},
+    });
     return consumed.userId;
   });
 
   if (!userId) return { error: INVALID_LINK };
-  await startSession(userId);
-  redirect("/");
+  await completePasswordSignIn(userId, { method: "password_reset" });
 }

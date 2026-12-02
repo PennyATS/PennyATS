@@ -204,6 +204,13 @@
       "when": 1795897798602,
       "tag": "0028_young_ultragirl",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796066231088,
+      "tag": "0029_unknown_landau",
+      "breakpoints": true
     }
   ]
 }
