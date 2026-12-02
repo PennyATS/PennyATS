@@ -41,7 +41,7 @@ export AUTH_SECRET="synthetic-drill-secret-at-least-32-characters"
 resume_key="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.pdf"
 resume_plain="synthetic sealed resume for restore drill"$'\n'
 printf '%s' "$resume_plain" > "$drill_dir/expected-resume.txt"
-pnpm exec tsx scripts/write-sealed-upload-fixture.mts \
+pnpm --filter @pennyats/web exec tsx "$root/scripts/write-sealed-upload-fixture.mts" \
   "$drill_dir/source-uploads" "$resume_key" "$resume_plain"
 tar -C "$drill_dir/source-uploads" -czf "$drill_dir/uploads.tar.gz" .
 printf 'AUTH_SECRET=%s\n' "$AUTH_SECRET" > "$drill_dir/config.txt"
@@ -72,7 +72,7 @@ orphans="$(docker exec "$restore_container" psql -U postgres -d pennyats -At -c 
 if [[ "$orphans" != 0 ]]; then echo "Restored applications have broken relationships" >&2; exit 1; fi
 tar -C "$drill_dir/restored-uploads" -xzf "$drill_dir/set/uploads.tar.gz"
 cmp "$drill_dir/source-uploads/$resume_key" "$drill_dir/restored-uploads/$resume_key"
-pnpm exec tsx scripts/open-sealed-upload-fixture.mts \
+pnpm --filter @pennyats/web exec tsx "$root/scripts/open-sealed-upload-fixture.mts" \
   "$drill_dir/restored-uploads/$resume_key" "$resume_key" "$drill_dir/restored-resume.txt"
 cmp "$drill_dir/expected-resume.txt" "$drill_dir/restored-resume.txt"
 openssl enc -d -aes-256-cbc -pbkdf2 -in "$drill_dir/set/config.sealed" \
