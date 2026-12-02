@@ -36,9 +36,15 @@ if (( candidate_count < 1 || application_count < 1 || job_count < 1 )); then
 fi
 docker exec "$source_container" pg_dump -U postgres -d pennyats -Fc > "$drill_dir/source.dump"
 mkdir -p "$drill_dir/source-uploads" "$drill_dir/restored-uploads"
-printf 'synthetic resume for restore drill\n' > "$drill_dir/source-uploads/resume.txt"
+# App-level file encryption (#118/#178): pack a sealed resume object, not plaintext bytes.
+export AUTH_SECRET="synthetic-drill-secret-at-least-32-characters"
+resume_key="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.pdf"
+resume_plain="synthetic sealed resume for restore drill"$'\n'
+printf '%s' "$resume_plain" > "$drill_dir/expected-resume.txt"
+pnpm exec tsx scripts/write-sealed-upload-fixture.mts \
+  "$drill_dir/source-uploads" "$resume_key" "$resume_plain"
 tar -C "$drill_dir/source-uploads" -czf "$drill_dir/uploads.tar.gz" .
-printf 'AUTH_SECRET=synthetic-drill-secret\n' > "$drill_dir/config.txt"
+printf 'AUTH_SECRET=%s\n' "$AUTH_SECRET" > "$drill_dir/config.txt"
 openssl enc -aes-256-cbc -pbkdf2 -salt -in "$drill_dir/config.txt" \
   -out "$drill_dir/config.enc" -pass "pass:${password}" 2>/dev/null
 pnpm backup:pack --db "$drill_dir/source.dump" --uploads "$drill_dir/uploads.tar.gz" \
@@ -65,8 +71,11 @@ orphans="$(docker exec "$restore_container" psql -U postgres -d pennyats -At -c 
   'select count(*) from applications a left join candidates c on c.id = a.candidate_id left join jobs j on j.id = a.job_id where c.id is null or j.id is null')"
 if [[ "$orphans" != 0 ]]; then echo "Restored applications have broken relationships" >&2; exit 1; fi
 tar -C "$drill_dir/restored-uploads" -xzf "$drill_dir/set/uploads.tar.gz"
-cmp "$drill_dir/source-uploads/resume.txt" "$drill_dir/restored-uploads/resume.txt"
+cmp "$drill_dir/source-uploads/$resume_key" "$drill_dir/restored-uploads/$resume_key"
+pnpm exec tsx scripts/open-sealed-upload-fixture.mts \
+  "$drill_dir/restored-uploads/$resume_key" "$resume_key" "$drill_dir/restored-resume.txt"
+cmp "$drill_dir/expected-resume.txt" "$drill_dir/restored-resume.txt"
 openssl enc -d -aes-256-cbc -pbkdf2 -in "$drill_dir/set/config.sealed" \
   -out "$drill_dir/restored-config.txt" -pass "pass:${password}" 2>/dev/null
 cmp "$drill_dir/config.txt" "$drill_dir/restored-config.txt"
-echo "Synthetic restore drill passed: database, relationships, upload, and sealed config."
+echo "Synthetic restore drill passed: database, relationships, sealed upload, decrypt, and sealed config."
