@@ -36,6 +36,9 @@ export const AUDIT_ACTION_LABELS = {
   mfa_disabled: "Turned off two-factor sign-in",
   mfa_recovery_code_used: "Used a two-factor recovery code",
   mfa_recovery_codes_regenerated: "Regenerated two-factor recovery codes",
+  resume_scan_quarantined: "Quarantined a resume after malware scan",
+  resume_scan_failed: "Resume malware scan failed",
+  resume_download_denied: "Denied a resume download",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTION_LABELS;

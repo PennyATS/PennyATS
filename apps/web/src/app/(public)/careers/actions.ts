@@ -1,7 +1,7 @@
 "use server";
 
 import { and, eq } from "drizzle-orm";
-import { candidateEeoResponses, jobs } from "@pennyats/db";
+import { auditLog, candidateEeoResponses, jobs } from "@pennyats/db";
 import type { FormState } from "@/components/form";
 import { db } from "@/lib/db";
 import { addApplication } from "@/lib/hiring";
@@ -10,13 +10,12 @@ import { getPrivacySettings } from "@/lib/privacy";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { DEMO_LIMITS, isDemoMode } from "@/lib/demo";
 import { clientIp } from "@/lib/request";
-import { extensionOf, storage } from "@/lib/storage";
-import { checkResume, parseCandidate } from "@/lib/validation";
-import { checkResumeContent } from "@/lib/resume-content";
+import { parseCandidate } from "@/lib/validation";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
 import { recordCareersFunnelEvent } from "@/lib/careers-funnel";
 import { parseEeo } from "@/lib/eeo";
 import { sealSensitiveField } from "@/lib/field-encryption";
+import { storeResumeUpload, type StoredResume } from "@/lib/resume-upload";
 
 const applyLimiter = createRateLimiter({ limit: isDemoMode() ? DEMO_LIMITS.applyPerHour : 5, windowMs: 60 * 60 * 1000 });
 
@@ -46,16 +45,12 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
       return { error: "Please confirm you've read the privacy notice." };
     }
 
-    let resume: { key: string; name: string } | undefined;
+    let resume: StoredResume | undefined;
     const file = form.get("resume");
     if (file instanceof File && file.size > 0) {
-      const problem = checkResume(file.name, file.size);
-      if (problem) return { error: problem };
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const contentProblem = checkResumeContent(file.name, bytes);
-      if (contentProblem) return { error: contentProblem };
-      const key = await storage.put(bytes, extensionOf(file.name));
-      resume = { key, name: file.name.slice(0, 200) };
+      const stored = await storeResumeUpload(file.name, file.size, new Uint8Array(await file.arrayBuffer()));
+      if (!stored.ok) return { error: stored.error };
+      resume = stored.resume;
     }
 
     const eeo = process.env.EEO_COLLECTION_ENABLED === "true" ? parseEeo(form) : null;
@@ -67,6 +62,14 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
         consentedAt: privacy.requireConsent && consented ? new Date() : undefined,
         actorId: null,
       });
+      if (resume && (resume.scanStatus === "quarantined" || resume.scanStatus === "failed")) {
+        await tx.insert(auditLog).values({
+          action: resume.scanStatus === "quarantined" ? "resume_scan_quarantined" : "resume_scan_failed",
+          actorId: null,
+          actorType: "system",
+          data: { candidateId: added.candidateId, status: resume.scanStatus },
+        });
+      }
       if (added.created && eeo) {
         const sealed = {
           gender: eeo.gender ? sealSensitiveField(eeo.gender, { candidateId: added.candidateId, field: "eeo.gender" }) : null,

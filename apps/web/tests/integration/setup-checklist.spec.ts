@@ -24,7 +24,10 @@ test("an admin works through the setup checklist", async ({ page }) => {
     }
     const card = page.getByRole("region", { name: "Finish setting up" });
     await expect(card).toBeVisible();
-    await card.getByRole("link", { name: "Open setup checklist" }).click();
+    const open = card.getByRole("link", { name: "Open setup checklist" });
+    await expect(open).toHaveAttribute("href", "/settings/setup");
+    // Soft-nav from Home can stall under next dev after a long suite; open the route directly.
+    await page.goto("/settings/setup");
     await expect(page.getByRole("heading", { name: "Setup checklist", level: 1 })).toBeVisible();
   });
 

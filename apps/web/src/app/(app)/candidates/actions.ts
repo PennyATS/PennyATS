@@ -3,7 +3,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { applicationNotes, candidates, emails, emailTemplates, jobs, schedulingDeliveries, scorecards } from "@pennyats/db";
+import { auditLog, applicationNotes, candidates, emails, emailTemplates, jobs, schedulingDeliveries, scorecards } from "@pennyats/db";
 import type { FormState } from "@/components/form";
 import { aiErrorMessage, allowAiCall, getAiFor } from "@/lib/ai";
 import { feedbackPrompt } from "@/lib/ai-rules";
@@ -16,10 +16,10 @@ import { deliverDueWebhooks } from "@/lib/webhooks";
 import { statusPermission } from "@/lib/permissions";
 import { deleteCandidates } from "@/lib/privacy";
 import { smtpConfigured } from "@/lib/smtp";
-import { extensionOf, storage } from "@/lib/storage";
+import { storage } from "@/lib/storage";
 import { normalizeTag, parseTags, rejectionReasonText } from "@/lib/candidate-review";
-import { checkResume, field, isUuid, parseCandidate } from "@/lib/validation";
-import { checkResumeContent } from "@/lib/resume-content";
+import { field, isUuid, parseCandidate } from "@/lib/validation";
+import { storeResumeUpload, type StoredResume } from "@/lib/resume-upload";
 
 /** Recruiter adds someone by hand (sourced, referral, etc.). Email is optional here. */
 export async function addCandidateAction(jobId: string, _: FormState, form: FormData): Promise<FormState> {
@@ -30,26 +30,30 @@ export async function addCandidateAction(jobId: string, _: FormState, form: Form
   const parsed = parseCandidate(form, { requireEmail: false });
   if (!parsed.ok) return { error: parsed.error };
 
-  let resume: { key: string; name: string } | undefined;
+  let resume: StoredResume | undefined;
   const file = form.get("resume");
   if (file instanceof File && file.size > 0) {
-    const problem = checkResume(file.name, file.size);
-    if (problem) return { error: problem };
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const contentProblem = checkResumeContent(file.name, bytes);
-    if (contentProblem) return { error: contentProblem };
-    const key = await storage.put(bytes, extensionOf(file.name));
-    resume = { key, name: file.name.slice(0, 200) };
+    const stored = await storeResumeUpload(file.name, file.size, new Uint8Array(await file.arrayBuffer()));
+    if (!stored.ok) return { error: stored.error };
+    resume = stored.resume;
   }
 
-  const result = await db().transaction((tx) =>
-    addApplication(tx, {
+  const result = await db().transaction(async (tx) => {
+    const added = await addApplication(tx, {
       jobId,
       candidate: { ...parsed.value, source: field(form, "source", 100) ?? "Sourced" },
       resume,
       actorId: user.id,
-    }),
-  );
+    });
+    if (resume && (resume.scanStatus === "quarantined" || resume.scanStatus === "failed")) {
+      await tx.insert(auditLog).values({
+        action: resume.scanStatus === "quarantined" ? "resume_scan_quarantined" : "resume_scan_failed",
+        actorId: user.id,
+        data: { candidateId: added.candidateId, status: resume.scanStatus },
+      });
+    }
+    return added;
+  });
   if (!result.created) {
     return { error: "This candidate already has an application for this job." };
   }
@@ -152,28 +156,45 @@ export async function removeTagAction(candidateId: string, tag: string): Promise
 
 /** Upload or replace a resume from the profile. Plain-text files also fill the searchable resume text. */
 export async function uploadResumeAction(candidateId: string, _: FormState, form: FormData): Promise<FormState> {
-  await requireCandidateAccess("candidates.edit", candidateId);
+  const user = await requireCandidateAccess("candidates.edit", candidateId);
   if (!isUuid(candidateId)) return { error: "Candidate not found." };
   const file = form.get("resume");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a file to upload." };
-  const problem = checkResume(file.name, file.size);
-  if (problem) return { error: problem };
   const [row] = await db().select({ key: candidates.resumeKey }).from(candidates).where(eq(candidates.id, candidateId));
   if (!row) return { error: "Candidate not found." };
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const contentProblem = checkResumeContent(file.name, bytes);
-  if (contentProblem) return { error: contentProblem };
-  const ext = extensionOf(file.name);
-  const key = await storage.put(bytes, ext);
-  const text = ext === ".txt" ? new TextDecoder().decode(bytes).slice(0, 100_000) : undefined;
-  await db()
-    .update(candidates)
-    .set({ resumeKey: key, resumeName: file.name.slice(0, 200), ...(text !== undefined ? { resumeText: text } : {}) })
-    .where(eq(candidates.id, candidateId));
+  const stored = await storeResumeUpload(file.name, file.size, bytes);
+  if (!stored.ok) return { error: stored.error };
+  const text = file.name.toLowerCase().endsWith(".txt")
+    ? new TextDecoder().decode(bytes).slice(0, 100_000)
+    : undefined;
+  await db().transaction(async (tx) => {
+    await tx
+      .update(candidates)
+      .set({
+        resumeKey: stored.resume.key,
+        resumeName: stored.resume.name,
+        resumeScanStatus: stored.resume.scanStatus,
+        resumeScannedAt: stored.resume.scannedAt,
+        ...(text !== undefined ? { resumeText: text } : {}),
+      })
+      .where(eq(candidates.id, candidateId));
+    if (stored.resume.scanStatus === "quarantined" || stored.resume.scanStatus === "failed") {
+      await tx.insert(auditLog).values({
+        action: stored.resume.scanStatus === "quarantined" ? "resume_scan_quarantined" : "resume_scan_failed",
+        actorId: user.id,
+        data: { candidateId, status: stored.resume.scanStatus },
+      });
+    }
+  });
   if (row.key) await storage.delete(row.key).catch(() => {});
   revalidatePath(`/candidates/${candidateId}`);
-  return { message: "Resume saved." };
+  return {
+    message: stored.resume.scanStatus === "quarantined" || stored.resume.scanStatus === "failed"
+      ? "Resume saved but held for security review."
+      : "Resume saved.",
+  };
 }
 
 /** Save the recruiter's phone screen notes on one application. Saving again edits them. */
