@@ -28,7 +28,9 @@ Set these values in the repo-root `.env` file before a public deployment:
 | `APP_URL` | Public HTTPS origin, such as `https://ats.example.com`. Used for links and secure login cookies. |
 | `APP_PORT` | Host port for the app, default `3000`. Bound to `127.0.0.1`. |
 | `POSTGRES_PORT` | Host port for Postgres, default `5432`. Bound to `127.0.0.1`. |
-| `STORAGE_DIR` | Host-run app upload path. In Compose this is fixed at `/app/apps/web/.data/uploads` and backed by the uploads volume. |
+| `STORAGE_DIR` | Host-run app upload path when not using S3. In Compose this is fixed at `/app/apps/web/.data/uploads` and backed by the uploads volume. |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Optional S3-compatible private uploads; see [secure uploads](secure-uploads.md#portable-private-storage). |
+| `S3_REGION`, `S3_FORCE_PATH_STYLE` | Optional S3 region (default `us-east-1`) and path-style addressing (default on). |
 | `PENNYATS_BACKUP_STATUS_FILE`, `PENNYATS_BACKUP_MAX_AGE_HOURS` | Optional backup freshness for `/api/ready`; see [operations readiness](operations-readiness.md). |
 | `PENNYATS_JOBS_STATUS_FILE`, `PENNYATS_JOBS_MAX_AGE_HOURS` | Optional background-job heartbeat for `/api/ready`. |
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`, `AI_REDACT_PII` | Optional AI settings; leave the key blank to keep AI off. |

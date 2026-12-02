@@ -20,6 +20,7 @@
     "fields:reencrypt": "pnpm --filter @pennyats/web fields:reencrypt",
     "secrets:reencrypt": "pnpm --filter @pennyats/web secrets:reencrypt",
     "files:reencrypt": "pnpm --filter @pennyats/web files:reencrypt",
+    "storage:gc": "pnpm --filter @pennyats/web storage:gc",
     "webhooks:deliver": "pnpm --filter @pennyats/web webhooks:deliver",
     "api:spec": "pnpm --filter @pennyats/web api:spec",
     "schema:generate": "pnpm --filter @pennyats/schema generate",

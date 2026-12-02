@@ -25,4 +25,30 @@ When the configured scanner cannot run:
 
 Statuses live on the candidate row (`resume_scan_status`, `resume_scanned_at`). Download and further processing refuse `quarantined` and `failed` files and record `resume_download_denied` in the audit log. Quarantine and scan-failure events record `resume_scan_quarantined` / `resume_scan_failed` without file bytes. Legacy rows with a null status remain downloadable.
 
-These checks identify obvious format spoofing, malformed containers, and (when configured) scanner verdicts; they do **not** guarantee a file is safe. S3-compatible storage, upload throttling across instances, and rejected/orphan cleanup remain open in #180. Treat every downloaded resume as untrusted and use endpoint protection before opening it.
+## Portable private storage
+
+Local disk is the default (`STORAGE_DIR`). For an S3-compatible private bucket (MinIO, Cloudflare R2, Garage, AWS S3), set:
+
+```text
+S3_ENDPOINT=https://minio.example.com
+S3_BUCKET=pennyats-uploads
+S3_REGION=us-east-1
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+S3_FORCE_PATH_STYLE=true
+```
+
+When those four required values are present, the app uses the bucket instead of `STORAGE_DIR`. Objects are still sealed with the file encryption keyring before upload. Keep the bucket **private** (block public ACLs/policies), restrict IAM to the app credentials, enable provider encryption at rest, and include the bucket in backup/export procedures. Path-style addressing is the default (`S3_FORCE_PATH_STYLE=false` for virtual-hosted-style endpoints that require it).
+
+## Orphan cleanup
+
+Replaced resumes and branding logos leave unreferenced objects. Dry-run, then delete:
+
+```bash
+pnpm storage:gc
+pnpm storage:gc --apply
+```
+
+The command lists storage keys and removes those not referenced by `candidates.resume_key` or careers branding `logoKey`. Quarantined files stay until the candidate row is updated or deleted. Candidate delete already removes the referenced object; backups retain older copies until they expire.
+
+These checks identify obvious format spoofing, malformed containers, and (when configured) scanner verdicts; they do **not** guarantee a file is safe. Cross-instance upload throttling remains open in #180. Treat every downloaded resume as untrusted and use endpoint protection before opening it.
