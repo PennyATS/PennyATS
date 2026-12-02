@@ -8,7 +8,18 @@ export function shortHash(value: string): string {
 /** Lowercased, trimmed email, or null when it does not look like an address. */
 export function normalizeEmail(input: string | null | undefined): string | null {
   const value = (input ?? "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return null;
+  // Linear scan instead of a regex: the input is applicant-supplied, and an address longer
+  // than 254 characters is not valid anyway.
+  if (value.length < 5 || value.length > 254) return null;
+  const at = value.indexOf("@");
+  if (at < 1 || at !== value.lastIndexOf("@")) return null;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 32 || code === 127) return null;
+  }
+  const domain = value.slice(at + 1);
+  const dot = domain.lastIndexOf(".");
+  if (dot < 1 || dot === domain.length - 1) return null;
   return value;
 }
 
@@ -37,9 +48,11 @@ const PLACEHOLDER_DIGITS = new Set(["1234567890", "0123456789", "9876543210"]);
  */
 export function normalizePhone(input: string | null | undefined): string | null {
   let value = (input ?? "").trim().toLowerCase();
-  if (!value) return null;
-  // Drop an extension such as "x123", "ext. 12", or "#45".
-  value = value.replace(/\s*(?:ext\.?|extension|x|#)\s*\d+\s*$/, "");
+  // No real number (with formatting and an extension) is this long; refusing it up front also
+  // bounds the work done on applicant-supplied text.
+  if (!value || value.length > 64) return null;
+  // Drop an extension such as "x123", "ext. 12", or "#45". Trimmed above, so only `$` anchors the end.
+  value = value.replace(/(?:ext\.?|extension|x|#)\s*\d+$/, "");
   let digits = value.replace(/\D/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
   if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);

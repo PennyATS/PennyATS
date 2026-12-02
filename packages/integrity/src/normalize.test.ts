@@ -62,3 +62,28 @@ test("names ignore case, accents, punctuation, and order", () => {
   assert.equal(normalizeName("José  O'Brien"), normalizeName("obrien, jose"));
   assert.equal(normalizeName("   "), null);
 });
+
+test("hostile long inputs finish quickly and are rejected (no regex backtracking)", () => {
+  const started = Date.now();
+  assert.equal(normalizeEmail("a@" + "!.".repeat(50_000)), null);
+  assert.equal(normalizeEmail("a".repeat(100_000) + "@b.co"), null);
+  assert.equal(normalizePhone(" ".repeat(100_000) + "x"), null);
+  assert.equal(normalizePhone("5551234567" + " ".repeat(50_000) + "x1"), null);
+  assert.ok(Date.now() - started < 500, "normalizers must be linear in input size");
+});
+
+test("email shape: exactly one @, no spaces, a dotted domain", () => {
+  assert.equal(normalizeEmail("a@b.co"), "a@b.co");
+  assert.equal(normalizeEmail("a b@c.co"), null);
+  assert.equal(normalizeEmail("a@@c.co"), null);
+  assert.equal(normalizeEmail("@c.co"), null);
+  assert.equal(normalizeEmail("a@.co"), null);
+  assert.equal(normalizeEmail("a@c."), null);
+  assert.equal(normalizeEmail("a@localhost"), null);
+});
+
+test("phone extensions with spacing still fold to the base number", () => {
+  assert.equal(normalizePhone("555-123-4567 x 12"), "5551234567");
+  assert.equal(normalizePhone("(555) 123-4567 ext. 9"), "5551234567");
+  assert.equal(normalizePhone("5551234567 #45"), "5551234567");
+});
