@@ -3,7 +3,7 @@
  * All data is synthetic. The data-layer tests call the adapter directly; the hook tests drive the
  * real apply form, the CSV import, and the add-candidate form in a browser.
  */
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { and, asc, count, eq, getTableColumns, inArray } from "drizzle-orm";
 import {
   activity,
@@ -29,6 +29,8 @@ import {
   loadCandidateIntegrity,
   purgeExpiredSubmissionEvents,
   recheckIntegrity,
+  recordResumeFingerprint,
+  recordSubmissionEvent,
   reviewFinding,
   runIntegrityCheck,
   saveIntegrityConfig,
@@ -211,7 +213,14 @@ test("a check never throws into its caller, even when the candidate is gone", as
   // A rule that throws is reported by the engine rather than propagated.
   const result = await runRules(
     { candidateId: "x", fullName: "X", email: null, phone: "2065550142", profileUrl: null },
-    { findByPhoneKey: async () => { throw new Error("boom"); }, findByProfileUrlKey: async () => [] },
+    {
+      findByPhoneKey: async () => { throw new Error("boom"); },
+      findByProfileUrlKey: async () => [],
+      findByDocumentHash: async () => [],
+      findByNameKey: async () => [],
+      findByEmailAliasKey: async () => [],
+      countSubmissions: async () => ({ byCandidate: 0, byNetwork: 0 }),
+    },
   );
   expect(result.errors).toEqual([{ ruleId: "phone.shared", code: "rule_failed" }]);
 });
@@ -302,7 +311,8 @@ test("reviews record the decision and audit it without the note; checks and conf
   const run = await runIntegrityCheck(b.id, "manual");
   expect(run?.status).toBe("completed");
   const latest = (await runsFor(b.id)).sort((x, y) => y.startedAt.getTime() - x.startedAt.getTime())[0];
-  expect(latest.ruleSet).toBe("profile_url.shared@1");
+  expect(latest.ruleSet).toContain("profile_url.shared@1");
+  expect(latest.ruleSet).not.toContain("phone.shared");
   await db.delete(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
 });
 
@@ -494,4 +504,194 @@ test("adding a candidate by hand runs a check", async ({ page }) => {
   createdCandidates.push(candidate.id);
   await expect.poll(() => checkRunsByTrigger(candidate.id, "add")).toBe(1);
   expect((await findingsFor(candidate.id)).map((f) => f.ruleId)).toEqual(["phone.shared"]);
+});
+
+// ---- PR C: documents, duplicates, and submission volume ----
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+test("the same file under a different name asks for review on both records; the same name is only info", async () => {
+  const job = await makeJob();
+  const original = await makeCandidate({ name: `Doc Original ${suffix}`, job });
+  const other = await makeCandidate({ name: `Doc Different ${suffix}`, job });
+  const sameName = await makeCandidate({ name: `Doc Original ${suffix}`, job });
+  const unrelated = await makeCandidate({ name: `Doc Unrelated ${suffix}`, job });
+  const bytes = sha(`resume-${randomUUID()}`);
+  for (const c of [original, other, sameName]) await recordResumeFingerprint(c.id, { sha256: bytes, sizeBytes: 1234 });
+  await recordResumeFingerprint(unrelated.id, { sha256: sha(`template-${randomUUID()}`), sizeBytes: 1234 });
+  // Recording the same file twice for one candidate is idempotent.
+  await recordResumeFingerprint(original.id, { sha256: bytes, sizeBytes: 1234 });
+  expect(await db.select().from(candidateDocumentFingerprints).where(eq(candidateDocumentFingerprints.candidateId, original.id))).toHaveLength(1);
+  // A malformed digest is ignored rather than stored.
+  await recordResumeFingerprint(original.id, { sha256: "not-a-digest", sizeBytes: 1 });
+  expect(await db.select().from(candidateDocumentFingerprints).where(eq(candidateDocumentFingerprints.candidateId, original.id))).toHaveLength(1);
+
+  expect(await runIntegrityCheck(other.id, "manual")).toMatchObject({ status: "completed" });
+  const found = await findingsFor(other.id);
+  expect(found.filter((f) => f.ruleId === "document.identical_other_identity")).toHaveLength(1);
+  expect(found.find((f) => f.ruleId === "document.identical_other_identity")!.severity).toBe("needs_review");
+  // The related records are refreshed, so the match shows on their side too.
+  expect((await findingsFor(original.id)).some((f) => f.ruleId === "document.identical_other_identity")).toBe(true);
+  expect((await findingsFor(original.id)).find((f) => f.ruleId === "document.identical")?.severity).toBe("info");
+  expect(await findingsFor(unrelated.id)).toHaveLength(0);
+  // Evidence holds a short hash, never the file's full digest.
+  expect(JSON.stringify(await evidenceFor(other.id))).not.toContain(bytes);
+});
+
+test("two records with the same name and phone are a possible duplicate; a household with another first name is not", async () => {
+  const job = await makeJob();
+  const first = await makeCandidate({ name: `Dana Whitfield${suffix}`, phone: phoneA, job });
+  const again = await makeCandidate({ name: `whitfield${suffix}, Dana`, phone: phoneB, job });
+  const sibling = await makeCandidate({ name: `Marco Whitfield${suffix}`, phone: phoneA, job });
+  await runIntegrityCheck(again.id, "manual");
+  const dup = (await findingsFor(again.id)).filter((f) => f.ruleId === "candidate.possible_duplicate");
+  expect(dup).toHaveLength(1);
+  expect(dup[0].severity).toBe("needs_review");
+  expect((await evidenceFor(again.id)).filter((e) => e.kind === "name+contact").map((e) => e.relatedCandidateId)).toEqual([first.id]);
+  // The sibling shares the phone but not the first name: a phone observation, never a duplicate.
+  await runIntegrityCheck(sibling.id, "manual");
+  expect((await findingsFor(sibling.id)).map((f) => f.ruleId)).toEqual(["phone.shared"]);
+});
+
+test("a name that differs only by accents is still found as a possible duplicate", async () => {
+  const job = await makeJob();
+  const accented = await makeCandidate({ name: `Élodie Marchand${suffix}`, phone: phoneA, job });
+  const plain = await makeCandidate({ name: `Elodie Marchand${suffix}`, phone: phoneB, job });
+  await runIntegrityCheck(plain.id, "manual");
+  expect((await evidenceFor(plain.id)).filter((e) => e.kind === "name+contact").map((e) => e.relatedCandidateId)).toEqual([accented.id]);
+});
+
+test("an email that differs only by Gmail dots or a plus tag is info; other domains do not alias", async () => {
+  const gmailLocal = `ana.ortega${suffix}`;
+  const [a] = await db.insert(candidates).values({ fullName: `Alias One ${suffix}`, email: `${gmailLocal}@gmail.com` }).returning({ id: candidates.id });
+  const [b] = await db.insert(candidates).values({ fullName: `Alias Two ${suffix}`, email: `${gmailLocal.replace(".", "")}+jobs@gmail.com` }).returning({ id: candidates.id });
+  const [c] = await db.insert(candidates).values({ fullName: `Alias Three ${suffix}`, email: `${gmailLocal}@example.com` }).returning({ id: candidates.id });
+  createdCandidates.push(a.id, b.id, c.id);
+  await runIntegrityCheck(b.id, "manual");
+  const alias = (await findingsFor(b.id)).filter((f) => f.ruleId === "candidate.possible_duplicate");
+  expect(alias).toHaveLength(1);
+  expect(alias[0].severity).toBe("info");
+  expect((await evidenceFor(b.id)).map((e) => e.relatedCandidateId)).toEqual([a.id]);
+  await runIntegrityCheck(c.id, "manual");
+  expect(await findingsFor(c.id)).toHaveLength(0);
+});
+
+test("a profile link with an underscore in it is found, so LIKE wildcards cannot hide a match", async () => {
+  const slug = `ana_ortega_${suffix}`;
+  const one = await makeCandidate({ linkedinUrl: `https://www.linkedin.com/in/${slug}/` });
+  const two = await makeCandidate({ linkedinUrl: `linkedin.com/in/${slug}?utm=x` });
+  const found = await asSystem(() => createLookup().findByProfileUrlKey(`linkedin.com/in/${slug}`, two.id));
+  expect(found.map((r) => r.candidateId)).toEqual([one.id]);
+});
+
+test("submission volume: over the limit is info, under it is nothing, and thresholds are configurable", async () => {
+  const job = await makeJob();
+  const c = await makeCandidate({ job });
+  const other = await makeCandidate({ job });
+  const net = `net-${randomUUID().slice(0, 8)}`;
+  const hour = 60 * 60 * 1000;
+  const now = Date.now();
+  const rows = (candidateId: string, n: number, ipHash: string | null, ageHours = 1) =>
+    Array.from({ length: n }, () => ({ candidateId, jobId: job.id, ipHash, createdAt: new Date(now - ageHours * hour) }));
+
+  await db.insert(integritySubmissionEvents).values(rows(c.id, 8, net));
+  await runIntegrityCheck(c.id, "manual");
+  expect((await findingsFor(c.id)).filter((f) => f.ruleId === "submission.rate")).toHaveLength(0);
+
+  await db.insert(integritySubmissionEvents).values(rows(c.id, 1, net));
+  await runIntegrityCheck(c.id, "manual");
+  const [rate] = (await findingsFor(c.id)).filter((f) => f.ruleId === "submission.rate");
+  expect(rate).toMatchObject({ severity: "info", status: "open" });
+  expect(rate.explanation).toContain("9 applications in 24 hours");
+  expect(await evidenceFor(c.id)).toHaveLength(0);
+
+  // One more submission updates the same finding rather than adding another.
+  await db.insert(integritySubmissionEvents).values(rows(c.id, 1, net));
+  await runIntegrityCheck(c.id, "manual");
+  const again = (await findingsFor(c.id)).filter((f) => f.ruleId === "submission.rate");
+  expect(again).toHaveLength(1);
+  expect(again[0].id).toBe(rate.id);
+  expect(again[0].explanation).toContain("10 applications");
+
+  // A busy shared network: 26 events from one hash across three records, counted across everyone.
+  // Each of the other two is at the per-email limit, not over it, so only the network is observed.
+  const third = await makeCandidate({ job });
+  await db.insert(integritySubmissionEvents).values([...rows(other.id, 8, net), ...rows(third.id, 8, net)]);
+  await runIntegrityCheck(other.id, "manual");
+  const network = (await findingsFor(other.id)).filter((f) => f.ruleId === "submission.rate");
+  expect(network).toHaveLength(1);
+  expect(await evidenceFor(other.id)).toHaveLength(0);
+  expect(network[0].explanation).toMatch(/network address/);
+
+  // Raising the threshold clears the observation without deleting it.
+  const admin = { ...viewer("admin"), id: (await db.select({ id: users.id }).from(users).limit(1))[0].id };
+  expect(await saveIntegrityConfig(admin, { "submission.rate": { params: { perEmailMax: 50, perNetworkMax: 500 } } })).toEqual({ ok: true });
+  await runIntegrityCheck(c.id, "manual");
+  expect((await findingsFor(c.id)).find((f) => f.ruleId === "submission.rate")!.status).toBe("not_observed");
+  await db.delete(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
+
+  // Events outside the window do not count.
+  const old = await makeCandidate({ job });
+  await db.insert(integritySubmissionEvents).values(rows(old.id, 12, null, 30));
+  await runIntegrityCheck(old.id, "manual");
+  expect((await findingsFor(old.id)).filter((f) => f.ruleId === "submission.rate")).toHaveLength(0);
+});
+
+test("a submission event stores a keyed hash of the address, never the address", async () => {
+  const job = await makeJob();
+  const c = await makeCandidate({ job });
+  const previous = process.env.INTEGRITY_HASH_SECRET;
+  process.env.INTEGRITY_HASH_SECRET = `test-secret-${suffix}`;
+  try {
+    await recordSubmissionEvent({ candidateId: c.id, jobId: job.id, ip: "192.0.2.77" });
+    await recordSubmissionEvent({ candidateId: c.id, jobId: job.id, ip: "unknown" });
+  } finally {
+    if (previous === undefined) delete process.env.INTEGRITY_HASH_SECRET;
+    else process.env.INTEGRITY_HASH_SECRET = previous;
+  }
+  const events = await db.select().from(integritySubmissionEvents).where(eq(integritySubmissionEvents.candidateId, c.id));
+  expect(events).toHaveLength(2);
+  expect(events.filter((e) => e.ipHash).map((e) => e.ipHash)).toEqual([expect.stringMatching(/^[0-9a-f]{32}$/)]);
+  expect(events.some((e) => e.ipHash === null)).toBe(true);
+  expect(JSON.stringify(events)).not.toContain("192.0.2.77");
+});
+
+test("the public apply form fingerprints the resume and logs the submission, and a copied file is observed", async ({ page }) => {
+  const [job] = await db.select({ id: jobs.id, slug: jobs.slug }).from(jobs).where(eq(jobs.slug, "senior-software-engineer"));
+  const text = `Synthetic resume ${suffix} ${randomUUID()}\nSkills: testing\n`;
+  const digest = sha(text);
+  const [source] = await db.insert(candidates).values({ fullName: `Copy Source ${suffix}`, email: `copy-source-${suffix}@example.com` }).returning({ id: candidates.id });
+  createdCandidates.push(source.id);
+  await db.insert(candidateDocumentFingerprints).values({ candidateId: source.id, sha256: digest, sizeBytes: Buffer.byteLength(text) });
+
+  const email = `copy-new-${suffix}@example.com`;
+  await page.goto(`/careers/${job.slug}`);
+  await page.getByLabel("Full name").fill(`Copy Applicant ${suffix}`);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel(/Upload a file/).setInputFiles({ name: "resume.txt", mimeType: "text/plain", buffer: Buffer.from(text) });
+  const submit = page.getByRole("button", { name: "Submit application" });
+  await submit.scrollIntoViewIfNeeded();
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Application received", level: 3 })).toBeVisible({ timeout: 20_000 });
+
+  const [candidate] = await db.select({ id: candidates.id }).from(candidates).where(eq(candidates.email, email));
+  createdCandidates.push(candidate.id);
+  await expect.poll(async () => (await db.select().from(candidateDocumentFingerprints).where(eq(candidateDocumentFingerprints.candidateId, candidate.id))).length).toBe(1);
+  const [fingerprint] = await db.select().from(candidateDocumentFingerprints).where(eq(candidateDocumentFingerprints.candidateId, candidate.id));
+  expect(fingerprint).toMatchObject({ sha256: digest, sizeBytes: Buffer.byteLength(text) });
+
+  const events = await db.select().from(integritySubmissionEvents).where(eq(integritySubmissionEvents.candidateId, candidate.id));
+  expect(events).toHaveLength(1);
+  expect(events[0].jobId).toBe(job.id);
+  // Either no hash (no secret or no address) or a keyed hash; never a raw address.
+  expect(events[0].ipHash === null || /^[0-9a-f]{32}$/.test(events[0].ipHash)).toBe(true);
+
+  await expect.poll(() => checkRunsByTrigger(candidate.id, "apply")).toBe(1);
+  const observed = (await findingsFor(candidate.id)).filter((f) => f.ruleId === "document.identical_other_identity");
+  expect(observed).toHaveLength(1);
+  expect(observed[0].severity).toBe("needs_review");
+  const [application] = await db.select().from(applications).where(eq(applications.candidateId, candidate.id));
+  expect(application.status).toBe("active");
+  expect(application.rejectionReason).toBeNull();
+  await expect(page.getByText(/integrity|observation|duplicate/i)).toHaveCount(0);
 });

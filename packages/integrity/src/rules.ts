@@ -1,33 +1,12 @@
+import { buildFinding, findingKey, recordsPhrase } from "./finding";
 import { normalizePhone, normalizeProfileUrl, shortHash } from "./normalize";
-import type { Evidence, Finding, IntegrityLookup, IntegritySubject, Rule, RuleMeta, Severity } from "./types";
+import type { Finding, IntegrityLookup, IntegritySubject, Rule, RuleMeta } from "./types";
 
-/** Stable per observation: same rule, same subject, same related records, same value. */
-export function findingKey(meta: Pick<RuleMeta, "id" | "version">, subjectId: string, relatedIds: string[], valueHash: string) {
-  const related = [...relatedIds].sort().join(",");
-  return shortHash(`${meta.id}|${meta.version}|${subjectId}|${related}|${valueHash}`) + shortHash(`${valueHash}|${related}|${subjectId}`);
-}
+import { candidatePossibleDuplicate } from "./duplicate-rules";
+import { documentIdentical, documentIdenticalOtherIdentity } from "./document-rules";
+import { submissionRate } from "./submission-rules";
 
-function buildFinding(
-  meta: RuleMeta,
-  subject: IntegritySubject,
-  field: string,
-  valueHash: string,
-  relatedIds: string[],
-  explanation: string,
-  severity: Severity = meta.defaultSeverity,
-): Finding {
-  const evidence: Evidence = { field, valueHash, relatedCandidateIds: [...relatedIds].sort() };
-  return {
-    key: findingKey(meta, subject.candidateId, relatedIds, valueHash),
-    ruleId: meta.id,
-    ruleVersion: meta.version,
-    severity,
-    subjectCandidateId: subject.candidateId,
-    title: meta.title,
-    explanation,
-    evidence: [evidence],
-  };
-}
+export { findingKey };
 
 export const PHONE_SHARED: RuleMeta = {
   id: "phone.shared",
@@ -66,7 +45,7 @@ export const phoneShared: Rule = {
         "phone",
         shortHash(key),
         ids,
-        `This phone number is also on ${ids.length === 1 ? "another candidate record" : `${ids.length} other candidate records`}. Shared numbers are common, for example households or agencies, so treat this as something to look at, not a conclusion.`,
+        `This phone number is also on ${recordsPhrase(ids.length)}. Shared numbers are common, for example households or agencies, so treat this as something to look at, not a conclusion.`,
       ),
     ];
   },
@@ -89,11 +68,18 @@ export const profileUrlShared: Rule = {
         "profile_url",
         shortHash(key),
         ids,
-        `This profile link is also on ${ids.length === 1 ? "another candidate record" : `${ids.length} other candidate records`}. The same person may have been added twice, or a link may have been entered on the wrong record. A person should confirm.`,
+        `This profile link is also on ${recordsPhrase(ids.length)}. The same person may have been added twice, or a link may have been entered on the wrong record. A person should confirm.`,
       ),
     ];
   },
 };
 
-/** Phase 1 rules shipped so far. More are added by later PRs under #215. */
-export const DEFAULT_RULES: Rule[] = [phoneShared, profileUrlShared];
+/** Phase 1 rules. Email ownership status is a separate flow, not a rule. */
+export const DEFAULT_RULES: Rule[] = [
+  phoneShared,
+  profileUrlShared,
+  candidatePossibleDuplicate,
+  documentIdentical,
+  documentIdenticalOtherIdentity,
+  submissionRate,
+];

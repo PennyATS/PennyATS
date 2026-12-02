@@ -13,7 +13,7 @@ import { clientIp } from "@/lib/request";
 import { parseCandidate } from "@/lib/validation";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
 import { recordCareersFunnelEvent } from "@/lib/careers-funnel";
-import { scheduleIntegrityCheck } from "@/lib/integrity";
+import { recordResumeFingerprint, recordSubmissionEvent, scheduleIntegrityCheck } from "@/lib/integrity";
 import { parseEeo } from "@/lib/eeo";
 import { sealSensitiveField } from "@/lib/field-encryption";
 import { storeResumeUpload, type StoredResume } from "@/lib/resume-upload";
@@ -27,7 +27,8 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     // Honeypot: real people never see or fill the "website" field. Bots get a fake success.
     if (form.get("website")) return { message: THANKS };
 
-    if (!applyLimiter(await clientIp())) {
+    const ip = await clientIp();
+    if (!applyLimiter(ip)) {
       return { error: "Too many applications from your network. Try again later." };
     }
 
@@ -82,9 +83,12 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
       }
       return added;
     });
-    // Integrity observations (#215) run after the application is saved. The check never throws and
-    // never changes the application; a failure is recorded as a failed run, not as clean.
-    if (result.created) await scheduleIntegrityCheck(result.candidateId, "apply", { applicationId: result.applicationId });
+    // Integrity observations (#215) run after the application is saved. Every submission is logged
+    // for volume checks (a reapplication is never a finding on its own) and the file is fingerprinted.
+    // None of this throws or changes the application; a failed check is recorded, not shown as clean.
+    await recordSubmissionEvent({ candidateId: result.candidateId, jobId: job.id, ip });
+    if (resume) await recordResumeFingerprint(result.candidateId, resume);
+    await scheduleIntegrityCheck(result.candidateId, "apply", { applicationId: result.applicationId });
     if (result.created && result.applicationId) await sendStageEntryEmail(result.applicationId, null, null);
     void deliverDueWebhooks();
     // Count every real submit (including a repeat apply for the same email) for the careers funnel.

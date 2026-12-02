@@ -4,26 +4,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runRules } from "./engine";
-import { normalizePhone, normalizeProfileUrl } from "./normalize";
 import { phoneShared, profileUrlShared } from "./rules";
-import type { IntegrityLookup, IntegritySubject, RelatedCandidate, Rule } from "./types";
+import { fakeLookup, type FakeRow } from "./test-support";
+import type { IntegritySubject, Rule } from "./types";
 
 // All data here is synthetic.
-interface Row extends RelatedCandidate {
-  phone?: string | null;
-  profileUrl?: string | null;
-}
-
-function lookupFor(rows: Row[]): IntegrityLookup {
-  return {
-    async findByPhoneKey(key, exclude) {
-      return rows.filter((r) => r.candidateId !== exclude && normalizePhone(r.phone) === key);
-    },
-    async findByProfileUrlKey(key, exclude) {
-      return rows.filter((r) => r.candidateId !== exclude && normalizeProfileUrl(r.profileUrl) === key);
-    },
-  };
-}
+type Row = FakeRow;
+const lookupFor = (rows: Row[]) => fakeLookup(rows);
 
 const sam: IntegritySubject = {
   candidateId: "c-sam",
@@ -62,12 +49,14 @@ test("no match, no finding; reapplying as the same candidate is not a finding", 
   const none = await runRules(sam, lookupFor([{ candidateId: "c-x", fullName: "Alex Kim", phone: "555-010-0000", profileUrl: "linkedin.com/in/alex" }]));
   assert.equal(none.findings.length, 0);
   // The lookup returns the subject itself (for example a reapplication to another job).
+  const mine = [{ candidateId: "c-sam", fullName: "Sam Rivera" }];
   const self = await runRules(sam, {
+    ...fakeLookup([]),
     async findByPhoneKey() {
-      return [{ candidateId: "c-sam", fullName: "Sam Rivera" }];
+      return mine;
     },
     async findByProfileUrlKey() {
-      return [{ candidateId: "c-sam", fullName: "Sam Rivera" }];
+      return mine;
     },
   });
   assert.equal(self.findings.length, 0);
@@ -99,7 +88,8 @@ test("a different related record gives a different key", async () => {
 test("organization config can disable a rule or cap its severity", async () => {
   const rows: Row[] = [{ candidateId: "c-sam2", fullName: "Samuel", profileUrl: "linkedin.com/in/sam-rivera", phone: "5550100199" }];
   const off = await runRules(sam, lookupFor(rows), { "phone.shared": { enabled: false } });
-  assert.deepEqual(off.ranRuleIds, ["profile_url.shared"]);
+  assert.ok(!off.ranRuleIds.includes("phone.shared"));
+  assert.ok(off.ranRuleIds.includes("profile_url.shared"));
   const capped = await runRules(sam, lookupFor(rows), { "profile_url.shared": { severityCeiling: "info" } });
   assert.ok(capped.findings.every((f) => f.severity === "info"));
 });
