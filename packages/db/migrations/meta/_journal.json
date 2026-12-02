@@ -225,6 +225,13 @@
       "when": 1796186992050,
       "tag": "0031_living_blazing_skull",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796189667264,
+      "tag": "0032_tidy_johnny_storm",
+      "breakpoints": true
     }
   ]
 }
