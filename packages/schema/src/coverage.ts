@@ -98,6 +98,8 @@ export const COVERAGE: Coverage[] = [
       tags: f("candidates[].tags"),
       resume_key: x("Internal storage path. Resume files are not in the export in v1."),
       resume_name: f("candidates[].resume_name"),
+      resume_scan_status: x("Operational malware-scan metadata for the current resume; not hiring interchange data."),
+      resume_scanned_at: x("Operational malware-scan metadata for the current resume; not hiring interchange data."),
       consented_at: f("candidates[].consented_at"),
       resume_text: f("candidates[].resume_text"),
       created_at: f("candidates[].created_at"),

@@ -293,13 +293,25 @@ export const candidates = pgTable(
     resumeKey: text("resume_key"),
     /** Original file name, shown in the UI and used on download. */
     resumeName: text("resume_name"),
+    /**
+     * Malware scan outcome for the current resume (#180): clean, quarantined, failed, or skipped.
+     * Null means a legacy upload from before scan status existed.
+     */
+    resumeScanStatus: text("resume_scan_status"),
+    resumeScannedAt: timestamp("resume_scanned_at", { withTimezone: true }),
     /** When the candidate agreed to the privacy notice on the apply form, if one was required. */
     consentedAt: timestamp("consented_at", { withTimezone: true }),
     resumeText: text("resume_text"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Emails are stored lowercased; one candidate per email. Candidates without an email are allowed.
-  (t) => [uniqueIndex("candidates_email_idx").on(t.email)],
+  (t) => [
+    uniqueIndex("candidates_email_idx").on(t.email),
+    check(
+      "candidates_resume_scan_status_check",
+      sql`${t.resumeScanStatus} is null or ${t.resumeScanStatus} in ('clean', 'quarantined', 'failed', 'skipped')`,
+    ),
+  ],
 );
 
 export const applications = pgTable(

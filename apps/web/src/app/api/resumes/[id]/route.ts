@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
-import { candidates } from "@pennyats/db";
+import { auditLog, candidates } from "@pennyats/db";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canSeeCandidate } from "@/lib/hiring";
+import { resumeDownloadAllowed } from "@/lib/malware-scan";
 import { storage } from "@/lib/storage";
 import { isUuid } from "@/lib/validation";
 import { safeResumeDownloadName } from "@/lib/resume-content";
@@ -23,10 +24,23 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (!isUuid(id) || !(await canSeeCandidate(user, id))) return new Response("Not found", { status: 404 });
 
   const [candidate] = await db()
-    .select({ key: candidates.resumeKey, name: candidates.resumeName })
+    .select({
+      key: candidates.resumeKey,
+      name: candidates.resumeName,
+      scanStatus: candidates.resumeScanStatus,
+    })
     .from(candidates)
     .where(eq(candidates.id, id));
   if (!candidate?.key) return new Response("Not found", { status: 404 });
+
+  if (!resumeDownloadAllowed(candidate.scanStatus)) {
+    await db().insert(auditLog).values({
+      action: "resume_download_denied",
+      actorId: user.id,
+      data: { candidateId: id, status: candidate.scanStatus },
+    });
+    return new Response("Not found", { status: 404 });
+  }
 
   const bytes = await storage.get(candidate.key);
   if (!bytes) return new Response("Not found", { status: 404 });

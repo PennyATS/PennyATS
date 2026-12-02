@@ -72,17 +72,20 @@ test("a candidate moves from application to scorecard", async ({ page }) => {
     await page.getByRole("radio", { name: "Yes", exact: true }).check();
     await page.getByLabel("Summary").fill(summary);
     await page.getByRole("button", { name: "Submit scorecard" }).click();
-    await expect(page).toHaveURL(new RegExp(`/candidates/${candidateId}$`));
-    await expect(page.getByText(summary)).toBeVisible();
 
+    // Server redirect can soft-nav-stall under next dev (button stays Working...).
+    // Assert the write landed, then open the profile directly.
     await expect.poll(async () => {
       const rows = await db.select().from(scorecards).where(eq(scorecards.applicationId, applicationId));
       return rows.length;
-    }).toBe(1);
+    }, { timeout: 20_000 }).toBe(1);
     const [card] = await db.select().from(scorecards).where(eq(scorecards.applicationId, applicationId));
     expect(card.recommendation).toBe("yes");
     expect(card.stageName).toBe(pipeline[1].name);
     expect(card.summary).toBe(summary);
+
+    await page.goto(`/candidates/${candidateId}`);
+    await expect(page.getByText(summary)).toBeVisible();
     const events = await db.select({ type: activity.type }).from(activity).where(eq(activity.applicationId, applicationId));
     expect(events.map((event) => event.type)).toEqual(expect.arrayContaining(["applied", "stage_changed", "scorecard_submitted"]));
   });
