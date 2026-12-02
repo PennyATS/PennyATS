@@ -18,9 +18,17 @@ export function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (c) => "\\" + c);
 }
 
-
-const ACCENTED = "áàâäãåāéèêëēíìîïīóòôöõōúùûüūñçšžýÿ";
-const PLAIN = "aaaaaaaeeeeeiiiiiooooooouuuuuncszyy";
+/**
+ * Accented letters the name pre-filter folds in SQL. Deliberately limited to characters every common
+ * database encoding can represent (UTF-8, Latin-1, Windows-1252): a letter the database cannot store
+ * makes the whole query fail, which would silently disable the rule. A name with a letter outside
+ * this list can be missed by the pre-filter; the exact comparison in code is not affected.
+ */
+const FOLD: readonly [string, string][] = [
+  ["áàâäãå", "a"], ["éèêë", "e"], ["íìîï", "i"], ["óòôöõ", "o"], ["úùûü", "u"], ["ñ", "n"], ["ç", "c"], ["ýÿ", "y"], ["š", "s"], ["ž", "z"],
+];
+const ACCENTED = FOLD.map(([from]) => from).join("");
+const PLAIN = FOLD.map(([from, to]) => to.repeat(from.length)).join("");
 
 /** SQL that lower-cases a name and folds common accents, to pre-filter before the exact comparison in code. */
 const foldedName = sql`translate(lower(${candidates.fullName}), ${ACCENTED}, ${PLAIN})`;

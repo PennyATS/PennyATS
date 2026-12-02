@@ -553,6 +553,14 @@ test("two records with the same name and phone are a possible duplicate; a house
   expect((await findingsFor(sibling.id)).map((f) => f.ruleId)).toEqual(["phone.shared"]);
 });
 
+test("a name that differs only by accents is still found as a possible duplicate", async () => {
+  const job = await makeJob();
+  const accented = await makeCandidate({ name: `Élodie Marchand${suffix}`, phone: phoneA, job });
+  const plain = await makeCandidate({ name: `Elodie Marchand${suffix}`, phone: phoneB, job });
+  await runIntegrityCheck(plain.id, "manual");
+  expect((await evidenceFor(plain.id)).filter((e) => e.kind === "name+contact").map((e) => e.relatedCandidateId)).toEqual([accented.id]);
+});
+
 test("an email that differs only by Gmail dots or a plus tag is info; other domains do not alias", async () => {
   const gmailLocal = `ana.ortega${suffix}`;
   const [a] = await db.insert(candidates).values({ fullName: `Alias One ${suffix}`, email: `${gmailLocal}@gmail.com` }).returning({ id: candidates.id });
@@ -605,8 +613,10 @@ test("submission volume: over the limit is info, under it is nothing, and thresh
   expect(again[0].id).toBe(rate.id);
   expect(again[0].explanation).toContain("10 applications");
 
-  // A busy shared network: 21 events from one hash across two records, counted across everyone.
-  await db.insert(integritySubmissionEvents).values(rows(other.id, 12, net));
+  // A busy shared network: 26 events from one hash across three records, counted across everyone.
+  // Each of the other two is at the per-email limit, not over it, so only the network is observed.
+  const third = await makeCandidate({ job });
+  await db.insert(integritySubmissionEvents).values([...rows(other.id, 8, net), ...rows(third.id, 8, net)]);
   await runIntegrityCheck(other.id, "manual");
   const network = (await findingsFor(other.id)).filter((f) => f.ruleId === "submission.rate");
   expect(network).toHaveLength(1);
