@@ -34,6 +34,16 @@ These are expected in normal hiring and never produce a finding by themselves:
 
 Each finding has a stable key built from the rule id, rule version, subject, related records, and a hash of the matched value. Running a check twice produces the same keys, so storing results can update a row instead of duplicating it. Evidence stores a short hash of the matched value, not the value itself.
 
+## Storage, access, and retention (shipped in PR B)
+
+- Each check is recorded as a run (`completed`, `partial` when a rule could not run, or `failed`). A run that did not complete is shown as "the check could not fully run", never as clean, and a rule that errored leaves its earlier findings untouched.
+- A finding that a later run no longer observes becomes `not_observed`. It is kept, not deleted, so review history survives. A finding a person has reviewed, dismissed, or resolved keeps that decision.
+- Evidence rows point at related records. Deleting that person removes the link instead of leaving their id behind. Matched values are stored only as a short hash.
+- Who can see what: `integrity.view` to read, `integrity.review` to review or re-run, `integrity.configure` to change rule settings. Admin and Head of Talent have all three; TA Manager and Recruiter have view and review; Coordinator, Hiring Manager, Interviewer, and Executive have none, and no hiring team role grants any. Everything is limited to candidates the viewer can see, and another record's name appears only if the viewer can see that record too.
+- The audit log records manual re-runs, runs that failed or opened something new, reviews, rule-setting changes, and submission-event purges. Entries hold ids and counts only: no names, contact details, matched values, or review notes.
+- Submission events (reserved for the volume rule in a later PR) are purged after 90 days by `pnpm privacy:purge`.
+- The candidate data export includes this candidate's runs, findings (with a count of related records, not who they are), reviews, document fingerprints, and submission events.
+
 ## What these checks do not do
 
 No AI is involved. Nothing here detects AI-written resumes, infers protected characteristics, analyses faces, voices, or accents, or compares candidates across organizations.

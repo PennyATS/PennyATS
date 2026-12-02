@@ -25,7 +25,7 @@ export function createLookup(): IntegrityLookup {
         .where(
           and(
             ne(candidates.id, excludeCandidateId),
-            sql`regexp_replace(${candidates.phone}, '\D', '', 'g') like ${`%${phoneKey}%`}`,
+            sql`regexp_replace(${candidates.phone}, '[^0-9]', '', 'g') like ${`%${phoneKey}%`}`,
           ),
         )
         .limit(CANDIDATE_POOL);
@@ -44,7 +44,7 @@ export function createLookup(): IntegrityLookup {
         .where(
           and(
             ne(candidates.id, excludeCandidateId),
-            sql`(lower(${candidates.linkedinUrl}) like ${`%${identifying}%`} or ${candidates.linkedinUrl} like '%\%%')`,
+            sql`(lower(${candidates.linkedinUrl}) like ${`%${identifying}%`} or position('%' in ${candidates.linkedinUrl}) > 0)`,
           ),
         )
         .limit(CANDIDATE_POOL);

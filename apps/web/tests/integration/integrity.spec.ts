@@ -4,7 +4,7 @@
  * real apply form, the CSV import, and the add-candidate form in a browser.
  */
 import { randomUUID } from "node:crypto";
-import { and, count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, getTableColumns, inArray } from "drizzle-orm";
 import {
   activity,
   applications,
@@ -34,12 +34,11 @@ import {
   saveIntegrityConfig,
   INTEGRITY_SETTINGS_KEY,
 } from "../../src/lib/integrity";
-import { persistRun } from "../../src/lib/integrity/persist";
-import { recordFailedRun } from "../../src/lib/integrity/persist";
+import { persistRun, recordFailedRun } from "../../src/lib/integrity/persist";
 import { createLookup } from "../../src/lib/integrity/lookup";
 import { loadSubject } from "../../src/lib/integrity/subject";
 import { asSystem } from "../../src/lib/db-context";
-import { permissionsForRole, type Role } from "../../src/lib/permissions";
+import { permissionsForRole, type Permission, type Role } from "../../src/lib/permissions";
 import { deleteCandidates, exportCandidate } from "../../src/lib/privacy";
 
 test.describe.configure({ mode: "serial" });
@@ -48,15 +47,21 @@ const db = createDb(process.env.TEST_DATABASE_URL);
 const suffix = randomUUID().slice(0, 8);
 const digits = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join("");
 
-/** A unique, synthetic phone number in two spellings that normalize to the same key. */
-const local = `9${digits(9)}`;
-const phoneA = `(${local.slice(0, 3)}) ${local.slice(3, 6)}-${local.slice(6)}`;
-const phoneB = `+1 ${local.slice(0, 3)}.${local.slice(3, 6)}.${local.slice(6)} ext. 12`;
+/** Synthetic phone numbers in two spellings that normalize to the same key. */
+// Fresh numbers for every test, so records left over from one test never match another.
+let local = "";
+let phoneA = "";
+let phoneB = "";
+test.beforeEach(() => {
+  local = `9${digits(9)}`;
+  phoneA = `(${local.slice(0, 3)}) ${local.slice(3, 6)}-${local.slice(6)}`;
+  phoneB = `+1 ${local.slice(0, 3)}.${local.slice(3, 6)}.${local.slice(6)} ext. 12`;
+});
 
 const createdCandidates: string[] = [];
 const createdJobs: string[] = [];
 
-type Viewer = { id: string; role: Role; permissions: readonly ReturnType<typeof permissionsForRole>[number][]; jobPermissions: Record<string, never> };
+type Viewer = { id: string; role: Role; permissions: readonly Permission[]; jobPermissions: Record<string, never> };
 const viewer = (role: Role): Viewer => ({ id: randomUUID(), role, permissions: permissionsForRole(role), jobPermissions: {} });
 
 async function makeJob(opts: { confidential?: boolean } = {}) {
@@ -142,8 +147,9 @@ test("rerunning a check is idempotent: same findings, same evidence, last_seen_a
 
 test("a finding no longer observed becomes not_observed, and a person's review is never overwritten", async () => {
   const job = await makeJob();
-  const a = await makeCandidate({ phone: phoneA.replace(/\d$/, "") + String((Number(phoneA.slice(-1)) + 1) % 10), job });
-  const b = await makeCandidate({ phone: a.id && (await db.select({ p: candidates.phone }).from(candidates).where(eq(candidates.id, a.id)))[0].p, job });
+  const shared = `(9${digits(2)}) ${digits(3)}-${digits(4)}`;
+  const a = await makeCandidate({ phone: shared, job });
+  const b = await makeCandidate({ phone: shared, job });
   await runIntegrityCheck(b.id, "apply", { applicationId: b.applicationId });
   const [open] = await findingsFor(b.id);
   expect(open.status).toBe("open");
@@ -155,18 +161,15 @@ test("a finding no longer observed becomes not_observed, and a person's review i
   expect((await findingsFor(a.id))[0].status).toBe("not_observed");
 
   // Put it back: seen again, so it reopens (same key, same row).
-  const [{ p }] = await db.select({ p: candidates.phone }).from(candidates).where(eq(candidates.id, a.id));
-  await db.update(candidates).set({ phone: p }).where(eq(candidates.id, b.id));
+  await db.update(candidates).set({ phone: shared }).where(eq(candidates.id, b.id));
   await runIntegrityCheck(b.id, "manual");
   const [reopened] = await findingsFor(b.id);
   expect(reopened.id).toBe(open.id);
   expect(reopened.status).toBe("open");
 
   // A reviewed finding that stops being observed keeps the person's decision.
-  const reviewer = viewer("recruiter");
-  await asSystem(async () => undefined);
   const [reviewerUser] = await db.select({ id: users.id }).from(users).limit(1);
-  expect(await reviewFinding({ ...reviewer, id: reviewerUser.id }, open.id, { action: "dismissed", note: "Same household", rememberPair: true })).toEqual({ ok: true });
+  expect(await reviewFinding({ ...viewer("recruiter"), id: reviewerUser.id }, open.id, { action: "dismissed", note: "Same household", rememberPair: true })).toEqual({ ok: true });
   await db.update(candidates).set({ phone: null }).where(eq(candidates.id, b.id));
   await runIntegrityCheck(b.id, "manual");
   expect((await findingsFor(b.id))[0].status).toBe("dismissed");
@@ -230,7 +233,9 @@ test("permissions: view, review, recheck, and configure are denied to roles with
     expect(await saveIntegrityConfig({ ...viewer(role) }, {}), `${role} configure`).toMatchObject({ ok: false });
   }
   expect(await loadCandidateIntegrity(viewer("recruiter"), b.id)).toMatchObject({ ok: true });
-  expect(await recheckIntegrity(viewer("recruiter"), b.id)).toMatchObject({ ok: true });
+  // A real user id, so the audit entry for the manual run can be written; the run must really complete.
+  const [staff] = await db.select({ id: users.id }).from(users).limit(1);
+  expect(await recheckIntegrity({ ...viewer("recruiter"), id: staff.id }, b.id)).toMatchObject({ ok: true, result: { status: "completed", findings: 1 } });
   // Review state was not changed by the denied attempts.
   expect((await findingsFor(b.id))[0].status).toBe("open");
   expect(await db.select().from(integrityReviews).where(eq(integrityReviews.findingId, finding.id))).toHaveLength(0);
@@ -282,7 +287,7 @@ test("reviews record the decision and audit it without the note; checks and conf
   const entries = await db.select().from(auditLog).where(eq(auditLog.actorId, reviewerUser.id));
   const checks = entries.filter((e) => e.action === "integrity_check_run" && (e.data as { candidateId?: string }).candidateId === b.id);
   expect(checks.length).toBeGreaterThan(0);
-  expect(entries.filter((e) => e.action === "integrity_finding_reviewed")).toHaveLength(2);
+  expect(entries.filter((e) => e.action === "integrity_finding_reviewed" && (e.data as { findingId?: string }).findingId === finding.id)).toHaveLength(2);
   // No name, phone, or note text ever reaches the audit log.
   const text = JSON.stringify(entries.filter((e) => e.action.startsWith("integrity_")));
   for (const secret of [note, a.name, b.name, local, `${suffix}@`]) expect(text).not.toContain(secret);
@@ -296,7 +301,8 @@ test("reviews record the decision and audit it without the note; checks and conf
   // With the rule off, the next check does not run it.
   const run = await runIntegrityCheck(b.id, "manual");
   expect(run?.status).toBe("completed");
-  expect((await runsFor(b.id)).at(-1)?.ruleSet ?? (await runsFor(b.id)).sort((x, y) => y.startedAt.getTime() - x.startedAt.getTime())[0].ruleSet).toBe("profile_url.shared@1");
+  const latest = (await runsFor(b.id)).sort((x, y) => y.startedAt.getTime() - x.startedAt.getTime())[0];
+  expect(latest.ruleSet).toBe("profile_url.shared@1");
   await db.delete(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
 });
 
@@ -308,7 +314,7 @@ test("database constraints allow only info or needs_review and known statuses; t
   await expect(db.insert(integrityFindings).values({ ...base, severity: "info" })).resolves.toBeDefined();
   // The key is unique.
   await expect(db.insert(integrityFindings).values({ ...base, severity: "info" })).rejects.toThrow();
-  const columns = Object.keys(integrityFindings).concat(Object.keys(integrityCheckRuns));
+  const columns = [integrityFindings, integrityCheckRuns, integrityReviews, integrityFindingEvidence].flatMap((t) => Object.keys(getTableColumns(t)));
   expect(columns.join(" ")).not.toMatch(/score|probab|rank|fraud|confidence/i);
 });
 
@@ -338,7 +344,7 @@ test("deleting a candidate removes every integrity row, and the other side's evi
   expect((await findingsFor(b.id))[0].status).toBe("not_observed");
   // The deletion's audit entry holds a count and reason only.
   const deleted = await db.select().from(auditLog).where(eq(auditLog.action, "candidate_deleted"));
-  expect(JSON.stringify(deleted.slice(-1))).not.toContain(a.id);
+  expect(JSON.stringify(deleted)).not.toContain(a.id);
 });
 
 test("submission events are purged after 90 days and not before", async () => {
@@ -388,10 +394,10 @@ test("integrity checks never change an application, its stage, its rejection, or
   const a = await makeCandidate({ phone: phoneA, linkedinUrl: `https://github.com/same-${suffix}`, job });
   const b = await makeCandidate({ phone: phoneB, linkedinUrl: `https://github.com/same-${suffix}`, job });
   const snapshot = async () => ({
-    apps: await db.select().from(applications).where(inArray(applications.candidateId, [a.id, b.id])),
+    apps: await db.select().from(applications).where(inArray(applications.candidateId, [a.id, b.id])).orderBy(asc(applications.id)),
     mail: (await db.select({ n: count() }).from(emails).where(inArray(emails.candidateId, [a.id, b.id])))[0].n,
     activity: (await db.select({ n: count() }).from(activity).where(inArray(activity.applicationId, [a.applicationId!, b.applicationId!])))[0].n,
-    candidates: await db.select({ id: candidates.id, fullName: candidates.fullName, email: candidates.email, phone: candidates.phone, tags: candidates.tags }).from(candidates).where(inArray(candidates.id, [a.id, b.id])),
+    candidates: await db.select({ id: candidates.id, fullName: candidates.fullName, email: candidates.email, phone: candidates.phone, tags: candidates.tags }).from(candidates).where(inArray(candidates.id, [a.id, b.id])).orderBy(asc(candidates.id)),
   });
   const before = await snapshot();
   const reviewer = { ...viewer("recruiter"), id: (await db.select({ id: users.id }).from(users).limit(1))[0].id };
@@ -401,7 +407,6 @@ test("integrity checks never change an application, its stage, its rejection, or
   expect(finding).toBeTruthy();
   await reviewFinding(reviewer, finding.id, { action: "dismissed" });
   await recheckIntegrity(reviewer, a.id);
-  await asSystem(async () => undefined);
   await createLookup().findByPhoneKey(local, a.id);
 
   expect(await snapshot()).toEqual(before);
@@ -482,7 +487,7 @@ test("adding a candidate by hand runs a check", async ({ page }) => {
   await page.getByLabel("Full name").fill(`Add New ${suffix}`);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Phone").fill(phoneB);
-  await page.getByRole("button", { name: /add candidate/i }).click();
+  await page.getByRole("button", { name: /^Add to / }).click();
   await expect(page).toHaveURL(/\/candidates\//, { timeout: 20_000 });
 
   const [candidate] = await db.select({ id: candidates.id }).from(candidates).where(eq(candidates.email, email));

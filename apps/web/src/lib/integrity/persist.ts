@@ -86,6 +86,23 @@ export async function persistRun(input: {
       }
     }
 
+    // Also refresh anyone whose finding points at this record, or that this record's earlier
+    // findings pointed at, so a match that has gone away is cleared on both sides, not just here.
+    const [pointedAtBy, pointedTo] = await Promise.all([
+      tx
+        .selectDistinct({ id: integrityFindings.candidateId })
+        .from(integrityFindingEvidence)
+        .innerJoin(integrityFindings, eq(integrityFindings.id, integrityFindingEvidence.findingId))
+        .where(eq(integrityFindingEvidence.relatedCandidateId, subject.candidateId)),
+      tx
+        .selectDistinct({ id: integrityFindingEvidence.relatedCandidateId })
+        .from(integrityFindingEvidence)
+        .innerJoin(integrityFindings, eq(integrityFindings.id, integrityFindingEvidence.findingId))
+        .where(eq(integrityFindings.candidateId, subject.candidateId)),
+    ]);
+    for (const row of [...pointedAtBy, ...pointedTo]) if (row.id) related.add(row.id);
+    related.delete(subject.candidateId);
+
     const erroredRules = new Set(result.errors.map((e) => e.ruleId));
     const completeRules = result.ranRuleIds.filter((id) => !erroredRules.has(id));
     if (completeRules.length) {
