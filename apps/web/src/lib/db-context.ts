@@ -36,6 +36,9 @@ export function actorFlags(user: Actor & { id: string }): Ctx["actor"] {
   if (can(user, "scorecards.view_all")) flags.push("view_all_scorecards");
   if (can(user, "notes.phone_screen.read")) flags.push("phone_screen_read");
   if (can(user, "privacy.export") || can(user, "privacy.delete")) flags.push("privacy_requests");
+  // Candidate integrity (#215): the integrity_* policies read these on top of candidate visibility.
+  if (can(user, "integrity.view")) flags.push("integrity_view");
+  if (can(user, "integrity.review")) flags.push("integrity_review");
   return { id: user.id, flags };
 }
 

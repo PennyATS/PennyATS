@@ -1,1 +1,0 @@
-ALTER TABLE "user_onboarding" ADD COLUMN "home_layout" jsonb;

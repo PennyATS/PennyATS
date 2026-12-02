@@ -1,5 +1,6 @@
 /**
- * Delete candidates and audit log entries past their configured retention periods.
+ * Delete candidates and audit log entries past their configured retention periods, and
+ * integrity submission events past their fixed 90 days.
  * Safe to run on a schedule (e.g. daily cron): `pnpm privacy:purge`.
  * Does nothing when no retention period is set.
  */
@@ -12,6 +13,7 @@ import {
   getPrivacySettings,
   purgeExpiredAuditEntries,
 } from "../src/lib/privacy";
+import { purgeExpiredSubmissionEvents, SUBMISSION_EVENT_RETENTION_DAYS } from "../src/lib/integrity/retention";
 
 const rootEnv = fileURLToPath(new URL("../../../.env", import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
@@ -21,8 +23,12 @@ const [{ retentionMonths }, { retentionMonths: auditRetentionMonths }] = await P
   getAuditSettings(),
 ]);
 
+// Integrity submission events have a fixed short retention (#215) and are purged on every run.
+const purgedEvents = await purgeExpiredSubmissionEvents();
+if (purgedEvents) console.log(`Deleted ${purgedEvents} integrity submission event${purgedEvents === 1 ? "" : "s"} older than ${SUBMISSION_EVENT_RETENTION_DAYS} days.`);
+
 if (!retentionMonths && !auditRetentionMonths) {
-  console.log("No retention period set. Nothing to do.");
+  console.log("No retention period set. Nothing more to do.");
   process.exit(0);
 }
 

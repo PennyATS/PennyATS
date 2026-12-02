@@ -1,0 +1,27 @@
+import { eq } from "drizzle-orm";
+import { candidates } from "@pennyats/db";
+import type { IntegritySubject } from "@pennyats/integrity";
+import { db } from "../db";
+
+/** A normalized snapshot of one candidate for the rules, or null when the candidate no longer exists. */
+export async function loadSubject(candidateId: string, applicationId?: string | null): Promise<IntegritySubject | null> {
+  const [row] = await db()
+    .select({
+      id: candidates.id,
+      fullName: candidates.fullName,
+      email: candidates.email,
+      phone: candidates.phone,
+      linkedinUrl: candidates.linkedinUrl,
+    })
+    .from(candidates)
+    .where(eq(candidates.id, candidateId));
+  if (!row) return null;
+  return {
+    candidateId: row.id,
+    applicationId: applicationId ?? null,
+    fullName: row.fullName,
+    email: row.email,
+    phone: row.phone,
+    profileUrl: row.linkedinUrl,
+  };
+}

@@ -39,6 +39,10 @@ export const AUDIT_ACTION_LABELS = {
   resume_scan_quarantined: "Quarantined a resume after malware scan",
   resume_scan_failed: "Resume malware scan failed",
   resume_download_denied: "Denied a resume download",
+  integrity_check_run: "Ran an integrity check",
+  integrity_finding_reviewed: "Reviewed an integrity observation",
+  integrity_config_changed: "Changed integrity rule settings",
+  integrity_events_purged: "Purged expired integrity submission events",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTION_LABELS;

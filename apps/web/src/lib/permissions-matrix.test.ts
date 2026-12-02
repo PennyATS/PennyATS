@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SCOPE_PERMISSIONS, SCOPES, scopesFor } from "./api/scopes";
-import { can, canAssignRole, PERMISSIONS, ROLES, type Permission, type Role } from "./permissions";
+import { can, canAssignRole, JOB_SCOPED_PERMISSIONS, PERMISSIONS, ROLES, TEAM_ROLE_PRESETS, type Permission, type Role } from "./permissions";
 
 type Row = [Permission, ...boolean[]];
 const Y = true;
@@ -51,6 +51,9 @@ const MATRIX: Row[] = [
   ["dashboards.executive",      Y, Y, Y, N, N, N, N, Y],
   ["privacy.export",            Y, Y, N, N, N, N, N, N],
   ["privacy.delete",            Y, Y, N, N, N, N, N, N],
+  ["integrity.view",            Y, Y, Y, Y, N, N, N, N], // #215: observations; none for Coordinator, HM, Interviewer, Executive
+  ["integrity.review",          Y, Y, Y, Y, N, N, N, N],
+  ["integrity.configure",       Y, Y, N, N, N, N, N, N], // rule settings
   ["users.invite",              Y, Y, Y, N, N, N, N, N],
   ["users.manage",              Y, N, N, N, N, N, N, N],
   ["roles.manage",              Y, N, N, N, N, N, N, N],
@@ -99,4 +102,17 @@ test("people can only hand out roles with no more access than their own", () => 
   assert.equal(canAssignRole({ role: "ta_manager" }, "recruiter"), true);
   assert.equal(canAssignRole({ role: "ta_manager" }, "executive"), true);
   assert.equal(canAssignRole({ role: "recruiter" }, "interviewer"), false);
+});
+
+test("integrity permissions are never granted through a hiring team role, and never to interviewers or executives", () => {
+  const integrity: Permission[] = ["integrity.view", "integrity.review", "integrity.configure"];
+  for (const [teamRole, preset] of Object.entries(TEAM_ROLE_PRESETS)) {
+    for (const p of integrity) assert.equal(preset.permissions.includes(p), false, `${teamRole} ${p}`);
+  }
+  for (const p of integrity) {
+    assert.equal(JOB_SCOPED_PERMISSIONS.includes(p), false, p);
+    // A job's hiring manager role on one job does not unlock observations about its candidates.
+    assert.equal(can({ role: "interviewer", jobPermissions: { j1: TEAM_ROLE_PRESETS.hiring_manager.permissions } }, p, { jobId: "j1" }), false, p);
+    assert.equal(can({ role: "executive" }, p), false, p);
+  }
 });

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import {
   applications, candidates, googleCalendarConnections, interviewInterviewers,
@@ -7,6 +7,7 @@ import {
 import { db } from "./db";
 import { isDemoMode } from "./demo";
 import { logActivity } from "./hiring";
+import { openSecret, sealSecret } from "./secret-encryption";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -45,25 +46,12 @@ export function googleAuthorizationUrl(state: string): string {
   return url.toString();
 }
 
-function encryptionKey(): Buffer {
-  const secret = process.env.AUTH_SECRET;
-  if (!secret) throw new Error("AUTH_SECRET is required for Google Calendar token storage.");
-  return createHash("sha256").update("pennyats-google-calendar-v1\0").update(secret).digest();
+function encrypt(token: string, userId: string): string {
+  return sealSecret(token, { purpose: "google.refresh_token", subject: userId });
 }
 
-function encrypt(token: string): string {
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), nonce);
-  const body = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
-  return [nonce, cipher.getAuthTag(), body].map((part) => part.toString("base64url")).join(".");
-}
-
-function decrypt(value: string): string {
-  const [nonce, tag, body] = value.split(".").map((part) => Buffer.from(part, "base64url"));
-  if (!nonce || !tag || !body || nonce.length !== 12 || tag.length !== 16) throw new Error("Invalid calendar credential.");
-  const cipher = createDecipheriv("aes-256-gcm", encryptionKey(), nonce);
-  cipher.setAuthTag(tag);
-  return Buffer.concat([cipher.update(body), cipher.final()]).toString("utf8");
+function decrypt(value: string, userId: string): string {
+  return openSecret(value, { purpose: "google.refresh_token", subject: userId });
 }
 
 type TokenResponse = { access_token?: string; refresh_token?: string; error?: string };
@@ -86,10 +74,10 @@ export async function exchangeGoogleCode(code: string): Promise<string> {
 
 export async function saveGoogleConnection(userId: string, refreshToken: string) {
   await db().insert(googleCalendarConnections).values({
-    userId, refreshTokenEncrypted: encrypt(refreshToken), lastError: null,
+    userId, refreshTokenEncrypted: encrypt(refreshToken, userId), lastError: null,
   }).onConflictDoUpdate({
     target: googleCalendarConnections.userId,
-    set: { refreshTokenEncrypted: encrypt(refreshToken), lastError: null, updatedAt: new Date() },
+    set: { refreshTokenEncrypted: encrypt(refreshToken, userId), lastError: null, updatedAt: new Date() },
   });
 }
 
@@ -114,7 +102,7 @@ async function accessToken(userId: string): Promise<string> {
     .where(eq(googleCalendarConnections.userId, userId));
   if (!connection) throw new Error("Google Calendar is not connected.");
   let refreshToken: string;
-  try { refreshToken = decrypt(connection.refreshTokenEncrypted); }
+  try { refreshToken = decrypt(connection.refreshTokenEncrypted, userId); }
   catch { throw new Error("Google Calendar credentials cannot be read. Reconnect the calendar."); }
   const response = await fetch(TOKEN_URL, {
     method: "POST",

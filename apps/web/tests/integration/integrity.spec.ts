@@ -1,0 +1,497 @@
+/**
+ * Candidate integrity (#215), against a live Postgres with the migration applied and the seed run.
+ * All data is synthetic. The data-layer tests call the adapter directly; the hook tests drive the
+ * real apply form, the CSV import, and the add-candidate form in a browser.
+ */
+import { randomInt, randomUUID } from "node:crypto";
+import { and, asc, count, eq, getTableColumns, inArray } from "drizzle-orm";
+import {
+  activity,
+  applications,
+  auditLog,
+  candidateDocumentFingerprints,
+  candidates,
+  createDb,
+  emails,
+  integrityCheckRuns,
+  integrityFindingEvidence,
+  integrityFindings,
+  integrityReviews,
+  integritySubmissionEvents,
+  jobs,
+  settings,
+  stages,
+  users,
+} from "@pennyats/db";
+import { runRules, type EngineResult } from "@pennyats/integrity";
+import { expect, test, type Page } from "@playwright/test";
+import {
+  loadCandidateIntegrity,
+  purgeExpiredSubmissionEvents,
+  recheckIntegrity,
+  reviewFinding,
+  runIntegrityCheck,
+  saveIntegrityConfig,
+  INTEGRITY_SETTINGS_KEY,
+} from "../../src/lib/integrity";
+import { persistRun, recordFailedRun } from "../../src/lib/integrity/persist";
+import { createLookup } from "../../src/lib/integrity/lookup";
+import { loadSubject } from "../../src/lib/integrity/subject";
+import { asSystem } from "../../src/lib/db-context";
+import { permissionsForRole, type Permission, type Role } from "../../src/lib/permissions";
+import { deleteCandidates, exportCandidate } from "../../src/lib/privacy";
+
+test.describe.configure({ mode: "serial" });
+
+const db = createDb(process.env.TEST_DATABASE_URL);
+const suffix = randomUUID().slice(0, 8);
+const digits = (n: number) => Array.from({ length: n }, () => randomInt(10)).join("");
+
+/** Synthetic phone numbers in two spellings that normalize to the same key. */
+// Fresh numbers for every test, so records left over from one test never match another.
+let local = "";
+let phoneA = "";
+let phoneB = "";
+test.beforeEach(() => {
+  local = `9${digits(9)}`;
+  phoneA = `(${local.slice(0, 3)}) ${local.slice(3, 6)}-${local.slice(6)}`;
+  phoneB = `+1 ${local.slice(0, 3)}.${local.slice(3, 6)}.${local.slice(6)} ext. 12`;
+});
+
+const createdCandidates: string[] = [];
+const createdJobs: string[] = [];
+
+type Viewer = { id: string; role: Role; permissions: readonly Permission[]; jobPermissions: Record<string, never> };
+const viewer = (role: Role): Viewer => ({ id: randomUUID(), role, permissions: permissionsForRole(role), jobPermissions: {} });
+
+async function makeJob(opts: { confidential?: boolean } = {}) {
+  const [job] = await db
+    .insert(jobs)
+    .values({ title: `Integrity ${suffix}`, slug: `integrity-${randomUUID()}`, status: "open", confidential: opts.confidential ?? false })
+    .returning({ id: jobs.id });
+  const [stage] = await db.insert(stages).values({ jobId: job.id, name: "Applied", position: 0 }).returning({ id: stages.id });
+  createdJobs.push(job.id);
+  return { id: job.id, stageId: stage.id };
+}
+
+async function makeCandidate(fields: { name?: string; phone?: string | null; linkedinUrl?: string | null; job?: { id: string; stageId: string } }) {
+  const [c] = await db
+    .insert(candidates)
+    .values({
+      fullName: fields.name ?? `Synthetic Person ${randomUUID().slice(0, 6)}`,
+      email: `integrity-${randomUUID()}@example.com`,
+      phone: fields.phone ?? null,
+      linkedinUrl: fields.linkedinUrl ?? null,
+    })
+    .returning({ id: candidates.id, fullName: candidates.fullName });
+  createdCandidates.push(c.id);
+  let applicationId: string | null = null;
+  if (fields.job) {
+    const [a] = await db
+      .insert(applications)
+      .values({ candidateId: c.id, jobId: fields.job.id, stageId: fields.job.stageId })
+      .returning({ id: applications.id });
+    applicationId = a.id;
+  }
+  return { id: c.id, name: c.fullName, applicationId };
+}
+
+const findingsFor = (candidateId: string) => db.select().from(integrityFindings).where(eq(integrityFindings.candidateId, candidateId));
+const runsFor = (candidateId: string) => db.select().from(integrityCheckRuns).where(eq(integrityCheckRuns.candidateId, candidateId));
+const evidenceFor = async (candidateId: string) => {
+  const f = await findingsFor(candidateId);
+  return f.length ? db.select().from(integrityFindingEvidence).where(inArray(integrityFindingEvidence.findingId, f.map((x) => x.id))) : [];
+};
+
+test.afterAll(async () => {
+  if (createdCandidates.length) await db.delete(candidates).where(inArray(candidates.id, createdCandidates));
+  if (createdJobs.length) await db.delete(jobs).where(inArray(jobs.id, createdJobs));
+  await db.delete(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
+});
+
+test("rerunning a check is idempotent: same findings, same evidence, last_seen_at moves", async () => {
+  const job = await makeJob();
+  const a = await makeCandidate({ phone: phoneA, linkedinUrl: `https://www.linkedin.com/in/shared-${suffix}`, job });
+  const b = await makeCandidate({ phone: phoneB, linkedinUrl: `linkedin.com/in/Shared-${suffix}/?utm=1`, job });
+
+  const first = await runIntegrityCheck(b.id, "apply", { applicationId: b.applicationId });
+  expect(first).toMatchObject({ status: "completed", findings: 2, newFindings: 2 });
+  const afterFirst = await findingsFor(b.id);
+  expect(afterFirst.map((f) => f.ruleId).sort()).toEqual(["phone.shared", "profile_url.shared"]);
+  // The phone match is context only; the shared profile asks for a look. Never anything stronger.
+  expect(afterFirst.find((f) => f.ruleId === "phone.shared")?.severity).toBe("info");
+  expect(afterFirst.find((f) => f.ruleId === "profile_url.shared")?.severity).toBe("needs_review");
+  expect(afterFirst.every((f) => f.status === "open" && f.applicationId === b.applicationId)).toBe(true);
+  // The other record is refreshed so the observation shows on both sides.
+  expect((await findingsFor(a.id)).map((f) => f.ruleId).sort()).toEqual(["phone.shared", "profile_url.shared"]);
+  const evidence = await evidenceFor(b.id);
+  expect(evidence).toHaveLength(2);
+  expect(evidence.every((e) => e.relatedCandidateId === a.id)).toBe(true);
+  // The matched value is stored only as a short hash.
+  expect(evidence.every((e) => /^[0-9a-f]{16}$/.test(e.valueHash))).toBe(true);
+  expect(JSON.stringify(evidence)).not.toContain(local);
+
+  const ids = afterFirst.map((f) => f.id).sort();
+  const seen = afterFirst[0].lastSeenAt.getTime();
+  await new Promise((r) => setTimeout(r, 15));
+  for (let i = 0; i < 2; i++) {
+    expect(await runIntegrityCheck(b.id, "manual", { actorId: null })).toMatchObject({ status: "completed", findings: 2, newFindings: 0 });
+  }
+  const afterRerun = await findingsFor(b.id);
+  expect(afterRerun.map((f) => f.id).sort()).toEqual(ids);
+  expect(afterRerun.every((f) => f.lastSeenAt.getTime() > seen)).toBe(true);
+  expect(await evidenceFor(b.id)).toHaveLength(2);
+  // Every run is recorded, including the repeats.
+  expect((await runsFor(b.id)).length).toBe(3);
+});
+
+test("a finding no longer observed becomes not_observed, and a person's review is never overwritten", async () => {
+  const job = await makeJob();
+  const shared = `(9${digits(2)}) ${digits(3)}-${digits(4)}`;
+  const a = await makeCandidate({ phone: shared, job });
+  const b = await makeCandidate({ phone: shared, job });
+  await runIntegrityCheck(b.id, "apply", { applicationId: b.applicationId });
+  const [open] = await findingsFor(b.id);
+  expect(open.status).toBe("open");
+
+  // The number changes; the next check no longer observes the match.
+  await db.update(candidates).set({ phone: null }).where(eq(candidates.id, b.id));
+  await runIntegrityCheck(b.id, "manual");
+  expect((await findingsFor(b.id))[0].status).toBe("not_observed");
+  expect((await findingsFor(a.id))[0].status).toBe("not_observed");
+
+  // Put it back: seen again, so it reopens (same key, same row).
+  await db.update(candidates).set({ phone: shared }).where(eq(candidates.id, b.id));
+  await runIntegrityCheck(b.id, "manual");
+  const [reopened] = await findingsFor(b.id);
+  expect(reopened.id).toBe(open.id);
+  expect(reopened.status).toBe("open");
+
+  // A reviewed finding that stops being observed keeps the person's decision.
+  const [reviewerUser] = await db.select({ id: users.id }).from(users).limit(1);
+  expect(await reviewFinding({ ...viewer("recruiter"), id: reviewerUser.id }, open.id, { action: "dismissed", note: "Same household", rememberPair: true })).toEqual({ ok: true });
+  await db.update(candidates).set({ phone: null }).where(eq(candidates.id, b.id));
+  await runIntegrityCheck(b.id, "manual");
+  expect((await findingsFor(b.id))[0].status).toBe("dismissed");
+});
+
+test("a rule that errors is recorded as a partial or failed run, never clean, and its findings are left alone", async () => {
+  const job = await makeJob();
+  const a = await makeCandidate({ phone: phoneA, job });
+  const b = await makeCandidate({ phone: phoneB, job });
+  await runIntegrityCheck(b.id, "apply", { applicationId: b.applicationId });
+  const before = await findingsFor(b.id);
+  expect(before).toHaveLength(1);
+  const subject = (await asSystem(() => loadSubject(b.id)))!;
+  const ranRules = [{ id: "phone.shared", version: 1 }, { id: "profile_url.shared", version: 1 }];
+
+  const partial: EngineResult = { findings: [], errors: [{ ruleId: "phone.shared", code: "rule_failed" }], ranRuleIds: ["phone.shared", "profile_url.shared"] };
+  const p = await asSystem(() => persistRun({ subject, trigger: "manual", result: partial, ranRules, startedAt: new Date(), actorId: null }));
+  expect(p).toMatchObject({ status: "partial", errorCode: "rule_failed" });
+  // The phone rule could not run, so its finding must not be marked "not observed".
+  expect((await findingsFor(b.id))[0].status).toBe("open");
+
+  const failed: EngineResult = { findings: [], errors: ranRules.map((r) => ({ ruleId: r.id, code: "rule_failed" as const })), ranRuleIds: ranRules.map((r) => r.id) };
+  expect(await asSystem(() => persistRun({ subject, trigger: "manual", result: failed, ranRules, startedAt: new Date(), actorId: null }))).toMatchObject({ status: "failed" });
+
+  await asSystem(() => recordFailedRun({ candidateId: b.id, trigger: "apply", ruleSet: "phone.shared@1", startedAt: new Date(), actorId: null }));
+  const runs = await runsFor(b.id);
+  expect(runs.filter((r) => r.status !== "completed").map((r) => `${r.status}:${r.errorCode}`).sort()).toEqual(["failed:rule_failed", "failed:run_failed", "partial:rule_failed"]);
+  // Error text is never stored, only the code.
+  expect(JSON.stringify(runs)).not.toMatch(/Error|stack|at /);
+
+  // The viewer-facing state says the check did not fully run.
+  const view = await loadCandidateIntegrity(viewer("admin"), b.id);
+  expect(view).toMatchObject({ ok: true, lastRunIncomplete: true });
+  void a;
+});
+
+test("a check never throws into its caller, even when the candidate is gone", async () => {
+  await expect(runIntegrityCheck(randomUUID(), "apply")).resolves.toBeNull();
+  // A rule that throws is reported by the engine rather than propagated.
+  const result = await runRules(
+    { candidateId: "x", fullName: "X", email: null, phone: "2065550142", profileUrl: null },
+    { findByPhoneKey: async () => { throw new Error("boom"); }, findByProfileUrlKey: async () => [] },
+  );
+  expect(result.errors).toEqual([{ ruleId: "phone.shared", code: "rule_failed" }]);
+});
+
+test("permissions: view, review, recheck, and configure are denied to roles without them", async () => {
+  const job = await makeJob();
+  const a = await makeCandidate({ phone: phoneA, job });
+  const b = await makeCandidate({ phone: phoneB, job });
+  await runIntegrityCheck(b.id, "apply", { applicationId: b.applicationId });
+  const [finding] = await findingsFor(b.id);
+
+  for (const role of ["interviewer", "executive", "coordinator", "hiring_manager"] as const) {
+    const v = viewer(role);
+    expect(await loadCandidateIntegrity(v, b.id), `${role} view`).toEqual({ ok: false, reason: "forbidden" });
+    expect(await reviewFinding(v, finding.id, { action: "reviewed" }), `${role} review`).toEqual({ ok: false, reason: "forbidden" });
+    expect(await recheckIntegrity(v, b.id), `${role} recheck`).toEqual({ ok: false, reason: "forbidden" });
+  }
+  for (const role of ["recruiter", "ta_manager"] as const) {
+    expect(await saveIntegrityConfig({ ...viewer(role) }, {}), `${role} configure`).toMatchObject({ ok: false });
+  }
+  expect(await loadCandidateIntegrity(viewer("recruiter"), b.id)).toMatchObject({ ok: true });
+  // A real user id, so the audit entry for the manual run can be written; the run must really complete.
+  const [staff] = await db.select({ id: users.id }).from(users).limit(1);
+  expect(await recheckIntegrity({ ...viewer("recruiter"), id: staff.id }, b.id)).toMatchObject({ ok: true, result: { status: "completed", findings: 1 } });
+  // Review state was not changed by the denied attempts.
+  expect((await findingsFor(b.id))[0].status).toBe("open");
+  expect(await db.select().from(integrityReviews).where(eq(integrityReviews.findingId, finding.id))).toHaveLength(0);
+  void a;
+});
+
+test("related candidate identity is shown only to someone who can see that candidate", async () => {
+  const open = await makeJob();
+  const hidden = await makeJob({ confidential: true });
+  const visibleOne = await makeCandidate({ name: `Visible Person ${suffix}`, phone: phoneA, job: open });
+  const hiddenOne = await makeCandidate({ name: `Confidential Person ${suffix}`, phone: phoneB, job: hidden });
+  await runIntegrityCheck(hiddenOne.id, "apply", { applicationId: hiddenOne.applicationId });
+
+  // A recruiter sees the open job's candidate, not the confidential one.
+  const recruiterView = await loadCandidateIntegrity(viewer("recruiter"), visibleOne.id);
+  expect(recruiterView).toMatchObject({ ok: true });
+  if (!recruiterView.ok) throw new Error("unreachable");
+  expect(recruiterView.findings).toHaveLength(1);
+  expect(recruiterView.findings[0].related).toEqual([{ visible: false }]);
+  expect(JSON.stringify(recruiterView)).not.toContain(hiddenOne.id);
+  expect(JSON.stringify(recruiterView)).not.toContain(hiddenOne.name);
+  expect(await loadCandidateIntegrity(viewer("recruiter"), hiddenOne.id)).toEqual({ ok: false, reason: "not_found" });
+  expect(await recheckIntegrity(viewer("recruiter"), hiddenOne.id)).toEqual({ ok: false, reason: "not_found" });
+
+  // An admin can see both, so the name is shown.
+  const adminView = await loadCandidateIntegrity(viewer("admin"), visibleOne.id);
+  if (!adminView.ok) throw new Error("unreachable");
+  expect(adminView.findings[0].related).toEqual([{ visible: true, candidateId: hiddenOne.id, name: hiddenOne.name }]);
+});
+
+test("reviews record the decision and audit it without the note; checks and config are audited without personal data", async () => {
+  const job = await makeJob();
+  const a = await makeCandidate({ phone: phoneA, job });
+  const b = await makeCandidate({ phone: phoneB, job });
+  const [reviewerUser] = await db.select({ id: users.id }).from(users).limit(1);
+  const reviewer = { ...viewer("recruiter"), id: reviewerUser.id };
+
+  await recheckIntegrity(reviewer, b.id);
+  const [finding] = await findingsFor(b.id);
+  const note = `Same household confirmed ${suffix}`;
+  expect(await reviewFinding(reviewer, finding.id, { action: "reviewed", note })).toEqual({ ok: true });
+  expect((await findingsFor(b.id))[0].status).toBe("reviewed");
+  expect(await reviewFinding(reviewer, finding.id, { action: "reopened" })).toEqual({ ok: true });
+  expect((await findingsFor(b.id))[0].status).toBe("open");
+  const reviews = await db.select().from(integrityReviews).where(eq(integrityReviews.findingId, finding.id));
+  expect(reviews.map((r) => r.action).sort()).toEqual(["reopened", "reviewed"]);
+  expect(reviews.find((r) => r.action === "reviewed")?.note).toBe(note);
+
+  const entries = await db.select().from(auditLog).where(eq(auditLog.actorId, reviewerUser.id));
+  const checks = entries.filter((e) => e.action === "integrity_check_run" && (e.data as { candidateId?: string }).candidateId === b.id);
+  expect(checks.length).toBeGreaterThan(0);
+  expect(entries.filter((e) => e.action === "integrity_finding_reviewed" && (e.data as { findingId?: string }).findingId === finding.id)).toHaveLength(2);
+  // No name, phone, or note text ever reaches the audit log.
+  const text = JSON.stringify(entries.filter((e) => e.action.startsWith("integrity_")));
+  for (const secret of [note, a.name, b.name, local, `${suffix}@`]) expect(text).not.toContain(secret);
+
+  const admin = { ...viewer("admin"), id: reviewerUser.id };
+  expect(await saveIntegrityConfig(admin, { "phone.shared": { enabled: false }, "not.a.rule": { enabled: true } })).toEqual({ ok: true });
+  const [saved] = await db.select().from(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
+  expect(saved.value).toEqual({ "phone.shared": { enabled: false } });
+  const [changed] = await db.select().from(auditLog).where(and(eq(auditLog.action, "integrity_config_changed"), eq(auditLog.actorId, reviewerUser.id)));
+  expect(changed).toBeTruthy();
+  // With the rule off, the next check does not run it.
+  const run = await runIntegrityCheck(b.id, "manual");
+  expect(run?.status).toBe("completed");
+  const latest = (await runsFor(b.id)).sort((x, y) => y.startedAt.getTime() - x.startedAt.getTime())[0];
+  expect(latest.ruleSet).toBe("profile_url.shared@1");
+  await db.delete(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
+});
+
+test("database constraints allow only info or needs_review and known statuses; there is no score column", async () => {
+  const c = await makeCandidate({});
+  const base = { key: `k-${randomUUID()}`, ruleId: "phone.shared", ruleVersion: 1, candidateId: c.id, title: "t", explanation: "e" };
+  await expect(db.insert(integrityFindings).values({ ...base, severity: "critical" })).rejects.toThrow();
+  await expect(db.insert(integrityFindings).values({ ...base, severity: "info", status: "rejected" })).rejects.toThrow();
+  await expect(db.insert(integrityFindings).values({ ...base, severity: "info" })).resolves.toBeDefined();
+  // The key is unique.
+  await expect(db.insert(integrityFindings).values({ ...base, severity: "info" })).rejects.toThrow();
+  const columns = [integrityFindings, integrityCheckRuns, integrityReviews, integrityFindingEvidence].flatMap((t) => Object.keys(getTableColumns(t)));
+  expect(columns.join(" ")).not.toMatch(/score|probab|rank|fraud|confidence/i);
+});
+
+test("deleting a candidate removes every integrity row, and the other side's evidence link with it", async () => {
+  const job = await makeJob();
+  const a = await makeCandidate({ phone: phoneA, job });
+  const b = await makeCandidate({ phone: phoneB, job });
+  await runIntegrityCheck(b.id, "apply", { applicationId: b.applicationId });
+  const [finding] = await findingsFor(a.id);
+  await db.insert(integrityReviews).values({ findingId: finding.id, action: "reviewed", note: "n" });
+  await db.insert(candidateDocumentFingerprints).values({ candidateId: a.id, sha256: "a".repeat(64), sizeBytes: 10 });
+  await db.insert(integritySubmissionEvents).values({ candidateId: a.id, jobId: job.id, ipHash: "h" });
+  const bFinding = (await findingsFor(b.id))[0];
+
+  expect(await deleteCandidates([a.id], { actorId: null, reason: "test", action: "candidate_deleted" })).toBe(1);
+
+  expect(await findingsFor(a.id)).toHaveLength(0);
+  expect(await runsFor(a.id)).toHaveLength(0);
+  expect(await db.select().from(integrityReviews).where(eq(integrityReviews.findingId, finding.id))).toHaveLength(0);
+  expect(await db.select().from(integrityFindingEvidence).where(eq(integrityFindingEvidence.findingId, finding.id))).toHaveLength(0);
+  expect(await db.select().from(candidateDocumentFingerprints).where(eq(candidateDocumentFingerprints.candidateId, a.id))).toHaveLength(0);
+  expect(await db.select().from(integritySubmissionEvents).where(eq(integritySubmissionEvents.candidateId, a.id))).toHaveLength(0);
+  // B's finding survives but no longer points at the deleted person; no id is left behind.
+  expect(await db.select().from(integrityFindingEvidence).where(eq(integrityFindingEvidence.findingId, bFinding.id))).toHaveLength(0);
+  // The next check sees there is nothing left to observe.
+  await runIntegrityCheck(b.id, "manual");
+  expect((await findingsFor(b.id))[0].status).toBe("not_observed");
+  // The deletion's audit entry holds a count and reason only.
+  const deleted = await db.select().from(auditLog).where(eq(auditLog.action, "candidate_deleted"));
+  expect(JSON.stringify(deleted)).not.toContain(a.id);
+});
+
+test("submission events are purged after 90 days and not before", async () => {
+  const job = await makeJob();
+  const c = await makeCandidate({ job });
+  const day = 24 * 60 * 60 * 1000;
+  const now = new Date();
+  await db.insert(integritySubmissionEvents).values([
+    { candidateId: c.id, jobId: job.id, ipHash: "old", createdAt: new Date(now.getTime() - 91 * day) },
+    { candidateId: c.id, jobId: job.id, ipHash: "edge", createdAt: new Date(now.getTime() - 89 * day) },
+    { candidateId: c.id, jobId: job.id, ipHash: "new", createdAt: new Date(now.getTime() - day) },
+  ]);
+  expect(await purgeExpiredSubmissionEvents(now)).toBeGreaterThanOrEqual(1);
+  const left = await db.select({ ipHash: integritySubmissionEvents.ipHash }).from(integritySubmissionEvents).where(eq(integritySubmissionEvents.candidateId, c.id));
+  expect(left.map((r) => r.ipHash).sort()).toEqual(["edge", "new"]);
+  const [entry] = await db.select().from(auditLog).where(eq(auditLog.action, "integrity_events_purged")).limit(1);
+  expect(entry.actorType).toBe("system");
+  expect(Object.keys(entry.data).sort()).toEqual(["count", "retentionDays"]);
+});
+
+test("the candidate data export includes integrity data without exposing other people", async () => {
+  const job = await makeJob();
+  const a = await makeCandidate({ name: `Export Other ${suffix}`, phone: phoneA, job });
+  const b = await makeCandidate({ phone: phoneB, job });
+  await runIntegrityCheck(b.id, "apply", { applicationId: b.applicationId });
+  const [finding] = await findingsFor(b.id);
+  await db.insert(integrityReviews).values({ findingId: finding.id, action: "dismissed", note: "export note" });
+  await db.insert(candidateDocumentFingerprints).values({ candidateId: b.id, sha256: "b".repeat(64), sizeBytes: 2048 });
+  await db.insert(integritySubmissionEvents).values({ candidateId: b.id, jobId: job.id, ipHash: "iphash" });
+
+  const exported = await exportCandidate(b.id);
+  expect(exported?.integrity).toBeTruthy();
+  const integrity = exported!.integrity;
+  expect(integrity.checkRuns.length).toBeGreaterThan(0);
+  expect(integrity.findings).toHaveLength(1);
+  expect(integrity.findings[0]).toMatchObject({ ruleId: "phone.shared", severity: "info", relatedRecords: 1 });
+  expect(integrity.findings[0].reviews[0]).toMatchObject({ action: "dismissed", note: "export note" });
+  expect(integrity.documentFingerprints).toMatchObject([{ sha256: "b".repeat(64), sizeBytes: 2048 }]);
+  expect(integrity.submissionEvents).toHaveLength(1);
+  const text = JSON.stringify(exported);
+  expect(text).not.toContain(a.id);
+  expect(text).not.toContain(a.name);
+});
+
+test("integrity checks never change an application, its stage, its rejection, or send email", async () => {
+  const job = await makeJob();
+  const a = await makeCandidate({ phone: phoneA, linkedinUrl: `https://github.com/same-${suffix}`, job });
+  const b = await makeCandidate({ phone: phoneB, linkedinUrl: `https://github.com/same-${suffix}`, job });
+  const snapshot = async () => ({
+    apps: await db.select().from(applications).where(inArray(applications.candidateId, [a.id, b.id])).orderBy(asc(applications.id)),
+    mail: (await db.select({ n: count() }).from(emails).where(inArray(emails.candidateId, [a.id, b.id])))[0].n,
+    activity: (await db.select({ n: count() }).from(activity).where(inArray(activity.applicationId, [a.applicationId!, b.applicationId!])))[0].n,
+    candidates: await db.select({ id: candidates.id, fullName: candidates.fullName, email: candidates.email, phone: candidates.phone, tags: candidates.tags }).from(candidates).where(inArray(candidates.id, [a.id, b.id])).orderBy(asc(candidates.id)),
+  });
+  const before = await snapshot();
+  const reviewer = { ...viewer("recruiter"), id: (await db.select({ id: users.id }).from(users).limit(1))[0].id };
+
+  for (const trigger of ["apply", "add", "import", "manual"] as const) await runIntegrityCheck(b.id, trigger, { applicationId: b.applicationId });
+  const [finding] = await findingsFor(b.id);
+  expect(finding).toBeTruthy();
+  await reviewFinding(reviewer, finding.id, { action: "dismissed" });
+  await recheckIntegrity(reviewer, a.id);
+  await createLookup().findByPhoneKey(local, a.id);
+
+  expect(await snapshot()).toEqual(before);
+  expect(before.apps.every((x) => x.status === "active" && x.rejectionReason === null)).toBe(true);
+});
+
+async function signIn(page: Page, email: string) {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("pennyats-demo");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+}
+
+const checkRunsByTrigger = async (candidateId: string, trigger: string) =>
+  (await db.select().from(integrityCheckRuns).where(and(eq(integrityCheckRuns.candidateId, candidateId), eq(integrityCheckRuns.trigger, trigger)))).length;
+
+test("the public apply form runs a check after the application is saved, and the application is untouched", async ({ page }) => {
+  const [job] = await db.select({ id: jobs.id, slug: jobs.slug }).from(jobs).where(eq(jobs.slug, "senior-software-engineer"));
+  if (!job) throw new Error("Synthetic seed job is missing. Run pnpm test:integration from the repo root.");
+  const url = `https://www.linkedin.com/in/apply-${suffix}`;
+  const [existing] = await db.insert(candidates).values({ fullName: `Apply Existing ${suffix}`, email: `apply-existing-${suffix}@example.com`, phone: phoneA, linkedinUrl: url }).returning({ id: candidates.id });
+  createdCandidates.push(existing.id);
+
+  const email = `apply-new-${suffix}@example.com`;
+  await page.goto(`/careers/${job.slug}`);
+  await page.getByLabel("Full name").fill(`Apply New ${suffix}`);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Phone").fill(phoneB);
+  await page.getByLabel("LinkedIn URL").fill(`${url}/?trk=x`);
+  const submit = page.getByRole("button", { name: "Submit application" });
+  await submit.scrollIntoViewIfNeeded();
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Application received", level: 3 })).toBeVisible({ timeout: 20_000 });
+
+  const [candidate] = await db.select({ id: candidates.id }).from(candidates).where(eq(candidates.email, email));
+  createdCandidates.push(candidate.id);
+  await expect.poll(() => checkRunsByTrigger(candidate.id, "apply")).toBe(1);
+  expect((await findingsFor(candidate.id)).map((f) => f.ruleId).sort()).toEqual(["phone.shared", "profile_url.shared"]);
+  const [application] = await db.select().from(applications).where(eq(applications.candidateId, candidate.id));
+  expect(application.status).toBe("active");
+  expect(application.rejectionReason).toBeNull();
+  // The applicant sees nothing about integrity: no confirmation text differs, and no email is sent by the check.
+  await expect(page.getByText(/integrity|observation|duplicate/i)).toHaveCount(0);
+});
+
+test("CSV import runs checks for imported candidates", async ({ page }) => {
+  const [job] = await db.select({ id: jobs.id, title: jobs.title }).from(jobs).where(eq(jobs.slug, "senior-software-engineer"));
+  const [stage] = await db.select({ name: stages.name }).from(stages).where(eq(stages.jobId, job.id));
+  const [existing] = await db.insert(candidates).values({ fullName: `Import Existing ${suffix}`, email: `import-existing-${suffix}@example.com`, phone: phoneA }).returning({ id: candidates.id });
+  createdCandidates.push(existing.id);
+  const email = `import-new-${suffix}@example.com`;
+  const csv = ["Candidate,Email Address,Phone,Job Title,Current Stage,Source", `Import New ${suffix},${email},${phoneB},${job.title},${stage.name},Greenhouse`].join("\r\n");
+
+  await signIn(page, "admin@example.com");
+  await page.goto("/candidates/import");
+  await page.getByLabel("Candidate CSV file").setInputFiles({ name: "integrity.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await expect(page.getByText("1 ready")).toBeVisible();
+  await page.getByRole("button", { name: "Import ready rows" }).click();
+  await expect(page.getByRole("status")).toContainText("Imported 1 applications");
+
+  const [candidate] = await db.select({ id: candidates.id }).from(candidates).where(eq(candidates.email, email));
+  createdCandidates.push(candidate.id);
+  await expect.poll(() => checkRunsByTrigger(candidate.id, "import")).toBe(1);
+  expect((await findingsFor(candidate.id)).map((f) => f.ruleId)).toEqual(["phone.shared"]);
+  const [application] = await db.select().from(applications).where(eq(applications.candidateId, candidate.id));
+  expect(application.status).toBe("active");
+});
+
+test("adding a candidate by hand runs a check", async ({ page }) => {
+  const [job] = await db.select({ id: jobs.id }).from(jobs).where(eq(jobs.slug, "senior-software-engineer"));
+  const [existing] = await db.insert(candidates).values({ fullName: `Add Existing ${suffix}`, email: `add-existing-${suffix}@example.com`, phone: phoneA }).returning({ id: candidates.id });
+  createdCandidates.push(existing.id);
+  const email = `add-new-${suffix}@example.com`;
+
+  await signIn(page, "recruiter@example.com");
+  await page.goto(`/jobs/${job.id}/add-candidate`);
+  await page.getByLabel("Full name").fill(`Add New ${suffix}`);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Phone").fill(phoneB);
+  await page.getByRole("button", { name: /^Add to / }).click();
+  await expect(page).toHaveURL(/\/candidates\//, { timeout: 20_000 });
+
+  const [candidate] = await db.select({ id: candidates.id }).from(candidates).where(eq(candidates.email, email));
+  createdCandidates.push(candidate.id);
+  await expect.poll(() => checkRunsByTrigger(candidate.id, "add")).toBe(1);
+  expect((await findingsFor(candidate.id)).map((f) => f.ruleId)).toEqual(["phone.shared"]);
+});

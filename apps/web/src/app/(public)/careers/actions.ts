@@ -13,6 +13,7 @@ import { clientIp } from "@/lib/request";
 import { parseCandidate } from "@/lib/validation";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
 import { recordCareersFunnelEvent } from "@/lib/careers-funnel";
+import { scheduleIntegrityCheck } from "@/lib/integrity";
 import { parseEeo } from "@/lib/eeo";
 import { sealSensitiveField } from "@/lib/field-encryption";
 import { storeResumeUpload, type StoredResume } from "@/lib/resume-upload";
@@ -81,6 +82,9 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
       }
       return added;
     });
+    // Integrity observations (#215) run after the application is saved. The check never throws and
+    // never changes the application; a failure is recorded as a failed run, not as clean.
+    if (result.created) await scheduleIntegrityCheck(result.candidateId, "apply", { applicationId: result.applicationId });
     if (result.created && result.applicationId) await sendStageEntryEmail(result.applicationId, null, null);
     void deliverDueWebhooks();
     // Count every real submit (including a repeat apply for the same email) for the careers funnel.

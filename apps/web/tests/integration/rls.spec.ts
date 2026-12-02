@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
-import { applicationNotes, applications, candidateEeoResponses, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { applicationNotes, applications, candidateDocumentFingerprints, candidateEeoResponses, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "@playwright/test";
 import { db, seededUsers } from "./api-helpers";
 
@@ -208,4 +208,138 @@ test("performance: main list queries with and without RLS", async () => {
   await owner.end();
   console.log(`RLS performance (median of 7, ms, seeded data):\n${JSON.stringify(results, null, 2)}`);
   for (const r of Object.values(results)) expect(r.recruiter_ms).toBeLessThan(5000);
+});
+
+/*
+ * Candidate integrity (#215): findings follow candidate visibility, and on top of that need the
+ * integrity_view flag. Writing runs, findings, evidence, and fingerprints is system-only; a reviewer
+ * (integrity_review) may change a finding status and add a review under their own name.
+ */
+test.describe("candidate integrity tables", () => {
+  const VIEW = ["integrity_view"];
+  const REVIEW = ["integrity_view", "integrity_review"];
+  const tables = [
+    "integrity_check_runs",
+    "integrity_findings",
+    "integrity_finding_evidence",
+    "integrity_reviews",
+    "candidate_document_fingerprints",
+    "integrity_submission_events",
+  ];
+  let mine = ""; // a candidate on the interviewer's job
+  let theirs = ""; // a candidate only on another job
+  let mineFinding = "";
+  let theirFinding = "";
+
+  test.beforeAll(async () => {
+    const [onMine] = await db.select({ id: applications.candidateId }).from(applications).where(eq(applications.jobId, theirJob)).limit(1);
+    mine = onMine.id;
+    theirs = otherCandidate;
+    if (!theirs) throw new Error("No candidate that only applied to another job was found in the seed.");
+    for (const candidateId of [mine, theirs]) {
+      const jobId = candidateId === mine ? theirJob : otherJob;
+      const [finding] = await db.insert(integrityFindings).values({
+        key: `rls-${randomUUID()}`, ruleId: "phone.shared", ruleVersion: 1, candidateId, severity: "info", title: "t", explanation: "e",
+      }).returning({ id: integrityFindings.id });
+      if (candidateId === mine) mineFinding = finding.id;
+      else theirFinding = finding.id;
+      await db.insert(integrityFindingEvidence).values({ findingId: finding.id, kind: "phone", valueHash: "0".repeat(16), relatedCandidateId: candidateId === mine ? theirs : mine });
+      await db.insert(integrityReviews).values({ findingId: finding.id, action: "reviewed", note: "rls" });
+      await db.insert(integrityCheckRuns).values({ candidateId, trigger: "manual", ruleSet: "phone.shared@1", status: "completed" });
+      await db.insert(candidateDocumentFingerprints).values({ candidateId, sha256: randomUUID().replace(/-/g, "").padEnd(64, "0"), sizeBytes: 1 });
+      await db.insert(integritySubmissionEvents).values({ candidateId, jobId });
+    }
+  });
+
+  test.afterAll(async () => {
+    for (const id of [mineFinding, theirFinding].filter(Boolean)) await db.delete(integrityFindings).where(eq(integrityFindings.id, id));
+    for (const candidateId of [mine, theirs].filter(Boolean)) {
+      await db.delete(integrityCheckRuns).where(eq(integrityCheckRuns.candidateId, candidateId));
+      await db.delete(candidateDocumentFingerprints).where(eq(candidateDocumentFingerprints.candidateId, candidateId));
+      await db.delete(integritySubmissionEvents).where(eq(integritySubmissionEvents.candidateId, candidateId));
+    }
+  });
+
+  const counts = (sql: postgres.TransactionSql, where: string) =>
+    Promise.all(tables.map((t) => sql.unsafe(`select count(*)::int as n from ${t} ${where}`).then((r) => [t, r[0].n as number] as const)));
+
+  test("no actor and no flag sees nothing; the system sees everything it wrote", async () => {
+    const none = await as({ actorId: null, flags: [] }, (sql) => counts(sql, ""));
+    for (const [table, n] of none) expect(n, table).toBe(0);
+    const system = await as({ actorId: null, flags: ["system"] }, (sql) => counts(sql, ""));
+    for (const [table, n] of system) expect(n, table).toBeGreaterThanOrEqual(2);
+  });
+
+  test("seeing the candidate is not enough: integrity_view is required", async () => {
+    // Everything an interviewer, recruiter, and admin may see about candidates, but without the flag.
+    for (const actor of [
+      { actorId: people.interviewer.id, flags: INTERVIEWER },
+      { actorId: people.recruiter.id, flags: RECRUITER },
+      { actorId: people.admin.id, flags: ADMIN },
+    ]) {
+      expect((await as(actor, (sql) => sql`select count(*)::int as n from candidates where id = ${mine}`))[0].n).toBe(1);
+      for (const [table, n] of await as(actor, (sql) => counts(sql, ""))) expect(n, table).toBe(0);
+    }
+  });
+
+  test("with integrity_view, rows follow the same job visibility as candidates", async () => {
+    const interviewer = { actorId: people.interviewer.id, flags: [...INTERVIEWER, ...VIEW] };
+    await as(interviewer, async (sql) => {
+      for (const [table, n] of await counts(sql, "")) expect(n, `interviewer ${table}`).toBeGreaterThanOrEqual(1);
+      expect((await sql`select count(*)::int as n from integrity_findings where id = ${mineFinding}`)[0].n).toBe(1);
+      // The other job's candidate, and everything about them, stays invisible.
+      expect((await sql`select count(*)::int as n from integrity_findings where id = ${theirFinding}`)[0].n).toBe(0);
+      expect((await sql`select count(*)::int as n from integrity_finding_evidence where finding_id = ${theirFinding}`)[0].n).toBe(0);
+      expect((await sql`select count(*)::int as n from integrity_reviews where finding_id = ${theirFinding}`)[0].n).toBe(0);
+      expect((await sql`select count(*)::int as n from integrity_check_runs where candidate_id = ${theirs}`)[0].n).toBe(0);
+      expect((await sql`select count(*)::int as n from candidate_document_fingerprints where candidate_id = ${theirs}`)[0].n).toBe(0);
+      expect((await sql`select count(*)::int as n from integrity_submission_events where candidate_id = ${theirs}`)[0].n).toBe(0);
+    });
+    const recruiter = { actorId: people.recruiter.id, flags: [...RECRUITER, ...VIEW] };
+    await as(recruiter, async (sql) => {
+      expect((await sql`select count(*)::int as n from integrity_findings where id in (${mineFinding}, ${theirFinding})`)[0].n).toBe(2);
+    });
+  });
+
+  test("viewers cannot write runs, findings, evidence, fingerprints, or events", async () => {
+    const viewer = { actorId: people.recruiter.id, flags: [...RECRUITER, ...REVIEW] };
+    const denied = /row-level security/;
+    await expect(as(viewer, (sql) => sql`insert into integrity_findings (key, rule_id, rule_version, candidate_id, severity, title, explanation) values (${randomUUID()}, 'phone.shared', 1, ${mine}, 'info', 't', 'e')`)).rejects.toThrow(denied);
+    await expect(as(viewer, (sql) => sql`insert into integrity_check_runs (candidate_id, trigger, rule_set, status) values (${mine}, 'manual', 'x', 'completed')`)).rejects.toThrow(denied);
+    await expect(as(viewer, (sql) => sql`insert into integrity_finding_evidence (finding_id, kind, value_hash, related_candidate_id) values (${mineFinding}, 'phone', 'h', ${theirs})`)).rejects.toThrow(denied);
+    await expect(as(viewer, (sql) => sql`insert into candidate_document_fingerprints (candidate_id, sha256, size_bytes) values (${mine}, ${randomUUID()}, 1)`)).rejects.toThrow(denied);
+    await expect(as(viewer, (sql) => sql`insert into integrity_submission_events (candidate_id, job_id) values (${mine}, ${theirJob})`)).rejects.toThrow(denied);
+    // Deleting touches nothing.
+    expect((await as(viewer, (sql) => sql`delete from integrity_findings where id = ${mineFinding}`)).count).toBe(0);
+    expect((await as(viewer, (sql) => sql`delete from integrity_check_runs where candidate_id = ${mine}`)).count).toBe(0);
+    // The system can.
+    await as({ actorId: null, flags: ["system"] }, async (sql) => {
+      await sql`insert into integrity_check_runs (candidate_id, trigger, rule_set, status) values (${mine}, 'manual', 'x', 'completed')`;
+      await sql`delete from integrity_check_runs where rule_set = 'x'`;
+    });
+  });
+
+  test("reviewing needs integrity_review, a visible candidate, and your own name", async () => {
+    const reader = { actorId: people.interviewer.id, flags: [...INTERVIEWER, ...VIEW] };
+    const reviewer = { actorId: people.interviewer.id, flags: [...INTERVIEWER, ...REVIEW] };
+    // View alone cannot change a finding or add a review.
+    expect((await as(reader, (sql) => sql`update integrity_findings set status = 'dismissed' where id = ${mineFinding}`)).count).toBe(0);
+    await expect(as(reader, (sql) => sql`insert into integrity_reviews (finding_id, reviewer_id, action) values (${mineFinding}, ${people.interviewer.id}, 'reviewed')`)).rejects.toThrow(/row-level security/);
+    // A reviewer can, on a candidate they can see (rolled back so the row stays open)...
+    await app
+      .begin(async (sql) => {
+        await sql`select set_config('pennyats.actor_id', ${reviewer.actorId}, true), set_config('pennyats.flags', ${reviewer.flags.join(",")}, true)`;
+        expect((await sql`update integrity_findings set status = 'reviewed' where id = ${mineFinding}`).count).toBe(1);
+        await sql`insert into integrity_reviews (finding_id, reviewer_id, action) values (${mineFinding}, ${people.interviewer.id}, 'reviewed')`;
+        throw new Error("rollback");
+      })
+      .catch((e: Error) => expect(e.message).toBe("rollback"));
+    // ...but not on one they cannot see, and not under someone else name.
+    expect((await as(reviewer, (sql) => sql`update integrity_findings set status = 'reviewed' where id = ${theirFinding}`)).count).toBe(0);
+    await expect(as(reviewer, (sql) => sql`insert into integrity_reviews (finding_id, reviewer_id, action) values (${theirFinding}, ${people.interviewer.id}, 'reviewed')`)).rejects.toThrow(/row-level security/);
+    await expect(as(reviewer, (sql) => sql`insert into integrity_reviews (finding_id, reviewer_id, action) values (${mineFinding}, ${people.recruiter.id}, 'reviewed')`)).rejects.toThrow(/row-level security/);
+    // The table's own checks still hold for a reviewer: no severity above needs_review.
+    await expect(as(reviewer, (sql) => sql`update integrity_findings set severity = 'critical' where id = ${mineFinding}`)).rejects.toThrow(/check constraint/);
+    expect((await db.select({ status: integrityFindings.status }).from(integrityFindings).where(eq(integrityFindings.id, mineFinding)))[0].status).toBe("open");
+  });
 });

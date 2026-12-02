@@ -6,16 +6,16 @@
  * Payloads carry ids and stage names only, never names or contact details: a receiver that
  * needs more fetches it through the API with its own scoped key.
  */
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { webhookDeliveries, webhooks, type Db } from "@pennyats/db";
 import { db } from "./db";
 import { isDemoMode } from "./demo";
+import { openSecret, sealSecret } from "./secret-encryption";
+import { WEBHOOK_EVENT_NAMES, type WebhookEvent } from "./webhook-events";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Executor = Db | Tx;
-
-import { WEBHOOK_EVENT_NAMES, type WebhookEvent } from "./webhook-events";
 
 export const WEBHOOK_EVENTS = WEBHOOK_EVENT_NAMES;
 export type { WebhookEvent };
@@ -68,24 +68,14 @@ export function verifyWebhook(
 }
 
 /* Signing secrets must be readable again to sign, so they are encrypted rather than hashed. */
-function secretKey() {
-  if (!process.env.AUTH_SECRET) throw new Error("AUTH_SECRET is required to store webhook secrets.");
-  return createHash("sha256").update("pennyats-webhook-secret-v1\0").update(process.env.AUTH_SECRET).digest();
-}
+const WEBHOOK_SECRET_CONTEXT = { purpose: "webhook.signing" as const };
 
 export function sealWebhookSecret(secret: string): string {
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", secretKey(), nonce);
-  const data = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
-  return [nonce, cipher.getAuthTag(), data].map((part) => part.toString("base64url")).join(".");
+  return sealSecret(secret, WEBHOOK_SECRET_CONTEXT);
 }
 
 export function openWebhookSecret(value: string): string {
-  const [nonce, tag, data] = value.split(".").map((part) => Buffer.from(part, "base64url"));
-  if (!nonce || !tag || !data || nonce.length !== 12 || tag.length !== 16) throw new Error("Invalid webhook secret.");
-  const cipher = createDecipheriv("aes-256-gcm", secretKey(), nonce);
-  cipher.setAuthTag(tag);
-  return Buffer.concat([cipher.update(data), cipher.final()]).toString("utf8");
+  return openSecret(value, WEBHOOK_SECRET_CONTEXT);
 }
 
 /* ---------- Queue ---------- */

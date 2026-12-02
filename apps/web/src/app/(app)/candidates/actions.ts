@@ -11,6 +11,7 @@ import { requireApplicationAccess, requireCandidateAccess, requireJobAccess, req
 import { db } from "@/lib/db";
 import { prepareTemplateEmail, retryEmail, sendStageEntryEmail } from "@/lib/candidate-email";
 import { addApplication, getApplicationFor } from "@/lib/hiring";
+import { scheduleIntegrityCheck } from "@/lib/integrity";
 import { addNote, addTags, moveStage, removeTag, setApplicationStatus } from "@/lib/pipeline";
 import { deliverDueWebhooks } from "@/lib/webhooks";
 import { statusPermission } from "@/lib/permissions";
@@ -57,6 +58,8 @@ export async function addCandidateAction(jobId: string, _: FormState, form: Form
   if (!result.created) {
     return { error: "This candidate already has an application for this job." };
   }
+  // Integrity observations (#215): after commit, never throws, never changes the application.
+  await scheduleIntegrityCheck(result.candidateId, "add", { applicationId: result.applicationId, actorId: user.id });
   if (result.applicationId) await sendStageEntryEmail(result.applicationId, null, user.id);
   void deliverDueWebhooks();
   redirect(`/candidates/${result.candidateId}`);

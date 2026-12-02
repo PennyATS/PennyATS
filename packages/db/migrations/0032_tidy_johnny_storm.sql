@@ -1,0 +1,1 @@
+ALTER TABLE "user_onboarding" ADD COLUMN IF NOT EXISTS "home_layout" jsonb;
