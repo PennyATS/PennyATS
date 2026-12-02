@@ -4,7 +4,7 @@
 // user's own data scoping; this component only arranges it, runs edit mode, and saves the
 // layout. Layout rules live in lib/home-layout.ts.
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { saveHomeLayoutAction } from "@/app/(app)/(home)/actions";
 import {
   HOME_WIDGETS,
@@ -60,19 +60,21 @@ export function HomeDashboard({ saved, widgets, heading, newJob, setup }: Props)
   const editing = draft !== null;
   const shown = draft ?? layout;
 
-  useEffect(() => {
-    if (!focusNext.current) return;
-    const el = document.querySelector<HTMLElement>(focusNext.current);
-    focusNext.current = null;
-    el?.focus();
-  });
-
+  // Open and close the picker first: closing a modal dialog returns focus to its opener, so
+  // the focus effect below must run after it to land on a newly added card.
   useEffect(() => {
     const d = dialog.current;
     if (!d) return;
     if (pickerColumn !== null && !d.open) d.showModal();
     if (pickerColumn === null && d.open) d.close();
   }, [pickerColumn]);
+
+  useEffect(() => {
+    if (!focusNext.current) return;
+    const el = document.querySelector<HTMLElement>(focusNext.current);
+    focusNext.current = null;
+    el?.focus();
+  });
 
   function persist(next: HomeLayout | null, after: () => void, revert?: () => void) {
     setMessage(null);
@@ -129,8 +131,15 @@ export function HomeDashboard({ saved, widgets, heading, newJob, setup }: Props)
     if (!draft) return;
     const next = moveWidget(draft, id, direction);
     setDraft(next);
-    // Keep focus on the control that was used, or the card's first usable control if it is now disabled.
-    const control = direction === "other-column" ? "other-column" : canMove(next, id, direction) ? direction : "remove";
+    // Keep focus on the control that was used. At the end of a column that button is disabled, so
+    // focus the opposite move (never Remove, so a repeated key press can't delete the card).
+    const opposite = direction === "up" ? "down" : "up";
+    const control =
+      direction === "other-column" || canMove(next, id, direction)
+        ? direction
+        : canMove(next, id, opposite)
+          ? opposite
+          : "other-column";
     focusNext.current = `[data-home-control="${id}:${control}"]`;
   }
 
@@ -169,18 +178,18 @@ export function HomeDashboard({ saved, widgets, heading, newJob, setup }: Props)
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
-        {heading}
+        <Fragment key="heading">{heading}</Fragment>
         <div className="flex flex-wrap items-center gap-2">
           {!editing && (
             <button type="button" data-home-edit onClick={startEditing} className="btn btn-secondary min-h-9 px-4 text-[13px]">
               Edit Home
             </button>
           )}
-          {newJob}
+          <Fragment key="new-job">{newJob}</Fragment>
         </div>
       </header>
 
-      {setup}
+      <Fragment key="setup">{setup}</Fragment>
 
       {editing && (
         <div
@@ -353,7 +362,7 @@ function WidgetCard({
           {content.subtitle && <p className="mt-0.5 text-xs text-[var(--muted)]">{content.subtitle}</p>}
         </div>
         <div className="flex items-center gap-2">
-          {content.action}
+          <Fragment key="action">{content.action}</Fragment>
           {info.defaultView && (
             <div role="group" aria-label={`Show ${info.title} as`} className="flex overflow-hidden rounded-md border border-[var(--border)] text-xs">
               {(["table", "chart"] as const).map((v) => (

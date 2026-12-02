@@ -18,7 +18,7 @@ import type { HomeWidgetId } from "@/lib/home-layout";
 const stageColors = ["#176B4D", "#2D8361", "#55A27E", "#8BC6A4", "#A4D2B4", "#0F4A35"];
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-md bg-[#f3f7f4] px-4 py-6 text-center text-sm text-[var(--muted)]">{children}</p>;
+  return <p className="rounded-md bg-[var(--bg)] px-4 py-6 text-center text-sm text-[var(--muted)]">{children}</p>;
 }
 
 function RowLabel({ row, className = "" }: { row: WidgetRow; className?: string }) {
@@ -36,8 +36,8 @@ function Bars({ rows, unit, colors }: { rows: WidgetRow[]; unit: string; colors?
     <ul className="space-y-4">
       {rows.map((row, index) => (
         <li key={row.key} className="flex items-center gap-3 sm:gap-5">
-          <RowLabel row={row} className="w-28 shrink-0 truncate text-[13px] font-medium text-[#4D6153] sm:w-[150px]" />
-          <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-md bg-[#EAF2EC]" role="img" aria-label={`${row.label}: ${row.value} ${unit}`}>
+          <RowLabel row={row} className="w-28 shrink-0 truncate text-[13px] font-medium text-[var(--muted)] sm:w-[150px]" />
+          <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-md bg-[var(--soft-green)]" role="img" aria-label={`${row.label}: ${row.value} ${unit}`}>
             <div className="h-full rounded-md" style={{ width: `${(row.value / largest) * 95}%`, backgroundColor: colors?.[index] ?? "var(--accent)" }} />
           </div>
           <span className="w-10 shrink-0 text-right text-[13px] font-semibold tabular-nums">{row.value}</span>
@@ -179,20 +179,20 @@ export default async function Home() {
     review: {
       empty: review.length === 0,
       table: review.length === 0 ? <Empty>No applications waiting for review.</Empty> : (
-        <>
+        <div>
           <RowsTable rows={review} label="Job" valueLabel="Applications" total={reviewTotal} totalLabel="Total to review" />
           {reviewFooter}
-        </>
+        </div>
       ),
       chart: review.length === 0 ? <Empty>No applications waiting for review.</Empty> : (
-        <>
+        <div>
           <Bars rows={review} unit="applications to review" />
           <p className="mt-4 flex justify-between border-t border-[var(--border)] pt-2 text-sm font-semibold">
             <span>Total to review</span>
             <span className="tabular-nums">{reviewTotal}</span>
           </p>
           {reviewFooter}
-        </>
+        </div>
       ),
     },
     jobs: {
