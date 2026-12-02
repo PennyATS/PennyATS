@@ -103,6 +103,19 @@ Track supported release versions, security patch and disclosure timelines, depen
 
 Complete [#125](https://github.com/PennyATS/PennyATS/issues/125) across the full hiring cycle, then publish a reproducible matrix and screenshots. Follow-up issues cover [cross-browser and mobile #171](https://github.com/PennyATS/PennyATS/issues/171), [role-specific workflows #172](https://github.com/PennyATS/PennyATS/issues/172), [fresh-install and Docker #173](https://github.com/PennyATS/PennyATS/issues/173), [external service integrations #174](https://github.com/PennyATS/PennyATS/issues/174), and [demo video #175](https://github.com/PennyATS/PennyATS/issues/175). Host and verify a public demo and website before describing them as available; [#10](https://github.com/PennyATS/PennyATS/issues/10) remains a non-hosted demo implementation. Use synthetic data in public artifacts.
 
+## 8. Candidate integrity
+
+Parent: [#214](https://github.com/PennyATS/PennyATS/issues/214), under the umbrella [#113](https://github.com/PennyATS/PennyATS/issues/113). A native, privacy-conscious application integrity suite for self-hosted deployments. Findings are observations that need human review, never determinations of fraud, and nothing in this suite rejects a candidate or changes a hiring decision. The deterministic engine needs no AI key, paid API, or cloud service; AI and third-party verification are optional layers. No cross-organization matching, no shared blacklists, no unexplained risk scores. Design: [docs/integrity/architecture.md](docs/integrity/architecture.md).
+
+- [#216](https://github.com/PennyATS/PennyATS/issues/216) Phase 0: audit, architecture proposal, this section. **In progress.**
+- [#215](https://github.com/PennyATS/PennyATS/issues/215) Phase 1: native deterministic engine in `packages/integrity` (shared contact details, normalized profile URLs, possible duplicate records, identical document fingerprints, submission rate, email ownership, configurable rules). **In progress.**
+- [#217](https://github.com/PennyATS/PennyATS/issues/217) Phase 2: Integrity tab on the candidate profile, review dashboard, and local similarity analysis. **Planned.**
+- [#218](https://github.com/PennyATS/PennyATS/issues/218) Phase 3: optional AI-assisted factual discrepancy analysis through the existing bring-your-own-key layer. **Planned.**
+- [#220](https://github.com/PennyATS/PennyATS/issues/220) Phase 4: provider-neutral verification integrations, gated on legal research. **Planned.**
+- [#219](https://github.com/PennyATS/PennyATS/issues/219) Phase 5: integrity analytics. **Planned.**
+
+Builds on and must not duplicate: [#20](https://github.com/PennyATS/PennyATS/issues/20) CSV import (runs the same checks), [#71](https://github.com/PennyATS/PennyATS/issues/71) rejection reasons (a finding never sets one), [#97](https://github.com/PennyATS/PennyATS/issues/97) sensitive data permissions, [#117](https://github.com/PennyATS/PennyATS/issues/117) integration points, [#118](https://github.com/PennyATS/PennyATS/issues/118) encryption, [#119](https://github.com/PennyATS/PennyATS/issues/119) row-level security, [#122](https://github.com/PennyATS/PennyATS/issues/122) compliance, [#176](https://github.com/PennyATS/PennyATS/issues/176) production readiness, and [#180](https://github.com/PennyATS/PennyATS/issues/180) secure uploads.
+
 ## Already on the roadmap
 
 - Access and administration: [#93](https://github.com/PennyATS/PennyATS/issues/93) to [#105](https://github.com/PennyATS/PennyATS/issues/105)
