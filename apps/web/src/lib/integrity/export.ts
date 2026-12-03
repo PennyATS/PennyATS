@@ -1,6 +1,7 @@
 import { asc, eq, inArray } from "drizzle-orm";
 import {
   candidateDocumentFingerprints,
+  candidateTextFingerprints,
   candidateEmailVerifications,
   integrityCheckRuns,
   integrityFindingEvidence,
@@ -23,7 +24,7 @@ import { asSystem } from "../db-context";
  */
 export async function exportIntegrity(candidateId: string) {
   return asSystem(async () => {
-    const [runs, findings, fingerprints, events, verifications] = await Promise.all([
+    const [runs, findings, fingerprints, events, verifications, textPrints] = await Promise.all([
       db().select().from(integrityCheckRuns).where(eq(integrityCheckRuns.candidateId, candidateId)).orderBy(asc(integrityCheckRuns.startedAt)),
       db().select().from(integrityFindings).where(eq(integrityFindings.candidateId, candidateId)).orderBy(asc(integrityFindings.firstSeenAt)),
       db().select().from(candidateDocumentFingerprints).where(eq(candidateDocumentFingerprints.candidateId, candidateId)),
@@ -44,6 +45,11 @@ export async function exportIntegrity(candidateId: string) {
         .from(candidateEmailVerifications)
         .where(eq(candidateEmailVerifications.candidateId, candidateId))
         .orderBy(asc(candidateEmailVerifications.createdAt)),
+      db()
+        .select({ kind: candidateTextFingerprints.kind, value: candidateTextFingerprints.value, createdAt: candidateTextFingerprints.createdAt })
+        .from(candidateTextFingerprints)
+        .where(eq(candidateTextFingerprints.candidateId, candidateId))
+        .orderBy(asc(candidateTextFingerprints.kind), asc(candidateTextFingerprints.value)),
     ]);
     const ids = findings.map((f) => f.id);
     const [evidence, reviews] = ids.length
@@ -76,6 +82,8 @@ export async function exportIntegrity(candidateId: string) {
       documentFingerprints: fingerprints.map(({ id: _id, candidateId: _c, ...f }) => f),
       submissionEvents: events,
       emailVerifications: verifications,
+      // Short hashes of the resume text, used to find the same or similar text on other records.
+      resumeTextFingerprints: textPrints,
     };
   });
 }

@@ -12,6 +12,7 @@ export async function loadSubject(candidateId: string, applicationId?: string | 
       email: candidates.email,
       phone: candidates.phone,
       linkedinUrl: candidates.linkedinUrl,
+      resumeText: candidates.resumeText,
     })
     .from(candidates)
     .where(eq(candidates.id, candidateId));
@@ -28,5 +29,6 @@ export async function loadSubject(candidateId: string, applicationId?: string | 
     phone: row.phone,
     profileUrl: row.linkedinUrl,
     documentHashes: fingerprints.map((f) => f.sha256),
+    resumeText: row.resumeText,
   };
 }

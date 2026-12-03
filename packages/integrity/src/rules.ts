@@ -5,6 +5,7 @@ import type { Finding, IntegrityLookup, IntegritySubject, Rule, RuleMeta } from 
 import { candidatePossibleDuplicate } from "./duplicate-rules";
 import { documentIdentical, documentIdenticalOtherIdentity } from "./document-rules";
 import { submissionRate } from "./submission-rules";
+import { resumeTextIdentical, resumeTextSharedPassage, resumeTextSimilar } from "./text-rules";
 
 export { findingKey };
 
@@ -74,7 +75,7 @@ export const profileUrlShared: Rule = {
   },
 };
 
-/** Phase 1 rules. Email ownership status is a separate flow, not a rule. */
+/** Phase 1 rules plus the Phase 2 resume text rules. Email ownership status is a separate flow, not a rule. */
 export const DEFAULT_RULES: Rule[] = [
   phoneShared,
   profileUrlShared,
@@ -82,4 +83,7 @@ export const DEFAULT_RULES: Rule[] = [
   documentIdentical,
   documentIdenticalOtherIdentity,
   submissionRate,
+  resumeTextIdentical,
+  resumeTextSimilar,
+  resumeTextSharedPassage,
 ];

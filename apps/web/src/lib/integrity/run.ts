@@ -4,6 +4,7 @@ import { getIntegrityConfig } from "./config";
 import { createLookup } from "./lookup";
 import { persistRun, recordFailedRun, ruleSetLabel, type IntegrityTrigger, type PersistedRun } from "./persist";
 import { loadSubject } from "./subject";
+import { refreshTextFingerprints } from "./text-fingerprints";
 
 export type IntegrityRunResult = Omit<PersistedRun, "relatedCandidateIds">;
 
@@ -41,6 +42,8 @@ export async function runIntegrityCheck(
     const persisted = await asSystem(async () => {
       const subject = await loadSubject(candidateId, opts.applicationId);
       if (!subject) return null;
+      // Keep this record findable by its resume text before comparing it (#217).
+      await refreshTextFingerprints(subject.candidateId, subject.resumeText);
       const config = await getIntegrityConfig();
       const result = await runRules(subject, createLookup(), config);
       const ran = ALL_RULES.filter((r) => result.ranRuleIds.includes(r.id));

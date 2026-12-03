@@ -17,6 +17,9 @@ This page is generated from the same text the rules carry in code (`RuleMeta` in
 | `document.identical` | info | A file with exactly the same bytes was uploaded on two candidate records that carry the same name. | Who wrote the document, or that anything is untrue. The same person may have been added twice or may have reapplied with another email address. A shared template alone does not match, because the bytes of two different resumes differ. |
 | `document.identical_other_identity` | needs_review | A file with exactly the same bytes was uploaded on two candidate records that carry different names. | Intent, or that anyone acted in bad faith. A recruiter may have attached the same file to the wrong record, a sourcing agency may submit one document for several people, or a name may have been shortened or changed. |
 | `submission.rate` | info | More applications arrived from this email address, or from one network address, than the configured limit within the window. | That the applicant is a bot or acted in bad faith. A person may apply to many roles, and offices, schools, and shared networks send many people from one address. Network addresses are stored only as a keyed hash. |
+| `resume_text.identical` | needs_review (info for the same name) | After ignoring case, punctuation, spacing, and formatting, the resume text on two records is word for word the same. Only resumes of at least 60 words are compared. | Who wrote it, or that anyone acted in bad faith. The same person may have been added twice, or one resume may have been attached to the wrong record. Records that share the uploaded file are left to the `document.*` rules. |
+| `resume_text.similar` | info | Most five-word phrases in this resume (85% by default, configurable from 70% to 99%) also appear in the resume on a record with a different name. The share is an estimate. | Copying, or who wrote either document. Templates, resume writers, bootcamps, and colleagues produce very similar text. Never more than info, and never reported between records with the same name. |
+| `resume_text.shared_passage` | info | A line or bullet of at least 25 words appears word for word in the resume on a record with a different name. | Copying, or that the experience is untrue. Colleagues describe shared work in the same words, and job descriptions get reused. Never more than info. |
 
 Status: the rules, normalizers, storage, permissions, and the apply, add-candidate, import, and resume-upload hooks are implemented and tested. There is no screen for findings yet (Phase 2, designed first). Email ownership verification is a separate flow and is not a rule: it is not shipped yet. Candidates created through the public API (`/api/v1`) are not checked yet.
 
@@ -29,13 +32,40 @@ Status: the rules, normalizers, storage, permissions, and the apply, add-candida
 - **Documents** are compared by the SHA-256 of the uploaded file. Only identical bytes match, so two people who used the same template do not. The digest and size are stored; the file is never copied. Files uploaded before this shipped have no digest and are not compared. Evidence keeps a 16-character prefix of a hash of the digest, not the digest.
 - **Submission volume** counts applications logged by the public apply form: per email address (one candidate record) and per network address within a window. Defaults: 24 hours, more than 8 per email, more than 20 per network address. Organizations can change all three under `integrity_rules` (the engine clamps them to a safe range). The network address is stored only as an HMAC keyed with `INTEGRITY_HASH_SECRET` (or `AUTH_SECRET`); with neither set, or when the address is unknown, nothing is stored. A reapplication is logged but is never a finding unless it crosses the limit. A workspace-wide surge is not a per-candidate observation and is not reported here.
 
+## Resume text (Phase 2, #217)
+
+The text checks compare the resume text PennyATS already stores (`candidates.resume_text`) with other records in the same workspace. Nothing leaves the server, no AI is involved, and no Postgres extension is needed.
+
+- **How text is compared.** Text is lowercased, accents, punctuation, and zero-width characters are removed, and spacing is collapsed, so the same words in another file format or layout match. Three things are stored per candidate, as 16-character hashes only, never the text: one hash of the whole normalized text, 16 band hashes of a 64-value MinHash signature over five-word phrases, and one hash per line or bullet of 25 words or more (at most 200). They live in `candidate_text_fingerprints`, are rebuilt on every check, and are deleted with the candidate.
+- **Finding candidates to compare.** Identical text and passages are looked up by hash. For similarity, any record sharing a band hash is a candidate; at most 50 such records (those sharing the most bands) have their signature recomputed from their text to estimate the share of phrases in common.
+- **Limits.** Resumes under 60 words are never compared: short texts and templates look alike by chance (the synthetic seed's four-line resumes are below this on purpose). Input is cut at 200,000 characters and 20,000 distinct phrases before any work, so a huge or hostile document costs milliseconds.
+- **What is left out.** Records with the same name are never reported as similar or sharing passages, because that is usually the same person reapplying with an updated resume. Identical text is reported only by `resume_text.identical`, and records that share the uploaded file only by the `document.*` rules.
+- **Existing records.** Records added before this shipped have no text hashes until they are checked. After upgrading, run `pnpm integrity:backfill-text` once (add `--check` to also run a check for each record it indexes). It skips records already indexed, so it is safe to rerun.
+
+### Decision record
+
+- **pg_trgm is not used.** It is not enabled on every managed Postgres, row-level security and bring-your-own Postgres must keep working, and five-word phrases suit long documents better than character trigrams. The pure TypeScript path in `packages/integrity/src/text.ts` covers the need, so the optional accelerator was not built.
+- **MinHash over SimHash.** MinHash estimates the share of phrases in common, which is easy to explain in a sentence ("about 90% of the five-word phrases") and to set a threshold on.
+- **Not analyzed.** PennyATS stores no structured employment dates or answers about claimed experience, so overlapping-dates and claim-consistency checks have nothing to read and were not built. They need structured data first.
+
+### Performance (measured on the seed)
+
+Measured on the local seeded database (1,413 candidates; the 1,380 with resume text were temporarily given 350-word synthetic resumes, 1 in 50 a copy and 1 in 50 a near-copy of an earlier one, then restored):
+
+| Measure | Result |
+| --- | --- |
+| Index all 1,380 resumes (`backfillTextFingerprints`) | 2.2 s, 23,460 hash rows |
+| One full check, every rule, per candidate | median 77 ms, p95 83 ms, max 117 ms |
+| Band lookup query | 0.25 ms, index scan on `(kind, value)` |
+| Planted: 27 copies and 27 near-copies | 55 identical-text and 56 similar-text observations (each pair is observed on both records); no shared-passage observations |
+
 ## Deliberate non-findings
 
 These are expected in normal hiring and never produce a finding by themselves:
 
 - The same person applying again, or to another job.
 - Shared contact details inside a household or agency (shown at most as `info`).
-- A common resume template or similar wording.
+- A common resume template or similar wording (similar text under another name is at most `info`; under the same name it is nothing).
 - Overlapping employment dates.
 
 ## Idempotency

@@ -230,6 +230,7 @@ export const NOT_IN_V1: Record<string, string> = {
   integrity_finding_evidence: "Candidate integrity (#215): evidence rows point at other candidate records in this instance and hold only value hashes. Not transferable; the per-candidate export lists a related-record count only.",
   integrity_reviews: "Candidate integrity (#215): reviewer decisions on instance-local findings, tied to this instance's users. Human review history is not part of v1. Included in the per-candidate data export instead.",
   candidate_document_fingerprints: "Candidate integrity (#215): SHA-256 of an uploaded file, derived from bytes stored on this instance. Recomputed on upload, not hiring content. Included in the per-candidate data export instead.",
+  candidate_text_fingerprints: "Candidate integrity (#217): short hashes derived from resume text, rebuilt from candidates.resume_text on every check. Not transferred; the text itself is. Included in the per-candidate data export instead.",
   integrity_submission_events: "Candidate integrity (#215): short-retention submission log with keyed IP hashes that are only meaningful with this instance's secret. Never transferred. Included in the per-candidate data export instead.",
   candidate_email_verifications: "Candidate integrity (#215): single-use email confirmation links. The token hash is a credential and links are short-lived, so they are not transferred. Confirmation dates are included in the per-candidate data export instead.",
 };

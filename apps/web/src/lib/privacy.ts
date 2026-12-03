@@ -316,7 +316,7 @@ export async function exportCandidate(candidateId: string) {
     })),
     notes: candidateNotes,
     emails: sent.map(({ candidateId: _, sentBy: __, ...e }) => e),
-    // Candidate integrity (#215): observations, reviews, document fingerprints, submission events.
+    // Candidate integrity (#215, #217): observations, reviews, document and text fingerprints, submission events.
     integrity: await exportIntegrity(candidateId),
   };
 }
