@@ -97,7 +97,7 @@ Use **planned** for an issue without merged implementation, **in progress** for 
 
 ### Long-term support
 
-Track supported release versions, security patch and disclosure timelines, dependency maintenance, upgrade and compatibility guidance, release automation, incident-response runbooks, and reproducible performance evidence in [#197](https://github.com/PennyATS/PennyATS/issues/197). Automate routine operational maintenance where practical while leaving key custody, backup destinations, and incident decisions with the self-hoster. Current [supported-version guidance](SECURITY.md#supported-versions) is pre-1.0 and does not promise an SLA.
+Track supported release versions, security patch and disclosure timelines, dependency maintenance, upgrade and compatibility guidance, release automation, incident-response runbooks, and reproducible performance evidence in [#197](https://github.com/PennyATS/PennyATS/issues/197). Automate routine operational maintenance where practical while leaving key custody, backup destinations, and incident decisions with the self-hoster. A [maintenance policy](docs/maintenance-policy.md) (supported releases, disclosure and patch handling, dependency maintenance, upgrade and rollback guidance, incident-response outline, self-hoster duties) is **merged** as documentation only. The #197 items it marks **planned** remain open: severity-based fix targets, a named maintenance owner and failure path, disposable upgrade/rollback drills, per-release evidence, and load-test evidence. Current [supported-version guidance](SECURITY.md#supported-versions) is pre-1.0 and does not promise an SLA.
 
 ### Product verification and public proof
 

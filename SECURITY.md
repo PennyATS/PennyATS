@@ -74,4 +74,4 @@ nonce assertion in `security.spec.ts` before enforcing them.
 
 ## Supported versions
 
-PennyATS is pre-1.0. Fixes go into the `main` branch; please run the latest version.
+PennyATS is pre-1.0. Fixes go into the `main` branch; please run the latest version. No service level or response time is promised. See the [maintenance policy](docs/maintenance-policy.md) for supported releases, patch handling, upgrade and rollback guidance, self-hoster responsibilities, and what is still planned.
