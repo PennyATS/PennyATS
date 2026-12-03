@@ -44,9 +44,10 @@ export async function getEmailVerificationSettings(): Promise<EmailVerificationS
 
 export type SendVerificationResult =
   | { ok: true; status: "sent" }
-  | { ok: false; reason: "smtp_off" | "no_email" | "no_app_url" | "already_verified" | "recently_sent" | "not_found" | "send_failed" };
+  | { ok: false; reason: "disabled" | "smtp_off" | "no_email" | "no_app_url" | "already_verified" | "recently_sent" | "not_found" | "send_failed" };
 
 export const SEND_VERIFICATION_MESSAGES: Record<Exclude<SendVerificationResult, { ok: true }>["reason"], string> = {
+  disabled: "Email confirmation is turned off in Settings > Integrity.",
   smtp_off: "Email is not set up, so no link can be sent.",
   no_email: "This candidate has no email address.",
   no_app_url: "APP_URL is not set, so a link cannot be built.",
@@ -64,6 +65,7 @@ export const SEND_VERIFICATION_MESSAGES: Record<Exclude<SendVerificationResult, 
  */
 export async function sendEmailVerification(input: { candidateId: string; requestedBy: string | null; now?: Date }): Promise<SendVerificationResult> {
   try {
+    if (!(await asSystem(() => getEmailVerificationSettings())).enabled) return { ok: false, reason: "disabled" };
     if (!smtpConfigured()) return { ok: false, reason: "smtp_off" };
     const now = input.now ?? new Date();
     return await asSystem(async () => {

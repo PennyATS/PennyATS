@@ -10,14 +10,19 @@ import { BRAND } from "./brand";
 export const VERIFICATION_TTL_DAYS = 7;
 /** No second link to the same address while a fresh one is still waiting. */
 export const RESEND_COOLDOWN_MINUTES = 10;
-/** Workspace setting: whether a link goes out automatically after a new application. Off by default. */
+/**
+ * Workspace setting. `enabled` switches the whole feature: while it is off no link is sent, by
+ * hand or automatically, and the status is not shown. `sendOnApply` adds an automatic link after
+ * each new application. Both are off by default.
+ */
 export const EMAIL_VERIFICATION_SETTINGS_KEY = "integrity_email_verification";
 
-export type EmailVerificationSettings = { sendOnApply: boolean };
+export type EmailVerificationSettings = { enabled: boolean; sendOnApply: boolean };
 
 export function readEmailVerificationSettings(value: unknown): EmailVerificationSettings {
   const v = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  return { sendOnApply: v.sendOnApply === true };
+  const enabled = v.enabled === true;
+  return { enabled, sendOnApply: enabled && v.sendOnApply === true };
 }
 
 export function hashVerificationToken(token: string): string {

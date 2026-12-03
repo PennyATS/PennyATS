@@ -43,6 +43,7 @@ import { loadSubject } from "../../src/lib/integrity/subject";
 import { asSystem } from "../../src/lib/db-context";
 import {
   confirmEmailVerification,
+  EMAIL_VERIFICATION_SETTINGS_KEY,
   hashVerificationToken,
   requestEmailVerification,
   sendEmailVerification,
@@ -708,6 +709,12 @@ test("the public apply form fingerprints the resume and logs the submission, and
 test("email confirmation: no SMTP means nothing is sent or stored, and reviewers only may ask", async () => {
   process.env.SMTP_HOST = ""; // never send real mail from tests
   const c = await makeCandidate({});
+  // Off by default: nothing is sent, whoever asks.
+  await db.delete(settings).where(eq(settings.key, EMAIL_VERIFICATION_SETTINGS_KEY));
+  expect(await sendEmailVerification({ candidateId: c.id, requestedBy: null })).toEqual({ ok: false, reason: "disabled" });
+  expect(await requestEmailVerification(viewer("admin"), c.id)).toEqual({ ok: false, reason: "disabled" });
+  // Turned on, but without SMTP nothing can go out either.
+  await db.insert(settings).values({ key: EMAIL_VERIFICATION_SETTINGS_KEY, value: { enabled: true } });
   expect(await sendEmailVerification({ candidateId: c.id, requestedBy: null })).toEqual({ ok: false, reason: "smtp_off" });
   expect(await requestEmailVerification(viewer("interviewer"), c.id)).toEqual({ ok: false, reason: "forbidden" });
   expect(await requestEmailVerification(viewer("executive"), c.id)).toEqual({ ok: false, reason: "forbidden" });
@@ -715,6 +722,7 @@ test("email confirmation: no SMTP means nothing is sent or stored, and reviewers
   expect(await db.select().from(candidateEmailVerifications).where(eq(candidateEmailVerifications.candidateId, c.id))).toHaveLength(0);
   const status = await loadCandidateIntegrity(viewer("admin"), c.id);
   expect(status.ok && status.emailVerification).toEqual({ status: "unverified" });
+  await db.delete(settings).where(eq(settings.key, EMAIL_VERIFICATION_SETTINGS_KEY));
 });
 
 test("email confirmation: the link confirms once from the public page, and never touches the application", async ({ page }) => {
@@ -733,14 +741,15 @@ test("email confirmation: the link confirms once from the public page, and never
   await expect(page.getByRole("heading", { name: "Confirm your email address" })).toBeVisible();
   expect((await db.select().from(candidateEmailVerifications).where(eq(candidateEmailVerifications.candidateId, c.id)))[0].verifiedAt).toBeNull();
   await page.getByRole("button", { name: "Confirm my email address" }).click();
-  await expect(page.getByRole("status")).toContainText("confirmed");
+  await expect(page.locator("p[role=status]")).toContainText("confirmed");
 
   const verified = await loadCandidateIntegrity(viewer("admin"), c.id);
   expect(verified.ok && verified.emailVerification.status).toBe("verified");
   // Single use.
   await page.goto(`/verify-email/${token}`);
   await page.getByRole("button", { name: "Confirm my email address" }).click();
-  await expect(page.getByRole("alert")).toContainText("already been used");
+  // Next.js adds its own empty route announcer with role="alert", so match the form's message.
+  await expect(page.locator("p[role=alert]")).toContainText("already been used");
   // Junk tokens are refused without a lookup.
   expect(await confirmEmailVerification("../../etc")).toEqual({ ok: false, reason: "invalid" });
 
@@ -787,7 +796,7 @@ test("the integrity settings page saves rule settings for admins and is hidden f
   await page.getByRole("checkbox", { name: /Phone number also appears/ }).uncheck();
   await page.getByLabel("Applications per email in the window").fill("12");
   await page.getByRole("button", { name: "Save checks" }).click();
-  await expect(page.getByRole("status")).toContainText("Saved");
+  await expect(page.locator("p[role=status]")).toContainText("Saved");
 
   const [row] = await db.select().from(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
   expect(row.value).toEqual({ "phone.shared": { enabled: false }, "submission.rate": { params: { perEmailMax: 12 } } });
@@ -798,4 +807,15 @@ test("the integrity settings page saves rule settings for admins and is hidden f
   await expect(page.getByRole("checkbox", { name: /Phone number also appears/ })).not.toBeChecked();
   await expect(page.getByLabel("Applications per email in the window")).toHaveValue("12");
   await db.delete(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
+
+  // Email confirmation is off until someone turns it on here.
+  await db.delete(settings).where(eq(settings.key, EMAIL_VERIFICATION_SETTINGS_KEY));
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Turn on email confirmation" })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "Turn on email confirmation" }).check();
+  await page.getByRole("button", { name: "Save email confirmation" }).click();
+  await expect(page.locator("p[role=status]").last()).toContainText("Saved");
+  const [email] = await db.select().from(settings).where(eq(settings.key, EMAIL_VERIFICATION_SETTINGS_KEY));
+  expect(email.value).toEqual({ enabled: true, sendOnApply: false });
+  await db.delete(settings).where(eq(settings.key, EMAIL_VERIFICATION_SETTINGS_KEY));
 });

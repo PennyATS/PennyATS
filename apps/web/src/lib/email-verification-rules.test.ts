@@ -39,11 +39,13 @@ test("the message is neutral and carries the link once", () => {
   assert.doesNotMatch(`${subject} ${text}`, /fraud|fake|suspicious|integrity/i);
 });
 
-test("settings default to off and ignore junk", () => {
-  assert.deepEqual(readEmailVerificationSettings(null), { sendOnApply: false });
-  assert.deepEqual(readEmailVerificationSettings({ sendOnApply: "yes" }), { sendOnApply: false });
-  assert.deepEqual(readEmailVerificationSettings([true]), { sendOnApply: false });
-  assert.deepEqual(readEmailVerificationSettings({ sendOnApply: true }), { sendOnApply: true });
+test("settings default to off, ignore junk, and the automatic link needs the feature on", () => {
+  assert.deepEqual(readEmailVerificationSettings(null), { enabled: false, sendOnApply: false });
+  assert.deepEqual(readEmailVerificationSettings({ enabled: "yes", sendOnApply: true }), { enabled: false, sendOnApply: false });
+  assert.deepEqual(readEmailVerificationSettings([true]), { enabled: false, sendOnApply: false });
+  assert.deepEqual(readEmailVerificationSettings({ sendOnApply: true }), { enabled: false, sendOnApply: false });
+  assert.deepEqual(readEmailVerificationSettings({ enabled: true }), { enabled: true, sendOnApply: false });
+  assert.deepEqual(readEmailVerificationSettings({ enabled: true, sendOnApply: true }), { enabled: true, sendOnApply: true });
 });
 
 test("status: never sent is unverified, a waiting link is pending, a confirmed one is verified", () => {

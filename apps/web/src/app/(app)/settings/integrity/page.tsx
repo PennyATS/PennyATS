@@ -77,18 +77,28 @@ export default async function IntegritySettingsPage() {
 
       <h2 className="mt-10 text-lg font-semibold">Email confirmation</h2>
       <p className="muted mt-1 max-w-2xl text-sm">
-        A candidate can be sent a one-time link that confirms the email address is theirs. An unconfirmed address is a
-        neutral status, never an observation. Reviewers can send a link from a candidate&apos;s profile.
+        When this is on, reviewers can send a candidate a one-time link that confirms the email address is theirs. An
+        unconfirmed address is a neutral status, never an observation.
       </p>
       {!smtp && (
         <p className="card mt-3 max-w-2xl text-sm">Email is not set up, so no links can be sent. Configure SMTP on the Email settings page first.</p>
       )}
-      <ActionForm resetKey={String(email.sendOnApply)} action={saveEmailVerificationAction} className="card mt-3 max-w-2xl space-y-4">
+      <ActionForm resetKey={JSON.stringify(email)} action={saveEmailVerificationAction} className="card mt-3 max-w-2xl space-y-4">
         <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="enabled" defaultChecked={email.enabled} className="mt-1" />
+          <span>
+            <span className="font-medium">Turn on email confirmation</span>
+            <span className="muted block">
+              Off by default. While it is off, no confirmation links are sent and the status is not shown. Applying never
+              needs a confirmed address.
+            </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2 pl-6 text-sm">
           <input type="checkbox" name="sendOnApply" defaultChecked={email.sendOnApply} className="mt-1" />
           <span>
-            <span className="font-medium">Send a confirmation link after each new application</span>
-            <span className="muted block">Off by default. Only new candidate records get one; a link is never sent twice within 10 minutes.</span>
+            <span className="font-medium">Also send a link automatically after each new application</span>
+            <span className="muted block">Only new candidate records get one, and never twice within 10 minutes. Needs email confirmation turned on.</span>
           </span>
         </label>
         <SubmitButton>Save email confirmation</SubmitButton>
