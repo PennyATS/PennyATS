@@ -51,7 +51,7 @@ const MATRIX: Row[] = [
   ["dashboards.executive",      Y, Y, Y, N, N, N, N, Y],
   ["privacy.export",            Y, Y, N, N, N, N, N, N],
   ["privacy.delete",            Y, Y, N, N, N, N, N, N],
-  ["integrity.view",            Y, Y, Y, Y, N, N, N, N], // #215: observations; none for Coordinator, HM, Interviewer, Executive
+  ["integrity.view",            Y, Y, Y, Y, N, Y, N, N], // #215, #216: HM sees them on their jobs; adjustable in Settings > Integrity
   ["integrity.review",          Y, Y, Y, Y, N, N, N, N],
   ["integrity.configure",       Y, Y, N, N, N, N, N, N], // rule settings
   ["users.invite",              Y, Y, Y, N, N, N, N, N],
@@ -104,7 +104,7 @@ test("people can only hand out roles with no more access than their own", () => 
   assert.equal(canAssignRole({ role: "recruiter" }, "interviewer"), false);
 });
 
-test("integrity permissions are never granted through a hiring team role, and never to interviewers or executives", () => {
+test("integrity permissions are never granted through a hiring team role, and by default never to interviewers or executives", () => {
   const integrity: Permission[] = ["integrity.view", "integrity.review", "integrity.configure"];
   for (const [teamRole, preset] of Object.entries(TEAM_ROLE_PRESETS)) {
     for (const p of integrity) assert.equal(preset.permissions.includes(p), false, `${teamRole} ${p}`);

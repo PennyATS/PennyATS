@@ -242,7 +242,8 @@ test("permissions: view, review, recheck, and configure are denied to roles with
 
   for (const role of ["interviewer", "executive", "coordinator", "hiring_manager"] as const) {
     const v = viewer(role);
-    expect(await loadCandidateIntegrity(v, b.id), `${role} view`).toEqual({ ok: false, reason: "forbidden" });
+    // Hiring managers can see observations by default (#216), but only on their own jobs' candidates.
+    expect(await loadCandidateIntegrity(v, b.id), `${role} view`).toEqual({ ok: false, reason: role === "hiring_manager" ? "not_found" : "forbidden" });
     expect(await reviewFinding(v, finding.id, { action: "reviewed" }), `${role} review`).toEqual({ ok: false, reason: "forbidden" });
     expect(await recheckIntegrity(v, b.id), `${role} recheck`).toEqual({ ok: false, reason: "forbidden" });
   }
