@@ -12,8 +12,14 @@ import { periodStart, type Period, type ReportApp, type ReportInput } from "./re
  * permission and pass `scope` from `reportJobIds(user)`: null for every job, or the only job
  * ids whose data may be included.
  */
-export async function loadReportInput(jobId: string | null, period: Period, scope: string[] | null): Promise<ReportInput> {
-  const start = periodStart(period);
+export async function loadReportInput(
+  jobId: string | null,
+  period: Period,
+  scope: string[] | null,
+  /** `start` replaces the period's start date (the executive dashboard's calendar-year and comparison windows). */
+  opts: { start?: Date | null } = {},
+): Promise<ReportInput> {
+  const start = opts.start !== undefined ? opts.start : periodStart(period);
   // A job outside the scope reads as no data; an empty scope matches nothing.
   const jobIds = jobId ? (scope === null || scope.includes(jobId) ? [jobId] : []) : scope;
   const none = "00000000-0000-0000-0000-000000000000";
