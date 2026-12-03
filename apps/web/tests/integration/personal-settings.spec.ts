@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, ne, sql } from "drizzle-orm";
-import { applications, hashPassword, jobs, notifications, roleIdFor, stages, userOnboarding, users } from "@pennyats/db";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { applications, hashPassword, jobTeam, jobs, notifications, roleIdFor, stages, userOnboarding, users } from "@pennyats/db";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { db, seededUsers } from "./api-helpers";
 
@@ -82,9 +82,9 @@ test("password change rejects the wrong current password, revokes other sessions
 test("stage-move preference suppresses new rows and allows them again when enabled", async ({ browser }) => {
   const { recruiter } = await seededUsers();
   const [recipient] = await db.select({ preferences: users.notificationPreferences }).from(users).where(eq(users.id, recruiter.id));
-  const candidates = await db.select({ appId: applications.id, candidateId: applications.candidateId, jobId: jobs.id, stageId: applications.stageId }).from(applications).innerJoin(jobs, eq(jobs.id, applications.jobId)).where(and(eq(jobs.recruiterId, recruiter.id), eq(applications.status, "active"))).limit(30);
-  const target = candidates[0];
-  expect(target).toBeTruthy();
+  const candidates = await db.select({ appId: applications.id, candidateId: applications.candidateId, jobId: jobs.id, stageId: applications.stageId }).from(applications).innerJoin(jobs, eq(jobs.id, applications.jobId)).innerJoin(jobTeam, and(eq(jobTeam.jobId, jobs.id), eq(jobTeam.userId, recruiter.id))).where(and(isNull(jobs.recruiterId), isNull(jobs.hiringManagerId), eq(jobs.status, "open"), eq(applications.status, "active"))).limit(30);
+  const target = candidates.find((row) => row.stageId !== null);
+  if (!target) throw new Error("Seeded recruiter needs an active application on an open team job.");
   const options = await db.select({ id: stages.id }).from(stages).where(and(eq(stages.jobId, target.jobId), ne(stages.id, target.stageId!))).limit(1);
   expect(options.length).toBeGreaterThan(0);
   const admin = await signIn(browser, "admin@example.com", "pennyats-demo");
