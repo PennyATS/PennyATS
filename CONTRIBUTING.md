@@ -42,6 +42,8 @@ Use a disposable local Postgres database whose name ends in `_test`. For example
 
 Run `pnpm --filter @pennyats/web exec playwright install chromium` once, then `pnpm test:integration`. The test command applies migrations, adds synthetic seed data, starts the app, and checks the sign-in, application, pipeline, and scorecard flow in Chromium. CI uses a temporary Postgres service for the same command. Never point it at a real instance.
 
+Temporary, before launch ([#241](https://github.com/PennyATS/PennyATS/issues/241)): in CI this suite runs nightly, on demand (Actions, CI, Run workflow), and on a pull request that carries the `run-integration` label. Add the label to PRs that touch auth, permissions, the pipeline, or the apply flow, and run the suite locally before opening them.
+
 ## How the project works
 
 - **Postgres only**, through Drizzle. Change `packages/db/src/schema.ts`, run `pnpm db:generate`, and commit the generated migration.
