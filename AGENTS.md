@@ -20,6 +20,10 @@ These are the canonical development workflow rules for Codex, Claude Code, Curso
 
 A task is complete only when its acceptance criteria are satisfied, required verification passes, changes are committed and pushed, its PR is merged, and the issue and project board reflect the result. Do not automatically close a broad parent issue when a PR completes only part of it; reference the parent and track remaining criteria separately.
 
+## Merging
+
+When your PR is ready, enable auto-merge on it (`gh pr merge <number> --auto --merge`) and stop; do not wait for CI or poll it. GitHub merges it when the required checks pass. If the repository has auto-merge turned off, say so in your final message instead of using `--admin` or any other way around the checks, and leave the PR open for the owner. Never merge a PR you have not read, never merge another agent's PR on its behalf, and never bypass a failing check. The browser and database integration suite runs nightly and on PRs labelled `run-integration` (#241): add that label to a PR that touches auth, permissions, the pipeline, or the apply flow.
+
 ## Issue tracking
 
 Create a detailed GitHub issue for every user prompt about this repository, including fixes, features, design changes, questions, and follow-up requests. Create separate issues when one prompt contains distinct requests. Do this before starting implementation whenever GitHub is available.
