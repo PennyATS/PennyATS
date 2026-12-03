@@ -50,4 +50,4 @@ Keep previous key IDs in `PENNYATS_MFA_KEYS` while rotating `PENNYATS_MFA_ACTIVE
 
 MFA enrollment (`mfa_enrolled`), disablement (`mfa_disabled`), recovery-code consumption (`mfa_recovery_code_used`), and recovery-code regeneration (`mfa_recovery_codes_regenerated`) write to the existing `audit_log` table without secrets, QR provisioning URIs, or codes. Row-level security restricts `user_mfa` and `user_recovery_codes` to the owning user or system auth flows. The public demo (`DEMO_MODE=true`) blocks all session and MFA mutations because visitors share its synthetic accounts.
 
-Sessions still expire after 30 days. Organization-wide or role-based MFA enforcement, configurable session/inactivity timeouts, and workspace password policy settings remain open in [#103](https://github.com/PennyATS/PennyATS/issues/103).
+Sessions still expire after 30 days. Organization-wide or role-based MFA enforcement, configurable session/inactivity timeouts, and workspace password policy settings are not built yet and are tracked in [#234](https://github.com/PennyATS/PennyATS/issues/234).
