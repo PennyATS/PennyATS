@@ -212,6 +212,19 @@ export const routes = {
     response: s.TagList,
     audit: { resourceIdFrom: "params" },
   }),
+  getCandidateIntegrity: route({
+    operationId: "getCandidateIntegrity",
+    method: "GET",
+    path: "/candidates/{id}/integrity",
+    tag: "Integrity",
+    summary: "Read a candidate's integrity observations",
+    description:
+      "Observations from the native integrity checks, newest first, with review history and the last 10 check runs. Observations are prompts for a person to look, not conclusions; there is no score. Related records the key's user cannot see are counted but not identified.",
+    scope: "integrity:read",
+    permission: "integrity.view",
+    params: s.IdParams,
+    response: s.CandidateIntegrity,
+  }),
   listNotes: route({
     operationId: "listNotes",
     method: "GET",

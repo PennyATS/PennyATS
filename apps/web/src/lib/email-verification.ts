@@ -18,6 +18,7 @@ import type { SessionUser } from "./auth";
 import { db } from "./db";
 import { asSystem } from "./db-context";
 import { canSeeCandidate } from "./hiring";
+import { saveAuditedSetting } from "./privacy";
 import { can, type Actor } from "./permissions";
 import { sendSmtp, smtpConfigured } from "./smtp";
 import { isEmail } from "./validation";
@@ -204,4 +205,14 @@ export async function requestEmailVerification(
   if (!can(viewer, "integrity.review")) return { ok: false, reason: "forbidden" };
   if (!(await canSeeCandidate(viewer as SessionUser, candidateId))) return { ok: false, reason: "not_found" };
   return sendEmailVerification({ candidateId, requestedBy: viewer.id });
+}
+
+/** Turn the automatic link after a new application on or off. Needs `integrity.configure`; audited. */
+export async function saveEmailVerificationSettings(
+  user: Actor & { id: string },
+  value: EmailVerificationSettings,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!can(user, "integrity.configure")) return { ok: false, error: "You do not have access to change integrity settings." };
+  await saveAuditedSetting(EMAIL_VERIFICATION_SETTINGS_KEY, readEmailVerificationSettings(value), user.id);
+  return { ok: true };
 }

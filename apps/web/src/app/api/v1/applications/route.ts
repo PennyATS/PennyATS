@@ -7,6 +7,7 @@ import { apiAttribution } from "@/lib/api/keys";
 import { routes } from "@/lib/api/routes";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
 import { canSeeCandidate, canSeeJob, startApplication } from "@/lib/hiring";
+import { scheduleIntegrityCheck } from "@/lib/integrity";
 import { deliverDueWebhooks } from "@/lib/webhooks";
 
 export const GET = apiHandler(routes.listApplications, async ({ user, query }) => listApplications(user, query));
@@ -27,6 +28,7 @@ export const POST = apiHandler(routes.createApplication, async ({ user, key, bod
     }),
   );
   if (!result.created || !result.applicationId) throw new ApiError("conflict", "This candidate already has an application for this job.");
+  await scheduleIntegrityCheck(body.candidate_id, "add", { applicationId: result.applicationId, actorId: user.id });
   await sendStageEntryEmail(result.applicationId, null, user.id);
   void deliverDueWebhooks();
   return loadApplication(user, result.applicationId);

@@ -3,13 +3,14 @@
  * All data is synthetic. The data-layer tests call the adapter directly; the hook tests drive the
  * real apply form, the CSV import, and the add-candidate form in a browser.
  */
-import { createHash, randomInt, randomUUID } from "node:crypto";
-import { and, asc, count, eq, getTableColumns, inArray } from "drizzle-orm";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { and, asc, count, desc, eq, getTableColumns, inArray } from "drizzle-orm";
 import {
   activity,
   applications,
   auditLog,
   candidateDocumentFingerprints,
+  candidateEmailVerifications,
   candidates,
   createDb,
   emails,
@@ -40,6 +41,12 @@ import { persistRun, recordFailedRun } from "../../src/lib/integrity/persist";
 import { createLookup } from "../../src/lib/integrity/lookup";
 import { loadSubject } from "../../src/lib/integrity/subject";
 import { asSystem } from "../../src/lib/db-context";
+import {
+  confirmEmailVerification,
+  hashVerificationToken,
+  requestEmailVerification,
+  sendEmailVerification,
+} from "../../src/lib/email-verification";
 import { permissionsForRole, type Permission, type Role } from "../../src/lib/permissions";
 import { deleteCandidates, exportCandidate } from "../../src/lib/privacy";
 
@@ -694,4 +701,101 @@ test("the public apply form fingerprints the resume and logs the submission, and
   expect(application.status).toBe("active");
   expect(application.rejectionReason).toBeNull();
   await expect(page.getByText(/integrity|observation|duplicate/i)).toHaveCount(0);
+});
+
+// ---- PR D: email confirmation, rule settings page ----
+
+test("email confirmation: no SMTP means nothing is sent or stored, and reviewers only may ask", async () => {
+  process.env.SMTP_HOST = ""; // never send real mail from tests
+  const c = await makeCandidate({});
+  expect(await sendEmailVerification({ candidateId: c.id, requestedBy: null })).toEqual({ ok: false, reason: "smtp_off" });
+  expect(await requestEmailVerification(viewer("interviewer"), c.id)).toEqual({ ok: false, reason: "forbidden" });
+  expect(await requestEmailVerification(viewer("executive"), c.id)).toEqual({ ok: false, reason: "forbidden" });
+  expect(await requestEmailVerification(viewer("admin"), c.id)).toEqual({ ok: false, reason: "smtp_off" });
+  expect(await db.select().from(candidateEmailVerifications).where(eq(candidateEmailVerifications.candidateId, c.id))).toHaveLength(0);
+  const status = await loadCandidateIntegrity(viewer("admin"), c.id);
+  expect(status.ok && status.emailVerification).toEqual({ status: "unverified" });
+});
+
+test("email confirmation: the link confirms once from the public page, and never touches the application", async ({ page }) => {
+  const job = await makeJob();
+  const c = await makeCandidate({ job });
+  const [{ email }] = await db.select({ email: candidates.email }).from(candidates).where(eq(candidates.id, c.id));
+  const token = randomBytes(32).toString("base64url");
+  await db.insert(candidateEmailVerifications).values({
+    candidateId: c.id, email: email!, tokenHash: hashVerificationToken(token), expiresAt: new Date(Date.now() + 86_400_000),
+  });
+  const pending = await loadCandidateIntegrity(viewer("admin"), c.id);
+  expect(pending.ok && pending.emailVerification.status).toBe("pending");
+
+  // Opening the page alone does nothing, so a mail scanner cannot use the link.
+  await page.goto(`/verify-email/${token}`);
+  await expect(page.getByRole("heading", { name: "Confirm your email address" })).toBeVisible();
+  expect((await db.select().from(candidateEmailVerifications).where(eq(candidateEmailVerifications.candidateId, c.id)))[0].verifiedAt).toBeNull();
+  await page.getByRole("button", { name: "Confirm my email address" }).click();
+  await expect(page.getByRole("status")).toContainText("confirmed");
+
+  const verified = await loadCandidateIntegrity(viewer("admin"), c.id);
+  expect(verified.ok && verified.emailVerification.status).toBe("verified");
+  // Single use.
+  await page.goto(`/verify-email/${token}`);
+  await page.getByRole("button", { name: "Confirm my email address" }).click();
+  await expect(page.getByRole("alert")).toContainText("already been used");
+  // Junk tokens are refused without a lookup.
+  expect(await confirmEmailVerification("../../etc")).toEqual({ ok: false, reason: "invalid" });
+
+  const [audit] = await db.select().from(auditLog).where(eq(auditLog.action, "email_verified")).orderBy(desc(auditLog.createdAt)).limit(1);
+  expect(audit.data).toEqual({ candidateId: c.id });
+  const [application] = await db.select().from(applications).where(eq(applications.candidateId, c.id));
+  expect(application.status).toBe("active");
+  expect(await findingsFor(c.id)).toHaveLength(0);
+
+  const exported = await exportCandidate(c.id);
+  const verifications = (exported as { integrity?: { emailVerifications?: unknown[] } }).integrity?.emailVerifications;
+  expect(verifications).toHaveLength(1);
+  expect(JSON.stringify(verifications)).not.toContain(hashVerificationToken(token));
+});
+
+test("email confirmation: an expired link, or one for an address the candidate no longer has, does nothing", async () => {
+  const c = await makeCandidate({});
+  const [{ email }] = await db.select({ email: candidates.email }).from(candidates).where(eq(candidates.id, c.id));
+  const expired = randomBytes(32).toString("base64url");
+  const changed = randomBytes(32).toString("base64url");
+  await db.insert(candidateEmailVerifications).values([
+    { candidateId: c.id, email: email!, tokenHash: hashVerificationToken(expired), expiresAt: new Date(Date.now() - 1000) },
+    { candidateId: c.id, email: `old-${suffix}@example.com`, tokenHash: hashVerificationToken(changed), expiresAt: new Date(Date.now() + 86_400_000) },
+  ]);
+  expect(await confirmEmailVerification(expired)).toEqual({ ok: false, reason: "expired" });
+  expect(await confirmEmailVerification(changed)).toEqual({ ok: false, reason: "changed" });
+  const rows = await db.select().from(candidateEmailVerifications).where(eq(candidateEmailVerifications.candidateId, c.id));
+  expect(rows.every((r) => r.verifiedAt === null)).toBe(true);
+  // Deleting the candidate removes their links.
+  expect(await deleteCandidates([c.id], { actorId: null, reason: "test", action: "candidate_deleted" })).toBe(1);
+  expect(await db.select().from(candidateEmailVerifications).where(eq(candidateEmailVerifications.candidateId, c.id))).toHaveLength(0);
+});
+
+test("the integrity settings page saves rule settings for admins and is hidden from recruiters", async ({ page }) => {
+  await db.delete(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
+  await signIn(page, "recruiter@example.com");
+  const denied = await page.goto("/settings/integrity");
+  expect(denied?.status()).toBe(404);
+
+  await page.context().clearCookies();
+  await signIn(page, "admin@example.com");
+  await page.goto("/settings/integrity");
+  await expect(page.getByRole("heading", { name: "Integrity", level: 1 })).toBeVisible();
+  await page.getByRole("checkbox", { name: /Phone number also appears/ }).uncheck();
+  await page.getByLabel("Applications per email in the window").fill("12");
+  await page.getByRole("button", { name: "Save checks" }).click();
+  await expect(page.getByRole("status")).toContainText("Saved");
+
+  const [row] = await db.select().from(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
+  expect(row.value).toEqual({ "phone.shared": { enabled: false }, "submission.rate": { params: { perEmailMax: 12 } } });
+  const [audit] = await db.select().from(auditLog).where(eq(auditLog.action, "integrity_config_changed")).orderBy(desc(auditLog.createdAt)).limit(1);
+  expect(audit.actorType).toBe("user");
+  // The saved form renders back as saved.
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: /Phone number also appears/ })).not.toBeChecked();
+  await expect(page.getByLabel("Applications per email in the window")).toHaveValue("12");
+  await db.delete(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
 });

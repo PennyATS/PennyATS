@@ -32,10 +32,15 @@ export const SCOPES = [
   "reports:read",
   "templates:read",
   "emails:send",
+  "integrity:read",
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
-export const READ_SCOPES: readonly Scope[] = SCOPES.filter((s) => s.endsWith(":read"));
+/**
+ * Read scopes ticked by default on the new-key form. Integrity observations are left out: they
+ * are sensitive and should be granted on purpose.
+ */
+export const READ_SCOPES: readonly Scope[] = SCOPES.filter((s) => s.endsWith(":read") && s !== "integrity:read");
 
 export const SCOPE_DESCRIPTIONS: Record<Scope, string> = {
   "jobs:read": "List and view jobs the key's user can see",
@@ -58,6 +63,7 @@ export const SCOPE_DESCRIPTIONS: Record<Scope, string> = {
   "reports:read": "Run reports",
   "templates:read": "List email templates and draft emails from them",
   "emails:send": "Send template emails to candidates",
+  "integrity:read": "Read integrity observations and email confirmation status for candidates the key's user can see",
 };
 
 export function isScope(value: unknown): value is Scope {
@@ -100,6 +106,7 @@ export const SCOPE_PERMISSIONS: Record<Scope, readonly Permission[]> = {
   "reports:read": ["reports.view"],
   "templates:read": ["templates.view"],
   "emails:send": ["email.send"],
+  "integrity:read": ["integrity.view"],
 };
 
 export type AccessDecision = { ok: true } | { ok: false; code: "missing_scope" | "forbidden"; message: string };

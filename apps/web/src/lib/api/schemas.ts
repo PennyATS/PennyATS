@@ -212,6 +212,50 @@ export const Note = named(
 export const NotePage = page(Note);
 export const CreateNote = z.strictObject({ body: text(10_000) });
 
+/* ---------- Candidate integrity ---------- */
+
+export const IntegrityFinding = named(
+  "IntegrityFinding",
+  z.object({
+    id: Id,
+    rule_id: z.string(),
+    rule_version: z.number().int(),
+    severity: z.enum(["info", "needs_review"]).describe("There is no score. `needs_review` asks a person to look; nothing is decided automatically."),
+    status: z.enum(["open", "reviewed", "dismissed", "resolved", "not_observed"]),
+    title: z.string(),
+    explanation: z.string(),
+    first_seen_at: Timestamp,
+    last_seen_at: Timestamp,
+    related_candidate_ids: z.array(Id).describe("Other records this observation points at that the key's user can see."),
+    hidden_related_count: z.number().int().describe("Related records the key's user cannot see. They are counted, never identified."),
+    reviews: z.array(z.object({ action: z.enum(["reviewed", "dismissed", "resolved", "reopened"]), note: z.string().nullable(), created_at: Timestamp })),
+  }),
+  "An observation for a person to review. It never rejects, moves, or contacts anyone.",
+);
+
+export const CandidateIntegrity = named(
+  "CandidateIntegrity",
+  z.object({
+    candidate_id: Id,
+    never_checked: z.boolean(),
+    last_run_incomplete: z.boolean().describe("True when the latest check could not fully run. Never read that as clean."),
+    email_verification: z.object({
+      status: z.enum(["verified", "pending", "unverified"]).describe("A neutral status. Unverified is not an observation."),
+      verified_at: Timestamp.nullable(),
+    }),
+    findings: z.array(IntegrityFinding),
+    runs: z.array(
+      z.object({
+        trigger: z.string(),
+        status: z.enum(["completed", "partial", "failed"]),
+        error_code: z.string().nullable(),
+        findings_observed: z.number().int(),
+        started_at: Timestamp,
+      }),
+    ),
+  }),
+);
+
 /* ---------- Applications ---------- */
 
 export const ApplicationsQuery = PageQuery.extend({
