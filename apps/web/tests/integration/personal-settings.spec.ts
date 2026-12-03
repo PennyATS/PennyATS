@@ -67,12 +67,12 @@ test("password change rejects the wrong current password, revokes other sessions
   try {
     await current.goto("/settings/security");
     await current.getByLabel("Current password").first().fill("wrong-password");
-    await current.getByLabel("New password").fill(nextPassword);
+    await current.getByLabel("New password *", { exact: true }).fill(nextPassword);
     await current.getByLabel("Confirm new password").fill(nextPassword);
     await current.getByRole("button", { name: "Change password" }).click();
     await expect(current.getByRole("alert").first()).toContainText("Current password is incorrect");
     await current.getByLabel("Current password").first().fill(initialPassword);
-    await current.getByLabel("New password").fill(nextPassword);
+    await current.getByLabel("New password *", { exact: true }).fill(nextPassword);
     await current.getByLabel("Confirm new password").fill(nextPassword);
     await current.getByRole("button", { name: "Change password" }).click();
     await expect(current.getByRole("status").first()).toContainText("Password changed");
