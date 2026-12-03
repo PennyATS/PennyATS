@@ -21,6 +21,14 @@
   --error-text: #991b1b;
   --error-bg: #fef2f2;
   --error-border: #fecaca;
+  --avatar-sage-bg: #d9eee2;
+  --avatar-sage-text: #14533b;
+  --avatar-blue-bg: #dbeafe;
+  --avatar-blue-text: #1e3a8a;
+  --avatar-plum-bg: #f3e8ff;
+  --avatar-plum-text: #581c87;
+  --avatar-amber-bg: #fef3c7;
+  --avatar-amber-text: #78350f;
 }
 
 :root[data-theme="dark"] {
@@ -44,7 +52,20 @@
   --error-text: #ffaaaa;
   --error-bg: #482424;
   --error-border: #9d4d4d;
+  --avatar-sage-bg: #184b37;
+  --avatar-sage-text: #e1f5e9;
+  --avatar-blue-bg: #1e3a6b;
+  --avatar-blue-text: #dbeafe;
+  --avatar-plum-bg: #4c2864;
+  --avatar-plum-text: #f3e8ff;
+  --avatar-amber-bg: #65440d;
+  --avatar-amber-text: #fff0bc;
 }
+
+.avatar-initials { background: var(--avatar-sage-bg); color: var(--avatar-sage-text); }
+.avatar-initials[data-avatar-color="blue"] { background: var(--avatar-blue-bg); color: var(--avatar-blue-text); }
+.avatar-initials[data-avatar-color="plum"] { background: var(--avatar-plum-bg); color: var(--avatar-plum-text); }
+.avatar-initials[data-avatar-color="amber"] { background: var(--avatar-amber-bg); color: var(--avatar-amber-text); }
 
 body {
   background: var(--bg);

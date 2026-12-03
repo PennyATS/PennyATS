@@ -86,7 +86,7 @@ export async function lookupApiKey(token: string, now: Date = new Date()): Promi
   const [row] = await db()
     .select({
       key: apiKeys,
-      user: { id: users.id, email: users.email, name: users.name, role: roles.key, active: users.active },
+      user: { id: users.id, email: users.email, name: users.name, timeZone: users.timeZone, avatarColor: users.avatarColor, role: roles.key, active: users.active },
       roleRow: { key: roles.key, name: roles.name, isSystem: roles.isSystem, permissions: roles.permissions },
     })
     .from(apiKeys)
@@ -108,6 +108,6 @@ export async function lookupApiKey(token: string, now: Date = new Date()): Promi
   return {
     ok: true,
     key,
-    user: { id: row.user.id, email: row.user.email, name: row.user.name, role: row.user.role, roleName: row.roleRow.name, permissions, jobPermissions: await loadJobPermissions(row.user.id) },
+    user: { id: row.user.id, email: row.user.email, name: row.user.name, timeZone: row.user.timeZone, avatarColor: row.user.avatarColor, role: row.user.role, roleName: row.roleRow.name, permissions, jobPermissions: await loadJobPermissions(row.user.id) },
   };
 }

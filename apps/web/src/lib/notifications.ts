@@ -2,11 +2,12 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { applications, candidates, interviews, jobTeam, jobs, notifications, roles, users, type Db } from "@pennyats/db";
 import { db } from "./db";
 import { roleKeysWith } from "./roles";
+import { filterPreferredNotifications, normalizePreferences, type NotificationKind } from "./personal-settings";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Executor = Db | Tx;
 
-export type NotificationKind = "application" | "stage_changed" | "interview_assigned";
+export type { NotificationKind } from "./personal-settings";
 
 type NewNotification = {
   userId: string;
@@ -26,7 +27,11 @@ export async function notify(ex: Executor, actorId: string | null, rows: NewNoti
     return true;
   });
   if (values.length === 0) return;
-  await ex.insert(notifications).values(values.map((v) => ({ ...v, interviewId: v.interviewId ?? null, actorId, data: v.data ?? {} })));
+  const recipients = await ex.select({ id: users.id, preferences: users.notificationPreferences }).from(users).where(inArray(users.id, [...new Set(values.map((v) => v.userId))]));
+  const preferences = new Map(recipients.map((r) => [r.id, normalizePreferences(r.preferences)]));
+  const allowed = filterPreferredNotifications(values, preferences);
+  if (allowed.length === 0) return;
+  await ex.insert(notifications).values(allowed.map((v) => ({ ...v, interviewId: v.interviewId ?? null, actorId, data: v.data ?? {} })));
 }
 
 /**

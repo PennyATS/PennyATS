@@ -1,10 +1,11 @@
 "use server";
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { auditLog, mfaChallenges, userMfa, userRecoveryCodes, users, verifyPassword } from "@pennyats/db";
+import { auditLog, hashPassword, mfaChallenges, sessions, userMfa, userRecoveryCodes, users, verifyPassword } from "@pennyats/db";
 import {
   currentSessionReauthenticatedAt,
+  currentSessionId,
   markCurrentSessionReauthenticated,
   requireUser,
 } from "@/lib/auth";
@@ -22,6 +23,8 @@ import {
 import { verifyUserMfaFactorTx } from "@/lib/mfa-service";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
+import { readPassword } from "@/lib/password";
+import type { FormState } from "@/components/form";
 import { field } from "@/lib/validation";
 
 export type SecurityActionState =
@@ -35,6 +38,33 @@ export type SecurityActionState =
 
 const mfaSettingsLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60 * 1000 });
 const reauthLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60 * 1000 });
+
+export async function changePasswordAction(_: FormState, form: FormData): Promise<FormState> {
+  const user = await requireUser();
+  if (isDemoMode()) return { error: DEMO_BLOCKED };
+  const currentPassword = form.get("currentPassword");
+  if (typeof currentPassword !== "string" || !currentPassword) return { error: "Enter your current password." };
+  if (!reauthLimiter(`${await clientIp()}:${user.id}`)) return { error: "Too many attempts. Try again in 15 minutes." };
+  const next = readPassword(form);
+  if ("error" in next) return next;
+  const currentSession = await currentSessionId();
+  if (!currentSession) return { error: "Sign in again and retry." };
+  const [row] = await db().select({ hash: users.passwordHash }).from(users).where(eq(users.id, user.id));
+  if (!row?.hash || !(await verifyPassword(currentPassword, row.hash))) return { error: "Current password is incorrect." };
+  const priorHash = row.hash;
+  const hash = await hashPassword(next.password);
+  const changed = await db().transaction(async (tx) => {
+    const updated = await tx.update(users).set({ passwordHash: hash }).where(and(eq(users.id, user.id), eq(users.passwordHash, priorHash))).returning({ id: users.id });
+    if (!updated.length) return false;
+    await tx.delete(sessions).where(and(eq(sessions.userId, user.id), ne(sessions.id, currentSession)));
+    await tx.update(sessions).set({ reauthenticatedAt: new Date() }).where(and(eq(sessions.userId, user.id), eq(sessions.id, currentSession)));
+    await tx.insert(auditLog).values({ action: "password_changed", actorId: user.id, data: {} });
+    return true;
+  });
+  if (!changed) return { error: "Your password changed in another session. Sign in again and retry." };
+  revalidatePath("/settings/security");
+  return { message: "Password changed. Other sessions were signed out." };
+}
 
 const DUMMY_HASH =
   "scrypt$32768$8$1$AAAAAAAAAAAAAAAAAAAAAA==$" + Buffer.alloc(64).toString("base64");

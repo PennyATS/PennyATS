@@ -227,7 +227,7 @@ jobs:
   integration:
     name: Browser and database integration
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:18
@@ -259,6 +259,9 @@ jobs:
       - name: Install Chromium
         run: pnpm --filter @pennyats/web exec playwright install --with-deps chromium
 
+      - name: Verify personal settings browser flow
+        run: pnpm test:integration personal-settings.spec.ts
+
       - name: Run browser and database flow
         run: pnpm test:integration
         env:
@@ -267,6 +270,10 @@ jobs:
           # 16 GB; 12 GB keeps one server for the whole suite. Moving CI to a production build
           # would avoid this but needs the login rate limit handled first.
           NODE_OPTIONS: --max-old-space-size=12288
+      - name: Verify personal settings are blocked in demo mode
+        run: pnpm --filter @pennyats/web exec playwright test personal-settings-demo.spec.ts
+        env:
+          DEMO_MODE: "true"
 
       - name: Publish security test results
         if: always()

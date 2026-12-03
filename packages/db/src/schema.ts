@@ -61,6 +61,13 @@ export const users = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     email: text("email").notNull(),
     name: text("name").notNull(),
+    title: text("title"),
+    timeZone: text("time_zone"),
+    avatarColor: text("avatar_color").notNull().default("sage"),
+    notificationPreferences: jsonb("notification_preferences").$type<Record<string, boolean>>().notNull().default({}),
+    pendingEmail: text("pending_email"),
+    pendingEmailTokenHash: text("pending_email_token_hash"),
+    pendingEmailExpiresAt: timestamp("pending_email_expires_at", { withTimezone: true }),
     passwordHash: text("password_hash"),
     roleId: uuid("role_id")
       .notNull()
