@@ -124,11 +124,12 @@ test("T3 a wrong password does not sign in and does not say which part was wrong
   expect(text).not.toContain("unknown email");
 });
 
-test("T4 role checks: an interviewer gets 404 for admin and recruiter pages and other jobs", async ({ browser }) => {
+test("T4 role checks: an interviewer gets 403 for admin and recruiter pages and 404 for other jobs", async ({ browser }) => {
   const people = await seededUsers();
   const page = await signIn(browser, "dana.interviewer@example.com");
   for (const url of ["/settings/users", "/settings/privacy", "/settings/api", "/settings/ai", "/jobs/new", "/reports", "/templates"]) {
-    expect((await page.request.get(url)).status(), url).toBe(404);
+    // Missing a permission: 403 and the "You don't have access" page (#105).
+    expect((await page.request.get(url)).status(), url).toBe(403);
   }
   const [other] = await db.select({ id: jobs.id }).from(jobs).where(notInArray(jobs.id, people.interviewerJobIds)).limit(1);
   expect((await page.request.get(`/jobs/${other.id}`)).status()).toBe(404);

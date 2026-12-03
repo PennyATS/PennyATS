@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { and, count, eq, inArray } from "drizzle-orm";
 import { applications, stages } from "@pennyats/db";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { homeLayoutFor, homeRedirect } from "@/lib/home-layout";
 import { db } from "@/lib/db";
 import { visibleJobIds } from "@/lib/hiring";
 import { can } from "@/lib/permissions";
@@ -76,6 +78,9 @@ function RowsTable({ rows, label, valueLabel, total, totalLabel }: { rows: Widge
 
 export default async function Home() {
   const user = await requireUser();
+  // Executives see summaries, not individual candidates: their Home is the executive dashboard (#105).
+  const elsewhere = homeRedirect(user.permissions);
+  if (elsewhere) redirect(elsewhere);
   const manage = can(user, "jobs.create");
   const ids = await visibleJobIds(user);
   const [work, team, stageCounts, savedLayout] = await Promise.all([
@@ -220,6 +225,7 @@ export default async function Home() {
   return (
     <HomeDashboard
       saved={savedLayout}
+      roleDefault={homeLayoutFor(user.permissions)}
       widgets={widgets}
       heading={
         <div>

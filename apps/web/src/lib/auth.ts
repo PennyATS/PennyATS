@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
-import { notFound, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { and, eq, gt, lt } from "drizzle-orm";
 import { applications, interviews, mfaChallenges, roles, sessions, users } from "@pennyats/db";
@@ -129,12 +129,14 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
 
 /**
  * Use at the top of every protected page and server action.
- * Signed out: redirect to /login. Missing the permission: 404, so pages don't reveal they exist.
+ * Signed out: redirect to /login. Missing the permission: 403 with the "You don't have access"
+ * page (`app/forbidden.tsx`, #105), which says who to ask. Records someone can't see (a job or
+ * candidate outside their scope) still answer 404, so their existence isn't revealed.
  */
 export async function requireUser(permission?: Permission): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (permission && !can(user, permission)) notFound();
+  if (permission && !can(user, permission)) forbidden();
   return user;
 }
 

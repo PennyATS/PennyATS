@@ -70,6 +70,7 @@ export function Field({
   defaultValue,
   autoComplete,
   placeholder,
+  list,
 }: {
   id?: string;
   label: string;
@@ -79,6 +80,8 @@ export function Field({
   defaultValue?: string | null;
   autoComplete?: string;
   placeholder?: string;
+  /** Suggestions from a `<datalist>` with this id. */
+  list?: string;
 }) {
   return (
     <div>
@@ -94,6 +97,7 @@ export function Field({
         defaultValue={defaultValue ?? undefined}
         autoComplete={autoComplete}
         placeholder={placeholder}
+        list={list}
         className="input"
       />
     </div>

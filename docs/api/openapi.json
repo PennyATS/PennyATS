@@ -5467,7 +5467,7 @@
           "reason": {
             "type": "string",
             "maxLength": 500,
-            "description": "Required to reject: one of \"Does not meet minimum qualifications\", \"Not enough relevant experience\", \"Technical skills gap\", \"Did not pass assessment\", \"Communication\", \"Values or team alignment\", \"Overqualified\", \"Work authorization or eligibility\", \"Location or relocation mismatch\", \"Compensation mismatch\", \"Potentially fraudulent application\", \"Duplicate application\", \"Unresponsive\", \"Candidate withdrew interest\", \"Accepted another offer\", \"Hired another candidate\", \"Position filled\", \"Position closed or on hold\", \"Other\". Free text for withdrawn."
+            "description": "Required to reject: one of the workspace's rejection reasons (Settings > Organization; a wrong one returns them in `error.details.allowed_reasons`). The built-in list is \"Does not meet minimum qualifications\", \"Not enough relevant experience\", \"Technical skills gap\", \"Did not pass assessment\", \"Communication\", \"Values or team alignment\", \"Overqualified\", \"Work authorization or eligibility\", \"Location or relocation mismatch\", \"Compensation mismatch\", \"Potentially fraudulent application\", \"Duplicate application\", \"Unresponsive\", \"Candidate withdrew interest\", \"Accepted another offer\", \"Hired another candidate\", \"Position filled\", \"Position closed or on hold\", \"Other\". Free text for withdrawn."
           },
           "note": {
             "type": "string",

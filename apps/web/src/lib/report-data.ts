@@ -3,6 +3,8 @@ import { activity, applications, candidates, careersFunnelEvents, jobs, scorecar
 import { withScorecardFacts } from "./db-context";
 import { tallyCareersFunnel } from "./careers-funnel";
 import { db } from "./db";
+import { getRejectionReasons } from "./org-lists-data";
+import { REJECTION_REASONS } from "./candidate-review";
 import { periodStart, type Period, type ReportApp, type ReportInput } from "./reports";
 
 /**
@@ -83,5 +85,7 @@ export async function loadReportInput(jobId: string | null, period: Period, scop
     stages: stageRows,
     cards: cardRows,
     applyFunnel: tallyCareersFunnel(funnelRows.map((r) => ({ kind: r.kind, count: Number(r.count) }))),
+    // The workspace's reasons plus the built-in ones, so older rejections still group (#100).
+    rejectionReasonList: [...new Set([...(await getRejectionReasons()), ...REJECTION_REASONS])],
   };
 }

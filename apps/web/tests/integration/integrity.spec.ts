@@ -788,7 +788,7 @@ test("the integrity settings page saves rule settings for admins and is hidden f
   await db.delete(settings).where(eq(settings.key, INTEGRITY_SETTINGS_KEY));
   await signIn(page, "recruiter@example.com");
   const denied = await page.goto("/settings/integrity");
-  expect(denied?.status()).toBe(404);
+  expect(denied?.status()).toBe(403);
 
   await page.context().clearCookies();
   await signIn(page, "admin@example.com");

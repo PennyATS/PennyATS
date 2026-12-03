@@ -1,7 +1,8 @@
 /** Job creation helpers shared by the job form actions and the public API. */
 import { and, eq, inArray, like, max, or } from "drizzle-orm";
 import { teamRoleForJobField } from "./permissions";
-import { auditLog, DEFAULT_STAGES, jobTeam, jobs, stages, users, type Db } from "@pennyats/db";
+import { auditLog, jobTeam, jobs, stages, users, type Db } from "@pennyats/db";
+import { getOrgLists } from "./org-lists-data";
 import { db } from "./db";
 import { slugify } from "./validation";
 
@@ -44,15 +45,16 @@ export async function addPeopleToTeam(
   }
 }
 
-/** Insert a job with the default pipeline stages. Callers validate and check people first. */
+/** Insert a job with the workspace's default pipeline stages (#100). Callers validate and check people first. */
 export async function createJob(
   values: Omit<typeof jobs.$inferInsert, "slug" | "createdBy"> & { title: string },
   createdBy: string,
 ): Promise<string> {
   const slug = await uniqueSlug(values.title);
+  const { defaultStages } = await getOrgLists();
   return db().transaction(async (tx: Tx) => {
     const [job] = await tx.insert(jobs).values({ ...values, slug, createdBy }).returning({ id: jobs.id });
-    await tx.insert(stages).values(DEFAULT_STAGES.map((name, position) => ({ jobId: job.id, name, position })));
+    await tx.insert(stages).values(defaultStages.map((name, position) => ({ jobId: job.id, name, position })));
     await addPeopleToTeam(tx, job.id, values);
     if (values.confidential) {
       await tx.insert(auditLog).values({

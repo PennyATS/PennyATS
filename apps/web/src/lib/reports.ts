@@ -169,12 +169,12 @@ export function sources(apps: ReportApp[], events: ReportEvent[]): SourceRow[] {
 }
 
 /** Rejection reasons, grouped case-insensitively, most common first. */
-export function rejectionReasons(apps: ReportApp[]): { reason: string; count: number }[] {
+export function rejectionReasons(apps: ReportApp[], reasonList?: readonly string[]): { reason: string; count: number }[] {
   const rows = new Map<string, { reason: string; count: number }>();
   for (const app of apps) {
     if (app.status !== "rejected") continue;
     // A note after the standard reason ("Reason — note") doesn't split the group.
-    const text = app.rejectionReason?.trim() ? rejectionReasonKey(app.rejectionReason.trim()) : "";
+    const text = app.rejectionReason?.trim() ? rejectionReasonKey(app.rejectionReason.trim(), reasonList) : "";
     const key = text ? text.toLowerCase() : "";
     const row = rows.get(key) ?? { reason: text || "No reason given", count: 0 };
     row.count += 1;
@@ -258,6 +258,8 @@ export type ReportInput = {
   cards: ReportCard[];
   /** Careers-page views / starts / submits in the same period (and job filter). */
   applyFunnel: CareersFunnelCounts;
+  /** Standard rejection reasons, for grouping "Reason — note" (#100). Defaults to the built-in list. */
+  rejectionReasonList?: readonly string[];
 };
 
 export const REPORT_TABLES = ["funnel", "jobs", "trend", "stages", "sources", "reasons", "interviewers", "apply"] as const;
@@ -324,7 +326,7 @@ export function reportTables(input: ReportInput): Partial<Record<ReportTableId, 
   };
   tables.reasons = {
     head: ["Reason", "Count"],
-    rows: rejectionReasons(apps).map((r) => [r.reason, r.count]),
+    rows: rejectionReasons(apps, input.rejectionReasonList).map((r) => [r.reason, r.count]),
   };
 
   const byAuthor = new Map<string, number[]>();

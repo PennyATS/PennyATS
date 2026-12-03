@@ -37,6 +37,11 @@ export function mergeTags(existing: readonly string[], added: readonly string[])
 
 /* ---------- Rejection reasons ---------- */
 
+/*
+ * The built-in list. A workspace can replace it on Settings > Organization (#100); read the
+ * workspace's list with `getRejectionReasons` / `getOrgLists` and pass it to the helpers below.
+ */
+
 export const REJECTION_REASON_GROUPS = [
   {
     label: "Qualifications",
@@ -78,16 +83,16 @@ export const REJECTION_REASONS: readonly string[] = REJECTION_REASON_GROUPS.flat
  * Stored reason text: the standard reason, plus the note after an em dash when given.
  * Returns null when the reason isn't one of the standard ones.
  */
-export function rejectionReasonText(reason: string | null, note: string | null): string | null {
-  if (!reason || !REJECTION_REASONS.includes(reason)) return null;
+export function rejectionReasonText(reason: string | null, note: string | null, reasons: readonly string[] = REJECTION_REASONS): string | null {
+  if (!reason || !reasons.includes(reason)) return null;
   const trimmed = note?.trim();
   return trimmed ? `${reason} — ${trimmed}` : reason;
 }
 
 /** The standard reason part of a stored reason, for grouping in reports. Free text stays as is. */
-export function rejectionReasonKey(stored: string): string {
+export function rejectionReasonKey(stored: string, reasons: readonly string[] = REJECTION_REASONS): string {
   const [head] = stored.split(" — ");
-  return REJECTION_REASONS.includes(head) ? head : stored;
+  return reasons.includes(head) ? head : stored;
 }
 
 /* ---------- Dashboard pipeline snapshot ---------- */

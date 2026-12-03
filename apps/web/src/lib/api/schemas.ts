@@ -274,7 +274,7 @@ export const SetStatus = named(
       .string()
       .max(500)
       .optional()
-      .describe(`Required to reject: one of ${REJECTION_REASONS.map((r) => `"${r}"`).join(", ")}. Free text for withdrawn.`),
+      .describe(`Required to reject: one of the workspace's rejection reasons (Settings > Organization; a wrong one returns them in \`error.details.allowed_reasons\`). The built-in list is ${REJECTION_REASONS.map((r) => `"${r}"`).join(", ")}. Free text for withdrawn.`),
     note: z.string().max(400).optional().describe("Optional note stored with a rejection reason."),
   }),
 );

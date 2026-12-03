@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { activity, applications, auditLog, candidates, jobTeam, jobs, notes, stages } from "@pennyats/db";
+import { activity, applications, auditLog, candidates, jobTeam, jobs, notes, settings, stages } from "@pennyats/db";
 import { expect, test } from "@playwright/test";
 import { exportCandidate } from "../../src/lib/privacy";
 import { routes, type RouteName } from "../../src/lib/api/routes";
@@ -270,6 +270,21 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
     expect((await call(recruiter, "moveApplication", { params: { id: second.body.id }, body: { stage_id: otherJobStage.id } })).status).toBe(422);
     const reopened = await call(recruiter, "setApplicationStatus", { params: { id: second.body.id }, body: { status: "active" } });
     expect(reopened.body.status).toBe("active");
+
+    // Workspace rejection reasons (#100) replace the built-in list for the API too.
+    const workspaceReason = `Workspace reason ${randomUUID().slice(0, 6)}`;
+    await db.insert(settings).values({ key: "org_rejection_reasons", value: [{ label: "Ours", reasons: [workspaceReason] }] })
+      .onConflictDoUpdate({ target: settings.key, set: { value: [{ label: "Ours", reasons: [workspaceReason] }] } });
+    try {
+      const builtIn = await call(recruiter, "setApplicationStatus", { params: { id: second.body.id }, body: { status: "rejected", reason: REJECTION_REASONS[0] } });
+      expect(builtIn.status).toBe(400);
+      expect(builtIn.body.error.details.allowed_reasons).toEqual([workspaceReason]);
+      const custom = await call(recruiter, "setApplicationStatus", { params: { id: second.body.id }, body: { status: "rejected", reason: workspaceReason } });
+      expect(custom.body.rejection_reason).toContain(workspaceReason);
+      expect((await call(recruiter, "setApplicationStatus", { params: { id: second.body.id }, body: { status: "active" } })).body.status).toBe("active");
+    } finally {
+      await db.delete(settings).where(eq(settings.key, "org_rejection_reasons"));
+    }
     expect(reopened.body.rejection_reason).toBeNull();
     await denied("setApplicationStatus", { params: { id: second.body.id }, body: { status: "withdrawn" } });
   });

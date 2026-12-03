@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
-import { isDefaultLayout, parseHomeLayout } from "@/lib/home-layout";
+import { homeLayoutFor, isDefaultLayout, parseHomeLayout } from "@/lib/home-layout";
 import { setHomeLayout } from "@/lib/onboarding";
 
 export type SaveHomeResult = { ok: true } | { ok: false; error: string };
@@ -18,7 +18,7 @@ export async function saveHomeLayoutAction(raw: unknown): Promise<SaveHomeResult
   } else {
     const layout = parseHomeLayout(raw);
     if (!layout) return { ok: false, error: "That layout couldn't be saved. Try again, or reset to the default." };
-    await setHomeLayout(user.id, isDefaultLayout(layout) ? null : layout);
+    await setHomeLayout(user.id, isDefaultLayout(layout, homeLayoutFor(user.permissions)) ? null : layout);
   }
   revalidatePath("/");
   return { ok: true };
