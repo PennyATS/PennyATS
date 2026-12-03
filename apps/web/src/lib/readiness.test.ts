@@ -71,3 +71,27 @@ test("backup and jobs freshness fail closed when age limits are set", async () =
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("backup readiness reads JSON status, failed runs, and restore verification age", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "pennyats-ready-"));
+  try {
+    const status = path.join(dir, "status.json");
+    const env = { PENNYATS_BACKUP_MAX_AGE_HOURS: "24", PENNYATS_BACKUP_STATUS_FILE: status };
+    const now = new Date().toISOString();
+    const old = new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString();
+    await writeFile(status, JSON.stringify({ lastSuccessAt: now }));
+    await defaultBackupCheck(env);
+    await writeFile(status, JSON.stringify({ lastSuccessAt: old, lastFailureAt: now }));
+    await assert.rejects(() => defaultBackupCheck(env));
+    await writeFile(status, JSON.stringify({ lastSuccessAt: new Date(Date.now() - 1000).toISOString(), lastFailureAt: now, lastFailureCode: "dump_failed" }));
+    await assert.rejects(() => defaultBackupCheck(env), /last run failed/);
+    await writeFile(status, JSON.stringify({ lastSuccessAt: now }));
+    await assert.rejects(() => defaultBackupCheck({ ...env, PENNYATS_BACKUP_VERIFY_MAX_AGE_HOURS: "200" }), /never verified/);
+    await writeFile(status, JSON.stringify({ lastSuccessAt: now, lastVerifiedRestoreAt: now }));
+    await defaultBackupCheck({ ...env, PENNYATS_BACKUP_VERIFY_MAX_AGE_HOURS: "200" });
+    await writeFile(status, "not json {");
+    await assert.rejects(() => defaultBackupCheck(env));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

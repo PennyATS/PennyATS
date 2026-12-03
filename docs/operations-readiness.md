@@ -30,7 +30,7 @@ Provider-neutral liveness and readiness for [#179](https://github.com/PennyATS/P
 - **database**: `select 1` through the app database connection.
 - **storage**: private write/read/delete probe on the configured local or S3 backend.
 - **scanner**: `off` / `builtin` always pass. `command` mode requires `PENNYATS_MALWARE_SCAN_COMMAND`; missing absolute binaries fail only when `PENNYATS_MALWARE_SCAN_ON_UNAVAILABLE=fail-closed`.
-- **backup**: optional. When `PENNYATS_BACKUP_MAX_AGE_HOURS` is set, `PENNYATS_BACKUP_STATUS_FILE` must contain an ISO timestamp newer than that age. `pnpm backup:verify` refreshes the file when configured.
+- **backup**: optional. When `PENNYATS_BACKUP_MAX_AGE_HOURS` is set, `PENNYATS_BACKUP_STATUS_FILE` must show a success newer than that age and the latest run must not have failed. `pnpm backup:capture` writes the JSON status (see [backup recovery](backup-recovery.md)); a file holding one ISO timestamp is still accepted, and `pnpm backup:verify` refreshes it only in that legacy form. Set `PENNYATS_BACKUP_VERIFY_MAX_AGE_HOURS` to also require a recent `pnpm backup:restore-check`.
 - **jobs**: optional. When `PENNYATS_JOBS_MAX_AGE_HOURS` is set, `PENNYATS_JOBS_STATUS_FILE` must be fresh. `pnpm webhooks:deliver` refreshes the file when configured. Point other cron scripts at the same file if you want a shared heartbeat.
 
 Unset age limits leave backup/jobs checks green so single-node demos stay simple.
