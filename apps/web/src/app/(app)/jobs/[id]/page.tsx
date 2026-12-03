@@ -11,6 +11,8 @@ import { can } from "@/lib/permissions";
 import { loadReportInput } from "@/lib/report-data";
 import { reportTables } from "@/lib/reports";
 import { RECOMMENDATION_LABELS, summarize, type Recommendation } from "@/lib/scorecards";
+import { BarChart, ChartToggle, LineChart } from "@/components/charts";
+import { shortDateLabel } from "@/lib/charts";
 import { moveCardAction } from "../actions";
 import { Board, type BoardCard } from "./board";
 
@@ -205,7 +207,7 @@ export default async function JobPage({
             ].map((stat) => (
               <div key={stat.label} className="card">
                 <div className="muted text-xs">{stat.label}</div>
-                <div className="mt-1 text-2xl font-semibold">{stat.value}</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums">{stat.value}</div>
               </div>
             ))}
           </section>
@@ -253,54 +255,87 @@ export default async function JobPage({
           </section>
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <section className="card" aria-labelledby="funnel-title">
-              <div className="card-header">
+            <section className="report-section relative !p-5" aria-labelledby="funnel-title">
+              <div className="card-header pr-20">
                 <h2 id="funnel-title" className="card-title">Funnel</h2>
                 <p className="card-note">Applicants who reached each stage or a later one, all time.</p>
               </div>
               {rows.length === 0 ? (
                 <p className="muted text-sm">No applicants yet.</p>
               ) : (
-                <ul className="space-y-2 text-sm">
-                  {(overview.tables.funnel?.rows ?? []).map(([label, n, percent]) => (
-                    <li key={String(label)} className="grid grid-cols-[8rem_1fr_2.5rem] items-center gap-3">
-                      <span className="truncate">{label}</span>
-                      <span className="h-2 overflow-hidden rounded" style={{ background: "var(--bg)" }}>
-                        <span
-                          className="block h-full rounded"
-                          style={{ width: `${Number(percent)}%`, background: "var(--accent)" }}
-                        />
-                      </span>
-                      <span className="text-right tabular-nums">{n}</span>
-                    </li>
-                  ))}
-                </ul>
+                <ChartToggle
+                  id="job-funnel"
+                  graph={
+                    <BarChart
+                      rows={(overview.tables.funnel?.rows ?? []).map(([label, n]) => ({
+                        label: String(label),
+                        value: Number(n),
+                      }))}
+                    />
+                  }
+                  table={
+                    <div className="overflow-x-auto">
+                      <table className="table">
+                        <thead>
+                          <tr>
+                            <th>Stage</th>
+                            <th className="text-right">Applicants</th>
+                            <th className="text-right">Share</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(overview.tables.funnel?.rows ?? []).map(([label, n, percent]) => (
+                            <tr key={String(label)}>
+                              <td>{label}</td>
+                              <td className="text-right tabular-nums">{n}</td>
+                              <td className="text-right tabular-nums">{percent}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                />
               )}
             </section>
 
-            <section className="card" aria-labelledby="weeks-title">
-              <div className="card-header">
+            <section className="report-section relative !p-5" aria-labelledby="weeks-title">
+              <div className="card-header pr-20">
                 <h2 id="weeks-title" className="card-title">Applicants per week</h2>
                 <p className="card-note">Last 8 weeks.</p>
               </div>
-              <div className="flex h-32 items-end gap-2" role="img" aria-label={`Applicants per week: ${overview.weeks.map((w) => w.count).join(", ")}`}>
-                {overview.weeks.map((w) => {
-                  const max = Math.max(1, ...overview.weeks.map((x) => x.count));
-                  return (
-                    <div key={w.start.toISOString()} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                      <span className="text-xs tabular-nums">{w.count || ""}</span>
-                      <span
-                        className="w-full rounded-t"
-                        style={{ height: `${(w.count / max) * 85}%`, minHeight: 2, background: "var(--accent)" }} /* leaves room for the count label */
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-              <p className="muted mt-2 flex justify-between text-xs">
-                <span>{overview.weeks[0].start.toLocaleDateString()}</span>
-                <span>This week</span>
-              </p>
+              <ChartToggle
+                id="job-weeks"
+                graph={
+                  <LineChart
+                    height={176}
+                    width={440}
+                    color="var(--accent)"
+                    labels={overview.weeks.map((w) => shortDateLabel(w.start))}
+                    series={[{ name: "Applicants", values: overview.weeks.map((w) => w.count) }]}
+                  />
+                }
+                table={
+                  <div className="overflow-x-auto">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Week starting</th>
+                          <th className="text-right">Applicants</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.weeks.map((w) => (
+                          <tr key={w.start.toISOString()}>
+                            <td>{shortDateLabel(w.start)}</td>
+                            <td className="text-right tabular-nums">{w.count}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                }
+              />
             </section>
           </div>
 
@@ -312,24 +347,26 @@ export default async function JobPage({
             {(overview.tables.sources?.rows.length ?? 0) === 0 ? (
               <p className="muted text-sm">No applicants yet.</p>
             ) : (
-              <table className="table">
-                <thead>
-                  <tr>
-                    {overview.tables.sources!.head.map((h) => (
-                      <th key={h}>{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {overview.tables.sources!.rows.map((cells) => (
-                    <tr key={String(cells[0])}>
-                      {cells.map((cell, i) => (
-                        <td key={i}>{cell}</td>
+              <div className="overflow-x-auto">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      {overview.tables.sources!.head.map((h) => (
+                        <th key={h}>{h}</th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {overview.tables.sources!.rows.map((cells) => (
+                      <tr key={String(cells[0])}>
+                        {cells.map((cell, i) => (
+                          <td key={i} className={i > 0 ? "tabular-nums" : undefined}>{cell}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
         </div>

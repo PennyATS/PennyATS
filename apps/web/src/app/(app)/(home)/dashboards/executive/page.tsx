@@ -8,9 +8,9 @@ export const metadata = { title: "Executive dashboard" };
 function Kpi({ label, value, note }: { label: string; value: number | null; note?: string }) {
   return (
     <div className="dashboard-card flex min-h-[132px] flex-col">
-      <h2 className="text-[13px] font-medium text-[#4d6153]" title={note}>{label}</h2>
+      <h2 className="muted text-[13px] font-medium" title={note}>{label}</h2>
       {value === null ? (
-        <div className="m-auto flex flex-col items-center rounded-md bg-[#f3f7f4] px-4 py-2 text-xs text-[var(--muted)]">
+        <div className="m-auto flex flex-col items-center rounded-md border border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-xs text-[var(--muted)]">
           <span aria-hidden="true">ⓘ</span>No results
         </div>
       ) : (

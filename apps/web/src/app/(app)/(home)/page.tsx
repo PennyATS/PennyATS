@@ -17,7 +17,9 @@ import { LocalTime } from "@/components/local-time";
 import { HomeDashboard, type HomeWidgetContent } from "@/components/home-dashboard";
 import type { HomeWidgetId } from "@/lib/home-layout";
 
-const stageColors = ["#176B4D", "#2D8361", "#55A27E", "#8BC6A4", "#A4D2B4", "#0F4A35"];
+const stageColors = [100, 86, 74, 62, 52, 44].map(
+  (pct) => `color-mix(in srgb, var(--accent) ${pct}%, var(--surface))`,
+);
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <p className="rounded-md bg-[var(--bg)] px-4 py-6 text-center text-sm text-[var(--muted)]">{children}</p>;
@@ -35,14 +37,29 @@ function RowLabel({ row, className = "" }: { row: WidgetRow; className?: string 
 function Bars({ rows, unit, colors }: { rows: WidgetRow[]; unit: string; colors?: string[] }) {
   const largest = Math.max(1, ...rows.map((r) => r.value));
   return (
-    <ul className="space-y-4">
+    <ul className="space-y-2.5">
       {rows.map((row, index) => (
-        <li key={row.key} className="flex items-center gap-3 sm:gap-5">
-          <RowLabel row={row} className="w-28 shrink-0 truncate text-[13px] font-medium text-[var(--muted)] sm:w-[150px]" />
-          <div className="h-3 min-w-0 flex-1 overflow-hidden rounded-md bg-[var(--soft-green)]" role="img" aria-label={`${row.label}: ${row.value} ${unit}`}>
-            <div className="h-full rounded-md" style={{ width: `${(row.value / largest) * 95}%`, backgroundColor: colors?.[index] ?? "var(--accent)" }} />
+        <li
+          key={row.key}
+          className="chart-motion flex items-center gap-3 rounded-md px-1.5 py-1 hover:bg-[var(--chart-hover)] sm:gap-4"
+        >
+          <RowLabel row={row} className="w-28 shrink-0 truncate text-[13px] text-[var(--text)] sm:w-[150px]" />
+          <div
+            className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-[4px]"
+            style={{ background: "var(--chart-track)" }}
+            role="img"
+            aria-label={`${row.label}: ${row.value} ${unit}`}
+          >
+            <div
+              className="h-full rounded-[4px]"
+              style={{
+                width: `${(row.value / largest) * 100}%`,
+                minWidth: row.value > 0 ? 4 : 0,
+                backgroundColor: colors?.[index % colors.length] ?? "var(--accent)",
+              }}
+            />
           </div>
-          <span className="w-10 shrink-0 text-right text-[13px] font-semibold tabular-nums">{row.value}</span>
+          <span className="w-10 shrink-0 text-right text-[13px] font-medium tabular-nums">{row.value}</span>
         </li>
       ))}
     </ul>

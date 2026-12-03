@@ -52,6 +52,134 @@ export function arcPath(cx: number, cy: number, outer: number, inner: number, st
   return `M ${pt(outer, start)} A ${outer} ${outer} 0 ${large} 1 ${pt(outer, e)} L ${pt(inner, e)} A ${inner} ${inner} 0 ${large} 0 ${pt(inner, start)} Z`;
 }
 
+export type Point = { x: number; y: number };
+
+const coord = (n: number) => Number(n.toFixed(2));
+
+/**
+ * Fritsch–Carlson monotone cubic Hermite path through ordered `(x, y)` points.
+ * Preserves local extrema and flat runs without overshooting zero or peaks.
+ */
+export function monotoneLinePath(points: readonly Point[]): string {
+  const n = points.length;
+  if (n === 0) return "";
+  if (n === 1) return `M ${coord(points[0].x)} ${coord(points[0].y)}`;
+  if (n === 2) return `M ${coord(points[0].x)} ${coord(points[0].y)} L ${coord(points[1].x)} ${coord(points[1].y)}`;
+
+  const dx: number[] = [];
+  const d: number[] = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    const h = points[i + 1].x - points[i].x;
+    dx.push(h);
+    d.push(h > 0 ? (points[i + 1].y - points[i].y) / h : 0);
+  }
+
+  const m = new Array<number>(n).fill(0);
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i += 1) {
+    if (d[i - 1] === 0 || d[i] === 0 || d[i - 1] > 0 !== d[i] > 0) {
+      m[i] = 0;
+    } else {
+      const w1 = 2 * dx[i] + dx[i - 1];
+      const w2 = dx[i] + 2 * dx[i - 1];
+      m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+    }
+  }
+
+  for (let i = 0; i < n - 1; i += 1) {
+    if (d[i] === 0) {
+      m[i] = 0;
+      m[i + 1] = 0;
+      continue;
+    }
+    const a = m[i] / d[i];
+    const b = m[i + 1] / d[i];
+    const hypot = Math.hypot(a, b);
+    if (hypot > 3) {
+      const scale = 3 / hypot;
+      m[i] = scale * a * d[i];
+      m[i + 1] = scale * b * d[i];
+    }
+  }
+
+  let path = `M ${coord(points[0].x)} ${coord(points[0].y)}`;
+  for (let i = 0; i < n - 1; i += 1) {
+    const h = dx[i] / 3;
+    const cx1 = coord(points[i].x + h);
+    const cy1 = coord(points[i].y + m[i] * h);
+    const cx2 = coord(points[i + 1].x - h);
+    const cy2 = coord(points[i + 1].y - m[i + 1] * h);
+    path += ` C ${cx1} ${cy1}, ${cx2} ${cy2}, ${coord(points[i + 1].x)} ${coord(points[i + 1].y)}`;
+  }
+  return path;
+}
+
+/** Closed area path beneath `points` down to `baselineY`. */
+export function monotoneAreaPath(points: readonly Point[], baselineY: number): string {
+  if (points.length < 2) return "";
+  const base = coord(baselineY);
+  return `${monotoneLinePath(points)} L ${coord(points[points.length - 1].x)} ${base} L ${coord(points[0].x)} ${base} Z`;
+}
+
+/**
+ * Evenly spaced X-axis label indices in `[0, count - 1]`, always ending on `count - 1`
+ * without crowding the penultimate tick against the final label.
+ */
+export function axisTickIndices(count: number, maxTicks = 6): number[] {
+  if (count <= 0) return [];
+  const cap = Math.max(2, Math.floor(maxTicks));
+  if (count <= cap) return Array.from({ length: count }, (_, i) => i);
+  const step = Math.ceil((count - 1) / (cap - 1));
+  const out: number[] = [];
+  for (let i = 0; i < count; i += step) out.push(i);
+  const last = count - 1;
+  if (out[out.length - 1] !== last) {
+    if (last - out[out.length - 1] < Math.ceil(step * 0.65)) out[out.length - 1] = last;
+    else out.push(last);
+  }
+  return out;
+}
+
+/** Nudges direct end-of-line label Y positions apart so multi-series labels never collide. */
+export function spreadEndLabels(ys: readonly number[], minGap: number, minY: number, maxY: number): number[] {
+  if (ys.length <= 1) return ys.map((y) => Math.max(minY, Math.min(maxY, y)));
+  const indexed = ys.map((y, idx) => ({ idx, y: Math.max(minY, Math.min(maxY, y)) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < indexed.length; i += 1) {
+    if (indexed[i].y - indexed[i - 1].y < minGap) {
+      indexed[i].y = indexed[i - 1].y + minGap;
+    }
+  }
+  if (indexed[indexed.length - 1].y > maxY) {
+    indexed[indexed.length - 1].y = maxY;
+    for (let i = indexed.length - 2; i >= 0; i -= 1) {
+      if (indexed[i + 1].y - indexed[i].y < minGap) {
+        indexed[i].y = Math.max(minY, indexed[i + 1].y - minGap);
+      }
+    }
+  }
+  const out = new Array<number>(ys.length);
+  for (const item of indexed) out[item.idx] = item.y;
+  return out;
+}
+
+/** SVG path for a vertical column segment with rounded top corners and a flat bottom. */
+export function roundedTopBarPath(x: number, y: number, width: number, height: number, radius = 4): string {
+  if (width <= 0 || height <= 0) return "";
+  const r = Math.max(0, Math.min(radius, width / 2, height));
+  if (r === 0) {
+    return `M ${coord(x)} ${coord(y)} H ${coord(x + width)} V ${coord(y + height)} H ${coord(x)} Z`;
+  }
+  const x0 = coord(x);
+  const x1 = coord(x + width);
+  const y0 = coord(y);
+  const y1 = coord(y + height);
+  const xr0 = coord(x + r);
+  const xr1 = coord(x + width - r);
+  const yr = coord(y + r);
+  return `M ${x0} ${y1} L ${x0} ${yr} Q ${x0} ${y0} ${xr0} ${y0} L ${xr1} ${y0} Q ${x1} ${y0} ${x1} ${yr} L ${x1} ${y1} Z`;
+}
+
 /** "2026-03" style month keys from the first to the last date, inclusive, with no gaps. */
 export function monthRange(from: Date, to: Date): string[] {
   const out: string[] = [];
@@ -77,4 +205,9 @@ export function monthKey(date: Date): string {
 export function monthLabel(key: string): string {
   const [y, m] = key.split("-").map(Number);
   return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${String(y).slice(2)}`;
+}
+
+/** Deterministic UTC short date label ("Oct 8") for weekly buckets. */
+export function shortDateLabel(date: Date): string {
+  return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", " Oct", "Nov", "Dec"][date.getUTCMonth()].trim()} ${date.getUTCDate()}`;
 }

@@ -94,7 +94,7 @@ export default async function ReportsPage({
         ].map((stat) => (
           <div key={stat.label} className="card">
             <div className="muted text-xs">{stat.label}</div>
-            <div className="mt-1 text-xl font-semibold">{stat.value}</div>
+            <div className="mt-1 text-xl font-semibold tabular-nums">{stat.value}</div>
           </div>
         ))}
       </div>
@@ -186,18 +186,25 @@ export default async function ReportsPage({
             graph={
               // Two charts rather than one with two scales: hires are a much smaller number.
               <div className="grid gap-6 lg:grid-cols-2">
-                {([["Applications", 1, "#2a78d6"], ["Hires", 2, "#eb6834"]] as const).map(([name, col, color]) => (
-                  <div key={name}>
-                    <h3 className="mb-1 text-sm font-medium">{name} per month</h3>
-                    <LineChart
-                      height={190}
-                      width={380}
-                      color={color}
-                      labels={tables.trend!.rows.map((r) => monthLabel(String(r[0])))}
-                      series={[{ name, values: tables.trend!.rows.map((r) => Number(r[col])) }]}
-                    />
-                  </div>
-                ))}
+                {([["Applications", 1, "#2a78d6"], ["Hires", 2, "#eb6834"]] as const).map(([name, col, color]) => {
+                  const values = tables.trend!.rows.map((r) => Number(r[col]));
+                  const sum = values.reduce((a, b) => a + b, 0);
+                  return (
+                    <div key={name} className="min-w-0">
+                      <div className="mb-2 flex items-baseline justify-between gap-2">
+                        <h3 className="text-sm font-medium">{name} per month</h3>
+                        <span className="muted text-xs tabular-nums">{sum.toLocaleString()} total</span>
+                      </div>
+                      <LineChart
+                        height={195}
+                        width={520}
+                        color={color}
+                        labels={tables.trend!.rows.map((r) => monthLabel(String(r[0])))}
+                        series={[{ name, values }]}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             }
             table={<Table table={tables.trend} />}
@@ -320,13 +327,14 @@ function Table({
 /** A plain percentage bar; no chart library. */
 function Bar({ percent }: { percent: number }) {
   return (
-    <div className="flex items-center gap-2">
-      <div
-        className="h-2 rounded"
-        style={{ width: `${Math.max(percent, 1)}%`, maxWidth: "100%", background: "var(--accent)" }}
-        aria-hidden="true"
-      />
-      <span className="muted text-xs">{percent}%</span>
+    <div className="flex items-center gap-2.5">
+      <div className="h-2 flex-1 overflow-hidden rounded-[4px]" style={{ background: "var(--chart-track)" }} aria-hidden="true">
+        <div
+          className="h-full rounded-[4px]"
+          style={{ width: `${Math.min(100, Math.max(0, percent))}%`, minWidth: percent > 0 ? 4 : 0, background: "var(--accent)" }}
+        />
+      </div>
+      <span className="muted w-9 text-right text-xs tabular-nums">{percent}%</span>
     </div>
   );
 }
