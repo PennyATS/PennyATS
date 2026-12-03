@@ -52,7 +52,7 @@ pnpm backup:pack --db "$drill_dir/source.dump" --uploads "$drill_dir/uploads.tar
 pnpm backup:verify "$drill_dir/set"
 
 docker run -d --rm --name "$restore_container" \
-  -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=pennyats postgres:18 >/dev/null
+  -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=pennyats   -p 127.0.0.1:55433:5432 postgres:18 >/dev/null
 for attempt in {1..60}; do
   if docker exec "$restore_container" pg_isready -U postgres -d pennyats >/dev/null 2>&1; then break; fi
   if (( attempt == 60 )); then echo "Restore database did not start" >&2; exit 1; fi
@@ -119,7 +119,7 @@ if PENNYATS_BACKUP_KEY="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=
 fi
 
 docker exec "$restore_container" psql -U postgres -c 'create database pennyats_restore' >/dev/null
-pnpm backup:restore-check --restore-url "postgres://postgres:${password}@127.0.0.1:55433/pennyats_restore" --dir "$drill_dir/offhost"
+PGPASSWORD="$password" pnpm backup:restore-check --restore-url "postgres://postgres@127.0.0.1:55433/pennyats_restore" --dir "$drill_dir/offhost"
 node -e '
 const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
 if (!s.lastSuccessAt || !s.lastVerifiedRestoreAt || s.lastFailureAt) { console.error("Unexpected status file"); process.exit(1); }
