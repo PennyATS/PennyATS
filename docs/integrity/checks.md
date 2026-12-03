@@ -1,6 +1,6 @@
 # Integrity checks: what each one can and cannot establish
 
-Tracking: [#214](https://github.com/PennyATS/PennyATS/issues/214), Phase 1 [#215](https://github.com/PennyATS/PennyATS/issues/215). Design: [architecture.md](architecture.md).
+Tracking: [#214](https://github.com/PennyATS/PennyATS/issues/214), Phases 1 [#215](https://github.com/PennyATS/PennyATS/issues/215) and 2 [#217](https://github.com/PennyATS/PennyATS/issues/217). Design: [architecture.md](architecture.md).
 
 An integrity finding is an **observation that needs a person to look**. It is not a determination that anyone did something wrong, and PennyATS never rejects a candidate, moves a stage, or contacts a candidate because of one. There is no score, probability, or ranking. Severity is only `info` (context) or `needs_review` (please look).
 
@@ -21,7 +21,7 @@ This page is generated from the same text the rules carry in code (`RuleMeta` in
 | `resume_text.similar` | info | Most five-word phrases in this resume (85% by default, configurable from 70% to 99%) also appear in the resume on a record with a different name. The share is an estimate. | Copying, or who wrote either document. Templates, resume writers, bootcamps, and colleagues produce very similar text. Never more than info, and never reported between records with the same name. |
 | `resume_text.shared_passage` | info | A line or bullet of at least 25 words appears word for word in the resume on a record with a different name. | Copying, or that the experience is untrue. Colleagues describe shared work in the same words, and job descriptions get reused. Never more than info. |
 
-Status: the rules, normalizers, storage, permissions, and the apply, add-candidate, import, and resume-upload hooks are implemented and tested. There is no screen for findings yet (Phase 2, designed first). Email ownership verification is a separate flow and is not a rule: it is not shipped yet. Candidates created through the public API (`/api/v1`) are not checked yet.
+Status: the rules, normalizers, storage, permissions, and the apply, add-candidate, import, API, and resume-upload hooks are implemented and tested. The Integrity tab and review list ship in Phase 2 (see "Reviewing observations" below). Email confirmation is a separate flow and is not a rule (see "Email confirmation" below).
 
 ## How matching works
 
