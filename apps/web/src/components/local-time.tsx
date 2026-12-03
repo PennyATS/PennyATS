@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 const TimeZoneContext = createContext<string | null>(null);
+export function usePreferredTimeZone(): string | null { return useContext(TimeZoneContext); }
 export function TimeZoneProvider({ timeZone, children }: { timeZone: string | null; children: React.ReactNode }) {
   return <TimeZoneContext.Provider value={timeZone}>{children}</TimeZoneContext.Provider>;
 }

@@ -469,6 +469,12 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
                   </Link>
                 )}
               </div>
+              <div>
+                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-[#9fbcad]">Your account</div>
+                <Link href="/settings/profile" className="block rounded-md px-3 py-2 text-[13px] text-[#e2efe7] hover:bg-white/10">Profile</Link>
+                <Link href="/settings/security" className="block rounded-md px-3 py-2 text-[13px] text-[#e2efe7] hover:bg-white/10">Security</Link>
+                <Link href="/settings/notifications" className="block rounded-md px-3 py-2 text-[13px] text-[#e2efe7] hover:bg-white/10">Notifications</Link>
+              </div>
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-[#36614b] px-3 pt-3 text-xs">
               <span className="truncate text-[#c8ddd2]">{user.name} · <span>{user.roleName}</span></span>

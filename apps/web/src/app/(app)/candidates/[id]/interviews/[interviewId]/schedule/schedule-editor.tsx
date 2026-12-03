@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/form";
+import { usePreferredTimeZone } from "@/components/local-time";
 import { localInputInZone, overlappingInterviews, parseZonedScheduledAt } from "@/lib/interviews";
 import { saveManualScheduleAction } from "@/app/(app)/candidates/interview-actions";
 
@@ -48,6 +49,7 @@ export function ScheduleEditor({ candidate, jobTitle, interview, interviewers, o
   otherSchedules: OtherSchedule[];
   willInvite: boolean;
 }) {
+  const preferredTimeZone = usePreferredTimeZone();
   const [timeZone, setTimeZone] = useState(interview.timeZone || "UTC");
   const [local, setLocal] = useState(interview.scheduledAt
     ? localInputInZone(new Date(interview.scheduledAt), interview.timeZone || "UTC") : "");
@@ -60,10 +62,10 @@ export function ScheduleEditor({ candidate, jobTitle, interview, interviewers, o
 
   useEffect(() => {
     if (interview.timeZone) return;
-    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const browserZone = preferredTimeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     setTimeZone(browserZone);
     if (interview.scheduledAt) setLocal(localInputInZone(new Date(interview.scheduledAt), browserZone));
-  }, [interview.scheduledAt, interview.timeZone]);
+  }, [interview.scheduledAt, interview.timeZone, preferredTimeZone]);
 
   const parsed = useMemo(() => local ? parseZonedScheduledAt(local, timeZone) : null, [local, timeZone]);
   useEffect(() => {
