@@ -2,15 +2,19 @@ import { ActionForm, SubmitButton } from "@/components/form";
 import { requireUser } from "@/lib/auth";
 import { getEmailVerificationSettings } from "@/lib/email-verification";
 import { getIntegrityConfig } from "@/lib/integrity";
+import { accessField, defaultIntegrityAccess, INTEGRITY_ACCESS_ROLES } from "@/lib/integrity-access";
+import { getIntegrityAccess } from "@/lib/integrity-access-data";
+import { roleName } from "@/lib/permissions";
 import { fieldName, ruleSettingsRows } from "@/lib/integrity/settings-form";
 import { smtpConfigured } from "@/lib/smtp";
-import { saveEmailVerificationAction, saveIntegrityRulesAction } from "./actions";
+import { saveEmailVerificationAction, saveIntegrityAccessAction, saveIntegrityRulesAction } from "./actions";
 
 const SEVERITY_LABEL = { info: "Info", needs_review: "Needs review" } as const;
 
 export default async function IntegritySettingsPage() {
   await requireUser("integrity.configure");
-  const [config, email] = await Promise.all([getIntegrityConfig(), getEmailVerificationSettings()]);
+  const [config, email, storedAccess] = await Promise.all([getIntegrityConfig(), getEmailVerificationSettings(), getIntegrityAccess()]);
+  const access = storedAccess ?? defaultIntegrityAccess();
   const rows = ruleSettingsRows(config);
   const smtp = smtpConfigured();
 
@@ -73,6 +77,39 @@ export default async function IntegritySettingsPage() {
           </fieldset>
         ))}
         <SubmitButton>Save checks</SubmitButton>
+      </ActionForm>
+
+      <h2 className="mt-10 text-lg font-semibold">Who can see observations</h2>
+      <p className="muted mt-1 max-w-2xl text-sm">
+        Admins and Heads of Talent can always see and review observations and change these settings. Everyone else only sees
+        observations about candidates they can already see, so a Hiring Manager or Interviewer sees only their own jobs&apos;
+        candidates. Reviewing means marking an observation reviewed, resolved, or dismissed, and includes seeing it.
+      </p>
+      <ActionForm resetKey={JSON.stringify(access)} action={saveIntegrityAccessAction} className="card mt-3 max-w-2xl space-y-4">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left">
+              <th scope="col" className="py-1 font-medium">Role</th>
+              <th scope="col" className="py-1 font-medium">See</th>
+              <th scope="col" className="py-1 font-medium">Review</th>
+            </tr>
+          </thead>
+          <tbody>
+            {INTEGRITY_ACCESS_ROLES.map((role) => (
+              <tr key={role}>
+                <th scope="row" className="py-1 text-left font-normal">{roleName(role)}</th>
+                <td className="py-1">
+                  <input type="checkbox" name={accessField(role, "view")} defaultChecked={access[role].view} aria-label={`${roleName(role)} can see observations`} />
+                </td>
+                <td className="py-1">
+                  <input type="checkbox" name={accessField(role, "review")} defaultChecked={access[role].review} aria-label={`${roleName(role)} can review observations`} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="muted text-xs">Executives have no access to individual candidate records, so they are not listed.</p>
+        <SubmitButton>Save access</SubmitButton>
       </ActionForm>
 
       <h2 className="mt-10 text-lg font-semibold">Email confirmation</h2>

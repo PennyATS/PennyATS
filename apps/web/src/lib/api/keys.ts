@@ -14,6 +14,8 @@ import type { SessionUser } from "../auth";
 import { db } from "../db";
 import { loadJobPermissions } from "../hiring";
 import { isRole, permissionsForRole } from "../permissions";
+import { applyIntegrityAccess } from "../integrity-access";
+import { getIntegrityAccess } from "../integrity-access-data";
 
 const KEY_PATTERN = /^pats_([A-Za-z0-9]{8})_([A-Za-z0-9_-]{43})$/;
 
@@ -104,6 +106,6 @@ export async function lookupApiKey(token: string, now: Date = new Date()): Promi
   return {
     ok: true,
     key,
-    user: { id: row.user.id, email: row.user.email, name: row.user.name, role: row.user.role, permissions: permissionsForRole(row.user.role), jobPermissions: await loadJobPermissions(row.user.id) },
+    user: { id: row.user.id, email: row.user.email, name: row.user.name, role: row.user.role, permissions: applyIntegrityAccess(row.user.role, permissionsForRole(row.user.role), await getIntegrityAccess()), jobPermissions: await loadJobPermissions(row.user.id) },
   };
 }

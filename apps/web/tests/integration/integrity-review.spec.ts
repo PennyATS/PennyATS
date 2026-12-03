@@ -5,7 +5,7 @@
  */
 import { randomInt, randomUUID } from "node:crypto";
 import { and, eq, inArray, like } from "drizzle-orm";
-import { applications, candidates, createDb, integrityFindings, jobs, roles, stages, users } from "@pennyats/db";
+import { applications, candidates, createDb, integrityFindings, jobs, jobTeam, roles, settings, stages, users } from "@pennyats/db";
 import { expect, test, type Page } from "@playwright/test";
 import { runIntegrityCheck } from "../../src/lib/integrity";
 
@@ -146,3 +146,54 @@ for (const who of ["interviewer", "executive"] as const) {
     await expect(page.getByRole("link", { name: "Integrity review" })).toHaveCount(0);
   });
 }
+
+test("hiring managers see observations on their own jobs by default, read only, and an admin can turn that off", async ({ page }) => {
+  const [hm] = await db.select({ id: users.id }).from(users).where(eq(users.email, "hiring.manager@example.com"));
+  const made: string[] = [];
+  const jobIds: string[] = [];
+  try {
+    for (const mine of [true, false]) {
+      const [job] = await db
+        .insert(jobs)
+        .values({ title: `HM access ${suffix} ${mine ? "mine" : "other"}`, slug: `hm-access-${randomUUID()}`, status: "open" })
+        .returning({ id: jobs.id });
+      jobIds.push(job.id);
+      const [stage] = await db.insert(stages).values({ jobId: job.id, name: "Applied", position: 0 }).returning({ id: stages.id });
+      if (mine) await db.insert(jobTeam).values({ jobId: job.id, userId: hm.id, teamRole: "hiring_manager" });
+      const [c] = await db
+        .insert(candidates)
+        .values({ fullName: `HM ${mine ? "Mine" : "Other"} ${suffix}`, email: `hm-${randomUUID()}@example.com`, linkedinUrl: `https://linkedin.com/in/hm-${suffix}` })
+        .returning({ id: candidates.id });
+      made.push(c.id);
+      await db.insert(applications).values({ candidateId: c.id, jobId: job.id, stageId: stage.id });
+    }
+    const [mine, other] = made;
+    await runIntegrityCheck(mine, "manual");
+
+    await signIn(page, "hiring.manager@example.com");
+    await page.goto(`/candidates/${mine}/integrity`);
+    await expect(page.getByText("Professional profile link also appears on another candidate record").first()).toBeVisible();
+    // Read only: no review buttons, and the other job's candidate is not named.
+    await expect(page.getByRole("button", { name: /^(Mark reviewed|Resolve|Dismiss)/ })).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText(`HM Other ${suffix}`);
+    expect((await page.goto(`/candidates/${other}/integrity`))?.status()).toBe(404);
+    await page.goto("/integrity");
+    await expect(page.getByRole("row").filter({ hasText: `HM Mine ${suffix}` })).toHaveCount(1);
+    await expect(page.getByRole("row").filter({ hasText: `HM Other ${suffix}` })).toHaveCount(0);
+
+    // An admin turns hiring manager access off.
+    await signIn(page, "admin@example.com");
+    await page.goto("/settings/integrity");
+    await page.getByRole("checkbox", { name: "Hiring Manager can see observations" }).uncheck();
+    await page.getByRole("button", { name: "Save access" }).click();
+    await expect(page.locator("p[role=status]").last()).toContainText("Saved");
+
+    await signIn(page, "hiring.manager@example.com");
+    expect((await page.goto(`/candidates/${mine}/integrity`))?.status()).toBe(404);
+    expect((await page.goto("/integrity"))?.status()).toBe(404);
+  } finally {
+    await db.delete(settings).where(eq(settings.key, "integrity_access"));
+    if (made.length) await db.delete(candidates).where(inArray(candidates.id, made));
+    if (jobIds.length) await db.delete(jobs).where(inArray(jobs.id, jobIds));
+  }
+});

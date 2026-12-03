@@ -191,7 +191,9 @@ const INSTANCE_ADMIN: readonly Permission[] = ["users.manage", "roles.manage", "
 
 /**
  * Seeing and reviewing integrity observations (#215). Not part of HIRING and not in any team role
- * preset: Coordinator, Hiring Manager, Interviewer, and Executive get none. Changing the rules
+ * preset. By default Hiring Manager can see them (on their own jobs' candidates) but not review
+ * them (#216), and Coordinator, Interviewer, and Executive get none. A workspace can change who
+ * sees and reviews them on Settings > Integrity (`lib/integrity-access.ts`). Changing the rules
  * (`integrity.configure`) is Admin and Head of Talent only.
  */
 const INTEGRITY_REVIEWER: readonly Permission[] = ["integrity.view", "integrity.review"];
@@ -242,7 +244,7 @@ export const ROLE_PRESETS: Record<Role, RolePreset> = {
   },
   hiring_manager: {
     name: "Hiring Manager",
-    description: "Only jobs they are on the hiring team for: candidates, all scorecards, moving, rejecting, and hiring, editing the job (not its pay), and its reports.",
+    description: "Only jobs they are on the hiring team for: candidates, all scorecards, moving, rejecting, and hiring, editing the job (not its pay), its reports, and seeing integrity observations.",
     permissions: pick([
       ...MEMBER,
       "jobs.edit",
@@ -253,6 +255,7 @@ export const ROLE_PRESETS: Record<Role, RolePreset> = {
       "notes.phone_screen.read",
       "scorecards.view_all",
       "reports.view",
+      "integrity.view",
     ]),
   },
   interviewer: {

@@ -9,6 +9,8 @@ import { bindActor } from "./db-context";
 import { canSeeCandidate, canSeeJob, loadJobPermissions } from "./hiring";
 import { isUuid } from "./validation";
 import { can, isRole, permissionsForRole, type Permission, type Role } from "./permissions";
+import { applyIntegrityAccess } from "./integrity-access";
+import { getIntegrityAccess } from "./integrity-access-data";
 
 const COOKIE = "pennyats_session";
 export const CHALLENGE_COOKIE = "pennyats_challenge";
@@ -104,7 +106,8 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     .where(and(eq(sessions.id, hashToken(token)), gt(sessions.expiresAt, new Date()), eq(users.active, true)));
   // Only the system role presets exist today; an unknown key gets no access rather than a guess.
   if (!row || !isRole(row.role)) return null;
-  const user = { ...row, role: row.role, permissions: permissionsForRole(row.role), jobPermissions: await loadJobPermissions(row.id) };
+  const [access, jobPermissions] = await Promise.all([getIntegrityAccess(), loadJobPermissions(row.id)]);
+  const user = { ...row, role: row.role, permissions: applyIntegrityAccess(row.role, permissionsForRole(row.role), access), jobPermissions };
   // Row-level security (#119): later queries in this request run as this user.
   bindActor(user);
   return user;
