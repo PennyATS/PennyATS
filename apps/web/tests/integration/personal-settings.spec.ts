@@ -17,7 +17,8 @@ async function syntheticUser() {
 }
 
 async function signIn(browser: Browser, email: string, password = initialPassword) {
-  const page = await (await browser.newContext()).newPage();
+  const ip = `203.0.113.${Math.floor(Math.random() * 200) + 10}`;
+  const page = await (await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": ip } })).newPage();
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
@@ -34,22 +35,28 @@ test("profile name and timezone save and appear in navigation and local times", 
   const user = await syntheticUser();
   const page = await signIn(browser, user.email);
   try {
-    await page.goto("/settings/profile");
-    await page.getByLabel("Name", { exact: true }).fill("  Updated Name  ");
-    await page.getByLabel("Timezone").selectOption("America/Los_Angeles");
-    await page.getByLabel("Avatar initials color").selectOption("blue");
-    await page.getByRole("button", { name: "Save profile" }).click();
-    await expect(page.getByRole("status")).toContainText("Profile saved");
-    await expect(page.getByRole("button", { name: "Account: Updated Name" })).toBeVisible();
-    await page.reload();
-    await expect(page.getByLabel("Timezone")).toHaveValue("America/Los_Angeles");
-    await expect(page.locator('.avatar-initials[data-avatar-color="blue"]').first()).toBeVisible();
-    const [app] = await db.select({ id: applications.id }).from(applications).limit(1);
-    await db.insert(notifications).values({ userId: user.id, kind: "application", applicationId: app.id, createdAt: new Date("2026-07-01T12:00:00Z") });
-    await page.goto("/notifications");
-    await expect(page.locator("time").first()).toContainText(/5:00\s*AM/i);
+    await test.step("save profile", async () => {
+      await page.goto("/settings/profile");
+      await page.getByLabel("Name", { exact: true }).fill("  Updated Name  ");
+      await page.getByLabel("Timezone").selectOption("America/Los_Angeles");
+      await page.getByLabel("Avatar initials color").selectOption("blue");
+      await page.getByRole("button", { name: "Save profile" }).click();
+      await expect(page.getByRole("status")).toContainText("Profile saved");
+    });
+    await test.step("show saved profile", async () => {
+      await expect(page.getByRole("button", { name: "Account: Updated Name" })).toBeVisible();
+      await page.reload();
+      await expect(page.getByLabel("Timezone")).toHaveValue("America/Los_Angeles");
+      await expect(page.locator('.avatar-initials[data-avatar-color="blue"]').first()).toBeVisible();
+    });
+    await test.step("display saved timezone", async () => {
+      const [app] = await db.select({ id: applications.id }).from(applications).limit(1);
+      await db.insert(notifications).values({ userId: user.id, kind: "application", applicationId: app.id, createdAt: new Date("2026-07-01T12:00:00Z") });
+      await page.goto("/notifications");
+      await expect(page.locator("time").first()).toContainText(/5:00\s*AM/i);
+    });
   } finally {
-    await page.context().close();
+    await page.context().close().catch(() => {});
   }
 });
 

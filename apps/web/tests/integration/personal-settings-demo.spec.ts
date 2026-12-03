@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 test.skip(process.env.DEMO_MODE !== "true", "Runs in the separate demo-mode CI pass.");
 
 test("demo mode blocks profile, email, notification, and password changes", async ({ page }) => {
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": "203.0.113.214" });
   await page.goto("/login");
   await page.getByLabel("Email").fill("admin@example.com");
   await page.getByLabel("Password").fill("pennyats-demo");

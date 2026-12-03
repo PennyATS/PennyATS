@@ -43,6 +43,7 @@ const env = {
   AI_API_KEY: "",
 };
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+const requestedSpecs = process.argv.slice(2).filter((arg) => arg !== "--");
 
 for (const args of [
   // Upgrade path for the role presets migration (#95), in its own throwaway database.
@@ -50,7 +51,7 @@ for (const args of [
   ["db:migrate"],
   ["db:seed"],
   ["db:app-role"],
-  ["--filter", "@pennyats/web", "test:integration"],
+  ["--filter", "@pennyats/web", "test:integration", ...requestedSpecs],
 ]) {
   const result = spawnSync(pnpm, args, {
     cwd: root,

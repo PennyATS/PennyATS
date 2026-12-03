@@ -227,7 +227,7 @@ jobs:
   integration:
     name: Browser and database integration
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:18
@@ -258,6 +258,9 @@ jobs:
 
       - name: Install Chromium
         run: pnpm --filter @pennyats/web exec playwright install --with-deps chromium
+
+      - name: Verify personal settings browser flow
+        run: pnpm test:integration personal-settings.spec.ts
 
       - name: Run browser and database flow
         run: pnpm test:integration

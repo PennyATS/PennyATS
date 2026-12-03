@@ -323,11 +323,11 @@ test("recovery codes work once, password reset enforces MFA, and disabling or re
     await expect(resetPage.locator('p[role="alert"]')).toContainText("Confirm your current password");
 
     // Wrong password fails reauthentication; valid password refreshes reauthenticatedAt.
-    await resetPage.getByLabel("Current password").fill("wrong-password-1234");
+    await resetPage.locator("#reauth-password").fill("wrong-password-1234");
     await resetPage.getByRole("button", { name: "Confirm password" }).click();
     await expect(resetPage.locator('p[role="alert"]')).toContainText("Current password is incorrect");
 
-    await resetPage.getByLabel("Current password").fill(RESET_PASSWORD);
+    await resetPage.locator("#reauth-password").fill(RESET_PASSWORD);
     await resetPage.getByRole("button", { name: "Confirm password" }).click();
     await expect(resetPage.getByRole("status")).toContainText("Password confirmed");
 
