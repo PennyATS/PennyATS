@@ -266,7 +266,7 @@ function NotificationsMenu({ inbox }: { inbox: Inbox }) {
   );
 }
 
-export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name" | "role" | "roleName" | "permissions">; notifications: Inbox }) {
+export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name" | "avatarColor" | "role" | "roleName" | "permissions">; notifications: Inbox }) {
   const pathname = usePathname();
   const router = useRouter();
   const canAdmin = can(user, "settings.manage");
@@ -409,12 +409,15 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
             label={user.name.split(" ")[0] ?? user.name}
             ariaLabel={`Account: ${user.name}`}
             align="right"
-            badge={<span aria-hidden="true" className="order-first flex size-7 shrink-0 items-center justify-center rounded-full bg-[#d9eee2] text-[10px] font-bold text-[#14533b]">{initials}</span>}
+            badge={<span aria-hidden="true" data-avatar-color={user.avatarColor} className="avatar-initials order-first flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold">{initials}</span>}
           >
             <div className="border-b border-[var(--border)] px-3 pb-2 pt-1 text-xs text-[var(--muted)]">
               <span className="block font-semibold text-[var(--text)]">{user.name}</span>
               <span>{user.roleName}</span>
             </div>
+            <Link href="/settings/profile" role="menuitem" className="block rounded-md px-3 py-2 text-sm hover:bg-[var(--table-hover)]">Profile</Link>
+            <Link href="/settings/security" role="menuitem" className="block rounded-md px-3 py-2 text-sm hover:bg-[var(--table-hover)]">Security</Link>
+            <Link href="/settings/notifications" role="menuitem" className="block rounded-md px-3 py-2 text-sm hover:bg-[var(--table-hover)]">Notifications</Link>
             <Link href="/?tour=1" role="menuitem" className="block rounded-md px-3 py-2 text-sm hover:bg-[#e7f4eb]">
               Take the tour
             </Link>
@@ -437,7 +440,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
         <details key={`mobile-${pathname}`} className="group lg:hidden">
           <summary aria-label="Open navigation menu" className="flex h-full cursor-pointer list-none items-center gap-2 rounded-md px-2 [&::-webkit-details-marker]:hidden">
             <Icon name="menu" className="size-5" />
-            <span aria-hidden="true" className="flex size-7 items-center justify-center rounded-full bg-[#d9eee2] text-[10px] font-bold text-[#14533b]">{initials}</span>
+            <span aria-hidden="true" data-avatar-color={user.avatarColor} className="avatar-initials flex size-7 items-center justify-center rounded-full text-[10px] font-bold">{initials}</span>
           </summary>
           <nav aria-label="Mobile navigation" className="absolute left-0 right-0 top-full max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[#275343] bg-[#123a2e] p-3 shadow-xl">
             <form role="search" onSubmit={search} className="mb-3" hidden={!canSearch}>

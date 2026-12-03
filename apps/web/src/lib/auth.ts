@@ -21,6 +21,8 @@ export type SessionUser = {
   id: string;
   email: string;
   name: string;
+  timeZone: string | null;
+  avatarColor: string;
   /** The role's key: a preset or a custom role (#99). Check access with `can()`, never by key. */
   role: string;
   /** The role's display name. */
@@ -106,6 +108,8 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       id: users.id,
       email: users.email,
       name: users.name,
+      timeZone: users.timeZone,
+      avatarColor: users.avatarColor,
       role: roles.key,
       roleName: roles.name,
       isSystem: roles.isSystem,
@@ -121,7 +125,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   // apply at once. A role that grants nothing (an unknown preset key) gets no access rather than a guess.
   const permissions = effectivePermissions({ key: row.role, isSystem: row.isSystem, permissions: row.rolePermissions }, access);
   if (!permissions.length) return null;
-  const user: SessionUser = { id: row.id, email: row.email, name: row.name, role: row.role, roleName: row.roleName, permissions, jobPermissions };
+  const user: SessionUser = { id: row.id, email: row.email, name: row.name, timeZone: row.timeZone, avatarColor: row.avatarColor, role: row.role, roleName: row.roleName, permissions, jobPermissions };
   // Row-level security (#119): later queries in this request run as this user.
   bindActor(user);
   return user;

@@ -3,6 +3,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { jobs } from "@pennyats/db";
 import { ProductTour } from "@/components/product-tour";
 import { TopNav } from "@/components/top-nav";
+import { TimeZoneProvider } from "@/components/local-time";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { visibleJobIds } from "@/lib/hiring";
@@ -36,14 +37,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-screen flex-col">
+      <TimeZoneProvider timeZone={user.timeZone}>
       <TopNav
-        user={{ name: user.name, role: user.role, roleName: user.roleName, permissions: user.permissions }}
+        user={{ name: user.name, avatarColor: user.avatarColor, role: user.role, roleName: user.roleName, permissions: user.permissions }}
         notifications={{
           unread: inbox.unread,
           rows: inbox.rows.map((n) => ({ id: n.id, text: n.text, read: n.read, at: n.createdAt.toISOString() })),
         }}
       />
       <main className="min-w-0 flex-1 p-6 md:p-10">{children}</main>
+      </TimeZoneProvider>
       <Suspense fallback={null}>
         <ProductTour
           variant={tourVariantForRole(user.role)}

@@ -21,6 +21,8 @@ export type SettingsPage = {
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["Your account", "People and access", "Organization", "Integrations", "Privacy and security"];
 
 export const SETTINGS_PAGES: readonly SettingsPage[] = [
+  { href: "/settings/profile", label: "Profile", description: "Your name, title, timezone, and email.", group: "Your account", permission: null },
+  { href: "/settings/notifications", label: "Notifications", description: "Choose which updates appear in your inbox.", group: "Your account", permission: null },
   { href: "/settings/security", label: "Account security", description: "Password and two-factor authentication.", group: "Your account", permission: null },
   { href: "/settings/sessions", label: "Active sessions", description: "Where you are signed in, and signing out elsewhere.", group: "Your account", permission: null },
   { href: "/settings/calendar", label: "Google Calendar", description: "Connect your calendar for interview scheduling.", group: "Your account", permission: null },

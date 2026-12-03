@@ -12,6 +12,8 @@ import {
   totpQrDataUrl,
 } from "@/lib/mfa";
 import { MfaSettingsClient } from "./mfa-settings";
+import { ActionForm, Field, SubmitButton } from "@/components/form";
+import { changePasswordAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false } };
@@ -79,6 +81,14 @@ export default async function AccountSecurityPage() {
         </Link>
         .
       </p>
+      <ActionForm action={changePasswordAction} resetKey={user.id} className="card mt-6 space-y-4">
+        <h2 className="card-title">Change password</h2>
+        <Field label="Current password" name="currentPassword" type="password" required autoComplete="current-password" />
+        <Field label="New password" name="password" type="password" required autoComplete="new-password" />
+        <Field label="Confirm new password" name="confirm" type="password" required autoComplete="new-password" />
+        <SubmitButton>Change password</SubmitButton>
+      </ActionForm>
+      <p className="muted mt-2 text-sm">Your name, timezone, and email are on your <Link href="/settings/profile" className="link">Profile</Link>.</p>
       <MfaSettingsClient
         status={status}
         verifiedAtDisplay={mfaRow?.verifiedAt ? displayDate(mfaRow.verifiedAt) : null}
