@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { applicationNotes, applications, jobs, users } from "@pennyats/db";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page, newClientContext } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -18,7 +18,7 @@ let jobId = "";
 let candidateId = "";
 
 async function signIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+  const page = await (await newClientContext(browser)).newPage();
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);

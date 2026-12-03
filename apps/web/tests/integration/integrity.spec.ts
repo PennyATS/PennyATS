@@ -25,7 +25,7 @@ import {
   users,
 } from "@pennyats/db";
 import { runRules, type EngineResult } from "@pennyats/integrity";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import {
   loadCandidateIntegrity,
   purgeExpiredSubmissionEvents,

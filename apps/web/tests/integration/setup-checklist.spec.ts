@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { createDb, settings } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // The integration server runs with no SMTP, Google, or AI settings, so every Test button
 // takes its "not set up" path. Success wording is covered by setup-checklist.test.ts.

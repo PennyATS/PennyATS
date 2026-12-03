@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { createDb, userOnboarding, users } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
 

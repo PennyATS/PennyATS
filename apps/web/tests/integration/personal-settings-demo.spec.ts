@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.skip(process.env.DEMO_MODE !== "true", "Runs in the separate demo-mode CI pass.");
 

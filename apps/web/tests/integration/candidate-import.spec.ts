@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, ne } from "drizzle-orm";
 import { applications, auditLog, candidates, createDb, jobs, stages } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
 

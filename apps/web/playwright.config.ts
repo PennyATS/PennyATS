@@ -15,6 +15,10 @@ if (
 }
 
 const baseURL = "http://127.0.0.1:3100";
+// CI sets INTEGRATION_SERVER=production: scripts/run-integration.mjs builds the app first and the
+// suite runs against `next start`, which is what self-hosters run (#230). `next dev` leaks heap with
+// every request and restarts itself, dropping in-flight requests. Default stays dev for quick local runs.
+const production = process.env.INTEGRATION_SERVER === "production";
 process.env.DATABASE_URL = testDatabaseUrl;
 // Tests seal webhook secrets the server must open, so both sides use the same AUTH_SECRET.
 process.env.AUTH_SECRET ||= "pennyats-integration-test-secret";
@@ -36,7 +40,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "pnpm exec next dev -p 3100",
+    command: production ? "pnpm exec next start -p 3100" : "pnpm exec next dev -p 3100",
     url: `${baseURL}/login`,
     timeout: 120_000,
     reuseExistingServer: false,

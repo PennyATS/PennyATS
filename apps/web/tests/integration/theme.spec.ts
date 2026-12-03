@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { applications, createDb, jobs } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test, newClientContext } from "./fixtures";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
 
-async function signIn(page: import("@playwright/test").Page) {
+async function signIn(page: import("./fixtures").Page) {
   await page.goto("/login");
   await page.getByLabel("Email").fill("admin@example.com");
   await page.getByLabel("Password").fill("pennyats-demo");
@@ -25,7 +25,7 @@ function contrast(a: string, b: string) {
 }
 
 test("theme follows the OS, persists before paint, and toggles in desktop and mobile navigation", async ({ browser }) => {
-  const context = await browser.newContext({ colorScheme: "dark" });
+  const context = await newClientContext(browser, { colorScheme: "dark" });
   const page = await context.newPage();
   await page.addInitScript(() => {
     requestAnimationFrame(() => {

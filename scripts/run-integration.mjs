@@ -45,12 +45,16 @@ const env = {
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const requestedSpecs = process.argv.slice(2).filter((arg) => arg !== "--");
 
+const production = process.env.INTEGRATION_SERVER === "production";
+
 for (const args of [
   // Upgrade path for the role presets migration (#95), in its own throwaway database.
   ["--filter", "@pennyats/db", "exec", "tsx", "src/check-role-migration.ts"],
   ["db:migrate"],
   ["db:seed"],
   ["db:app-role"],
+  // The browser suite runs against `next start`, so build with the same environment first (#230).
+  ...(production ? [["--filter", "@pennyats/web", "build"]] : []),
   ["--filter", "@pennyats/web", "test:integration", ...requestedSpecs],
 ]) {
   const result = spawnSync(pnpm, args, {

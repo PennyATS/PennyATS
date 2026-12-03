@@ -10,7 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { and, desc, eq } from "drizzle-orm";
 import { applications, auditLog, candidates, notes } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { ALL_SCOPES, apiClient, db, deleteKeys, makeKey, scopesForRole, seededUsers } from "./api-helpers";
 
 test.describe.configure({ mode: "serial" });

@@ -1,6 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
 import { createDb, userOnboarding, users } from "@pennyats/db";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "./fixtures";
 
 // Customizable Home (#209): default layout, edit mode, picker, reorder, Table / Chart,
 // Cancel, Save, Reset, per-user isolation, keyboard use, and a narrow screen.

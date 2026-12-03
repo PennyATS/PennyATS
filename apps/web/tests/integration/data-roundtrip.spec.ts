@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { createDb, users } from "@pennyats/db";
 import { exportWorkspace, ExportDocument, importWorkspace } from "@pennyats/schema";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 const sourceUrl = process.env.TEST_DATABASE_URL!;
 const target = new URL(sourceUrl);

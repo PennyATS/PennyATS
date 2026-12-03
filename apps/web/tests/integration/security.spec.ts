@@ -8,7 +8,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { and, eq, notInArray } from "drizzle-orm";
 import { applications, candidates, jobs } from "@pennyats/db";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page, newClientContext } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -16,7 +16,7 @@ test.describe.configure({ mode: "serial" });
 const PASSWORD = "pennyats-demo";
 
 async function signIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+  const page = await (await newClientContext(browser)).newPage();
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
@@ -104,7 +104,7 @@ test("T3 session cookie is HttpOnly and SameSite, and signing out revokes it on 
   expect(cookie?.httpOnly).toBe(true);
   expect(cookie?.sameSite).toBe("Lax");
   // A copy of the cookie works until sign-out...
-  const copy = await (await browser.newContext({ storageState: { cookies: [cookie!], origins: [] } })).newPage();
+  const copy = await (await newClientContext(browser, { storageState: { cookies: [cookie!], origins: [] } })).newPage();
   expect((await copy.request.get("/jobs", { maxRedirects: 0 })).status()).toBe(200);
   // ...and is useless afterwards, because the session row is deleted.
   await page.locator('button:has-text("Sign out")').first().evaluate((b) => (b as HTMLButtonElement).form!.requestSubmit());

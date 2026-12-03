@@ -13,7 +13,7 @@ import {
   userRecoveryCodes,
   users,
 } from "@pennyats/db";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page, newClientContext } from "./fixtures";
 import { hashToken, newToken } from "../../src/lib/auth";
 import { generateTotpCode, TOTP_PERIOD_SECONDS } from "../../src/lib/mfa";
 import { db } from "./api-helpers";
@@ -287,7 +287,7 @@ test("recovery codes work once, password reset enforces MFA, and disabling or re
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     });
 
-    resetPage = await (await browser.newContext()).newPage();
+    resetPage = await (await newClientContext(browser)).newPage();
     await resetPage.goto(`/reset/${resetToken}`);
     await resetPage.getByLabel(/Password \(/).fill(RESET_PASSWORD);
     await resetPage.getByLabel("Confirm password").fill(RESET_PASSWORD);

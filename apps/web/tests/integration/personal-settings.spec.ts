@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { applications, hashPassword, jobTeam, jobs, notifications, roleIdFor, stages, userOnboarding, users } from "@pennyats/db";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
 test.describe.configure({ mode: "serial" });

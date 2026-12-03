@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { asc, eq } from "drizzle-orm";
 import { activity, applications, candidates, createDb, interviews, jobs, scorecards, stages, users } from "@pennyats/db";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, newClientContext } from "./fixtures";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
 const proofDir = resolve(process.cwd(), "../../docs/screenshots/hiring-cycle");
@@ -69,7 +69,7 @@ test("complete hiring cycle from draft job to report", async ({ page, browser })
   });
 
   await test.step("apply anonymously on the public careers page", async () => {
-    const applicant = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const applicant = await newClientContext(browser, { viewport: { width: 1280, height: 900 } });
     try {
       const publicPage = await applicant.newPage();
       await publicPage.goto(`/careers/${slug}`);
