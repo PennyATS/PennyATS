@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { asc, count, eq, inArray } from "drizzle-orm";
-import { roleLabel, TEAM_ROLE_PRESETS, TEAM_ROLES, can } from "@/lib/permissions";
+import { TEAM_ROLE_PRESETS, TEAM_ROLES, can } from "@/lib/permissions";
 import { applications, jobTeam, users, roles } from "@pennyats/db";
 import { requireJobAccess } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -39,13 +39,13 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
           .groupBy(applications.stageId)
       : [],
     db()
-      .select({ id: users.id, name: users.name, role: roles.key, teamRole: jobTeam.teamRole })
+      .select({ id: users.id, name: users.name, role: roles.name, teamRole: jobTeam.teamRole })
       .from(jobTeam)
       .innerJoin(users, eq(users.id, jobTeam.userId))
       .innerJoin(roles, eq(roles.id, users.roleId))
       .where(eq(jobTeam.jobId, job.id))
       .orderBy(asc(users.name)),
-    db().select({ id: users.id, name: users.name, role: roles.key, active: users.active }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).orderBy(asc(users.name)),
+    db().select({ id: users.id, name: users.name, role: roles.name, active: users.active }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).orderBy(asc(users.name)),
   ]);
   const inStage = new Map(stageCounts.map((r) => [r.stageId, r.n]));
   const teamIds = new Set(team.map((t) => t.id));
@@ -191,7 +191,7 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
             {team.map((member) => (
               <li key={member.id} className="flex flex-wrap items-center justify-between gap-3">
                 <span>
-                  {member.name} <span className="muted">· {roleLabel(member.role)}</span>
+                  {member.name} <span className="muted">· {member.role}</span>
                 </span>
                 <form action={setTeamRoleAction.bind(null, job.id, member.id)} className="flex items-center gap-2" key={member.teamRole}>
                   <label className="sr-only" htmlFor={`team-role-${member.id}`}>Team role for {member.name}</label>

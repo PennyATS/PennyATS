@@ -1,6 +1,5 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { apiKeys, auditLog, users, webhookDeliveries, webhooks, roles } from "@pennyats/db";
-import { roleLabel } from "@/lib/permissions";
 import { LocalTime } from "@/components/local-time";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -22,13 +21,13 @@ export default async function ApiSettingsPage() {
   const admin = await requireUser("settings.manage");
   const [keys, people, hooks, deliveries, activity] = await Promise.all([
     db()
-      .select({ key: apiKeys, user: users.name, role: roles.key })
+      .select({ key: apiKeys, user: users.name, role: roles.name })
       .from(apiKeys)
       .innerJoin(users, eq(users.id, apiKeys.userId))
       .innerJoin(roles, eq(roles.id, users.roleId))
       .orderBy(desc(apiKeys.createdAt)),
     db()
-      .select({ id: users.id, name: users.name, role: roles.key })
+      .select({ id: users.id, name: users.name, role: roles.name })
       .from(users).innerJoin(roles, eq(roles.id, users.roleId))
       .where(eq(users.active, true))
       .orderBy(users.name),
@@ -88,7 +87,7 @@ export default async function ApiSettingsPage() {
             <select id="key-user" name="userId" className="input" defaultValue={admin.id}>
               {people.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} ({roleLabel(p.role)})
+                  {p.name} ({p.role})
                 </option>
               ))}
             </select>

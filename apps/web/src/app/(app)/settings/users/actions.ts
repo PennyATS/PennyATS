@@ -2,12 +2,13 @@
 
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { auditLog, invites, mfaChallenges, passwordResets, roleIdFor, roles, sessions, users } from "@pennyats/db";
+import { auditLog, invites, mfaChallenges, passwordResets, roles, sessions, users } from "@pennyats/db";
 import type { FormState } from "@/components/form";
 import { hashToken, newToken, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { DEMO_BLOCKED, isDemoMode } from "@/lib/demo";
-import { canAssignRole, isRole, removesLastAdmin, roleName, rolesWith } from "@/lib/permissions";
+import { canAssignRolePermissions, removesLastRoleManager } from "@/lib/role-rules";
+import { listRoles, rolesIn } from "@/lib/roles";
 import { sendSmtp, smtpConfigured } from "@/lib/smtp";
 import { field, isEmail, isUuid, normalizeEmail } from "@/lib/validation";
 
@@ -38,17 +39,19 @@ export async function createInviteAction(_: FormState, form: FormData): Promise<
   // Demo visitors share accounts, so nobody may lock the others out or add real people.
   if (isDemoMode()) return { error: DEMO_BLOCKED };
   const email = normalizeEmail(field(form, "email", 254) ?? "");
-  const role = form.get("role");
+  const roleKey = form.get("role");
   if (!isEmail(email)) return { error: "Enter a valid email address." };
-  if (!isRole(role)) return { error: "Pick a role." };
+  const target = (await listRoles()).find((r) => r.key === roleKey);
+  if (!target) return { error: "Pick a role." };
+  const role = target.key;
   // Without roles.manage, people can only invite to roles with no more access than their own.
-  if (!canAssignRole(admin, role)) return { error: "You can't invite someone to a role with more access than yours." };
+  if (!canAssignRolePermissions(admin, target.permissions)) return { error: "You can't invite someone to a role with more access than yours." };
 
   const [existing] = await db().select({ id: users.id }).from(users).where(eq(users.email, email));
   if (existing) return { error: "That person already has an account." };
 
   const token = newToken();
-  const roleId = await roleIdFor(db(), role);
+  const roleId = target.id;
   await db().transaction(async (tx) => {
     await tx.insert(invites).values({
       tokenHash: hashToken(token),
@@ -70,7 +73,7 @@ export async function createInviteAction(_: FormState, form: FormData): Promise<
   if (smtpConfigured()) {
     try {
       await sendSmtp({ to: email, subject: "You're invited to PennyATS",
-        text: `You've been invited to join PennyATS as ${roleName(role)}.\n\nAccept your invite within ${INVITE_DAYS} days:\n${link}` });
+        text: `You've been invited to join PennyATS as ${target.name}.\n\nAccept your invite within ${INVITE_DAYS} days:\n${link}` });
       return { message: `Invite emailed to ${email}. It expires in ${INVITE_DAYS} days.` };
     } catch {
       return { message: `Email delivery failed. Send this one-time invite link manually: ${link}` };
@@ -90,7 +93,8 @@ export async function revokeInviteAction(inviteId: string): Promise<void> {
     .innerJoin(roles, eq(roles.id, invites.roleId))
     .where(eq(invites.id, inviteId));
   // Same rule as inviting: only invites to roles this person could have created.
-  if (!invite || !isRole(invite.role) || !canAssignRole(user, invite.role)) return;
+  const inviteRole = invite && (await listRoles()).find((r) => r.key === invite.role);
+  if (!invite || !inviteRole || !canAssignRolePermissions(user, inviteRole.permissions)) return;
   await db().transaction(async (tx) => {
     const deleted = await tx
       .delete(invites)
@@ -163,8 +167,8 @@ export async function updateUserAction(userId: string, _: FormState, form: FormD
     return { error: "Invalid change." };
   }
   const role = form.get("role");
-  if (intent === "role" && !isRole(role)) return { error: "Pick a role." };
-  const requestedRole = intent === "role" && isRole(role) ? role : null;
+  if (intent === "role" && typeof role !== "string") return { error: "Pick a role." };
+  const requestedRole = intent === "role" && typeof role === "string" ? role : null;
   if (intent === "deactivate" && form.get("confirm") !== "on") {
     return { error: "Confirm that you want to deactivate this user." };
   }
@@ -177,27 +181,33 @@ export async function updateUserAction(userId: string, _: FormState, form: FormD
       .from(users)
       .innerJoin(roles, eq(roles.id, users.roleId))
       .where(eq(users.id, userId));
-    if (!target || !isRole(target.role)) return { error: "User not found." } as const;
+    if (!target) return { error: "User not found." } as const;
+    // Presets and custom roles (#99), judged by their permissions.
+    const all = await rolesIn(tx);
+    const current = all.find((r) => r.key === target.role);
+    const next = requestedRole ? all.find((r) => r.key === requestedRole) : current;
+    if (!current || !next) return { error: "Pick a role." } as const;
+    const nextRole = next.key;
 
-    const nextRole = requestedRole ?? target.role;
     const nextActive = intent === "deactivate" ? false : intent === "reactivate" ? true : target.active;
-    const [{ n }] = await tx.select({ n: count() }).from(users)
-      .innerJoin(roles, eq(roles.id, users.roleId))
-      .where(and(inArray(roles.key, rolesWith("roles.manage")), eq(users.active, true)));
-    if (removesLastAdmin({
-      currentRole: target.role,
+    const managerRoleIds = all.filter((r) => r.permissions.includes("roles.manage")).map((r) => r.id);
+    const [{ n }] = managerRoleIds.length
+      ? await tx.select({ n: count() }).from(users).where(and(inArray(users.roleId, managerRoleIds), eq(users.active, true)))
+      : [{ n: 0 }];
+    if (removesLastRoleManager({
+      currentManages: current.permissions.includes("roles.manage"),
       currentActive: target.active,
-      nextRole,
+      nextManages: next.permissions.includes("roles.manage"),
       nextActive,
-      activeAdminCount: n,
+      activeManagerCount: n,
     })) {
-      return { error: "The last active admin (the only person who can manage roles) cannot be demoted or deactivated." } as const;
+      return { error: "The last active person who can manage roles cannot be moved off that access or deactivated." } as const;
     }
 
     if (nextRole === target.role && nextActive === target.active) {
       return { message: "No change needed." } as const;
     }
-    await tx.update(users).set({ roleId: await roleIdFor(tx, nextRole), active: nextActive }).where(eq(users.id, userId));
+    await tx.update(users).set({ roleId: next.id, active: nextActive }).where(eq(users.id, userId));
     if (nextRole !== target.role) {
       await tx.insert(auditLog).values({
         action: "user_role_changed",

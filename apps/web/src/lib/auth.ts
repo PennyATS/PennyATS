@@ -8,9 +8,9 @@ import { db } from "./db";
 import { bindActor } from "./db-context";
 import { canSeeCandidate, canSeeJob, loadJobPermissions } from "./hiring";
 import { isUuid } from "./validation";
-import { can, isRole, permissionsForRole, type Permission, type Role } from "./permissions";
-import { applyIntegrityAccess } from "./integrity-access";
+import { can, type Permission } from "./permissions";
 import { getIntegrityAccess } from "./integrity-access-data";
+import { effectivePermissions } from "./role-rules";
 
 const COOKIE = "pennyats_session";
 export const CHALLENGE_COOKIE = "pennyats_challenge";
@@ -21,7 +21,10 @@ export type SessionUser = {
   id: string;
   email: string;
   name: string;
-  role: Role;
+  /** The role's key: a preset or a custom role (#99). Check access with `can()`, never by key. */
+  role: string;
+  /** The role's display name. */
+  roleName: string;
   permissions: readonly Permission[];
   /** Extra permissions from hiring team roles, by job id (#96). Read per request, so changes apply at once. */
   jobPermissions: Readonly<Record<string, readonly Permission[]>>;
@@ -99,15 +102,26 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   const [row] = await db()
-    .select({ id: users.id, email: users.email, name: users.name, role: roles.key })
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      role: roles.key,
+      roleName: roles.name,
+      isSystem: roles.isSystem,
+      rolePermissions: roles.permissions,
+    })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .innerJoin(roles, eq(roles.id, users.roleId))
     .where(and(eq(sessions.id, hashToken(token)), gt(sessions.expiresAt, new Date()), eq(users.active, true)));
-  // Only the system role presets exist today; an unknown key gets no access rather than a guess.
-  if (!row || !isRole(row.role)) return null;
+  if (!row) return null;
   const [access, jobPermissions] = await Promise.all([getIntegrityAccess(), loadJobPermissions(row.id)]);
-  const user = { ...row, role: row.role, permissions: applyIntegrityAccess(row.role, permissionsForRole(row.role), access), jobPermissions };
+  // Presets resolve from code, custom roles (#99) from their row, read on every request so edits
+  // apply at once. A role that grants nothing (an unknown preset key) gets no access rather than a guess.
+  const permissions = effectivePermissions({ key: row.role, isSystem: row.isSystem, permissions: row.rolePermissions }, access);
+  if (!permissions.length) return null;
+  const user: SessionUser = { id: row.id, email: row.email, name: row.name, role: row.role, roleName: row.roleName, permissions, jobPermissions };
   // Row-level security (#119): later queries in this request run as this user.
   bindActor(user);
   return user;

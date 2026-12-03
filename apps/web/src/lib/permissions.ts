@@ -292,7 +292,8 @@ export function permissionsForRole(role: Role): readonly Permission[] {
 
 /** Anyone `can()` accepts: a session user, an API key's user, or just a role. */
 export type Actor = {
-  role: Role;
+  /** The role's key: a preset (`Role`) or a custom role (#99). Access comes from `permissions`. */
+  role: string;
   /** Resolved once when the user is loaded, so checks don't re-query. Falls back to the role's set. */
   permissions?: readonly Permission[];
   /** Extra permissions on specific jobs, from hiring team roles (#96). Keyed by job id. */
@@ -304,7 +305,8 @@ export type Actor = {
  * team role on that job, even when their own role doesn't grant it.
  */
 export function can(actor: Actor, permission: Permission, opts?: { jobId?: string | null }): boolean {
-  const own = actor.permissions ?? ROLE_PERMISSIONS[actor.role];
+  // Custom roles (#99) always carry their permissions; only a bare preset key falls back to code.
+  const own = actor.permissions ?? (isRole(actor.role) ? ROLE_PERMISSIONS[actor.role] : []);
   if (own.includes(permission)) return true;
   if (!opts?.jobId || !JOB_SCOPED_PERMISSIONS.includes(permission)) return false;
   return actor.jobPermissions?.[opts.jobId]?.includes(permission) ?? false;

@@ -13,9 +13,8 @@ import { apiKeys, roles, users } from "@pennyats/db";
 import type { SessionUser } from "../auth";
 import { db } from "../db";
 import { loadJobPermissions } from "../hiring";
-import { isRole, permissionsForRole } from "../permissions";
-import { applyIntegrityAccess } from "../integrity-access";
 import { getIntegrityAccess } from "../integrity-access-data";
+import { effectivePermissions } from "../role-rules";
 
 const KEY_PATTERN = /^pats_([A-Za-z0-9]{8})_([A-Za-z0-9_-]{43})$/;
 
@@ -88,6 +87,7 @@ export async function lookupApiKey(token: string, now: Date = new Date()): Promi
     .select({
       key: apiKeys,
       user: { id: users.id, email: users.email, name: users.name, role: roles.key, active: users.active },
+      roleRow: { key: roles.key, name: roles.name, isSystem: roles.isSystem, permissions: roles.permissions },
     })
     .from(apiKeys)
     .innerJoin(users, eq(users.id, apiKeys.userId))
@@ -97,7 +97,9 @@ export async function lookupApiKey(token: string, now: Date = new Date()): Promi
   if (!row || !timingSafeEqual(Buffer.from(row.key.keyHash), Buffer.from(hash))) return { ok: false, reason: "unknown" };
   const usable = keyUsable(row.key, now);
   if (usable !== "ok") return { ok: false, reason: usable };
-  if (!row.user.active || !isRole(row.user.role)) return { ok: false, reason: "inactive_user" };
+  // Custom roles (#99) resolve from their row; presets from code. A role granting nothing is unusable.
+  const permissions = effectivePermissions(row.roleRow, await getIntegrityAccess());
+  if (!row.user.active || !permissions.length) return { ok: false, reason: "inactive_user" };
 
   if (!row.key.lastUsedAt || now.getTime() - row.key.lastUsedAt.getTime() > LAST_USED_GRANULARITY_MS) {
     await db().update(apiKeys).set({ lastUsedAt: now }).where(and(eq(apiKeys.id, row.key.id)));
@@ -106,6 +108,6 @@ export async function lookupApiKey(token: string, now: Date = new Date()): Promi
   return {
     ok: true,
     key,
-    user: { id: row.user.id, email: row.user.email, name: row.user.name, role: row.user.role, permissions: applyIntegrityAccess(row.user.role, permissionsForRole(row.user.role), await getIntegrityAccess()), jobPermissions: await loadJobPermissions(row.user.id) },
+    user: { id: row.user.id, email: row.user.email, name: row.user.name, role: row.user.role, roleName: row.roleRow.name, permissions, jobPermissions: await loadJobPermissions(row.user.id) },
   };
 }

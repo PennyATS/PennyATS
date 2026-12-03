@@ -5,7 +5,7 @@ import { applications, jobTeam, users, roles } from "@pennyats/db";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { loadJob } from "@/lib/loaders";
-import { can, roleLabel } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { EMPLOYMENT_TYPES, PRIORITIES, WORKPLACE_TYPES, formatCompensation } from "@/lib/job-fields";
 import { DetailsButton, JobDrawer, JobRail } from "./job-chrome";
 
@@ -19,7 +19,7 @@ export default async function JobLayout({ children, params }: { children: React.
   const [statusCounts, team] = await Promise.all([
     db().select({ status: applications.status, n: count() }).from(applications).where(eq(applications.jobId, job.id)).groupBy(applications.status),
     db()
-      .select({ id: users.id, name: users.name, role: roles.key })
+      .select({ id: users.id, name: users.name, role: roles.name })
       .from(jobTeam)
       .innerJoin(users, eq(users.id, jobTeam.userId))
       .innerJoin(roles, eq(roles.id, users.roleId))
@@ -132,7 +132,7 @@ export default async function JobLayout({ children, params }: { children: React.
           <ul className="mt-2 flex flex-wrap gap-2 text-sm">
             {team.map((m) => (
               <li key={m.id} className="rounded-md border px-2.5 py-1" style={{ borderColor: "var(--border)" }}>
-                {m.name} <span className="muted text-xs">{roleLabel(m.role)}</span>
+                {m.name} <span className="muted text-xs">{m.role}</span>
               </li>
             ))}
           </ul>

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { asc, eq, inArray } from "drizzle-orm";
-import { roleLabel } from "@/lib/permissions";
 import { interviewTemplateInterviewers, interviewTemplates, users, roles } from "@pennyats/db";
 import { ActionForm, Field, SubmitButton } from "@/components/form";
 import { requireJobAccess } from "@/lib/auth";
@@ -35,7 +34,7 @@ export default async function InterviewPlanPage({
           .where(inArray(interviewTemplateInterviewers.templateId, templates.map((t) => t.id)))
       : [],
     db()
-      .select({ id: users.id, name: users.name, role: roles.key })
+      .select({ id: users.id, name: users.name, role: roles.name })
       .from(users).innerJoin(roles, eq(roles.id, users.roleId))
       .where(eq(users.active, true))
       .orderBy(asc(users.name)),
@@ -155,7 +154,7 @@ export default async function InterviewPlanPage({
                   {people.map((p) => (
                     <label key={p.id} className="flex items-center gap-2">
                       <input type="checkbox" name="interviewerIds" value={p.id} defaultChecked={editingIds.has(p.id)} />
-                      {p.name} <span className="muted">· {roleLabel(p.role)}</span>
+                      {p.name} <span className="muted">· {p.role}</span>
                     </label>
                   ))}
                 </div>

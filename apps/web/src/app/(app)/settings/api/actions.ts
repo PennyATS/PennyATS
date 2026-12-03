@@ -1,5 +1,7 @@
 "use server";
 
+import { getIntegrityAccess } from "@/lib/integrity-access-data";
+import { effectivePermissions } from "@/lib/role-rules";
 import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { apiKeys, users, webhooks, roles } from "@pennyats/db";
@@ -8,7 +10,6 @@ import { db } from "@/lib/db";
 import { DEMO_BLOCKED, isDemoMode } from "@/lib/demo";
 import { generateApiKey, keyLabel } from "@/lib/api/keys";
 import { normalizeScopes, scopesFor } from "@/lib/api/scopes";
-import { isRole } from "@/lib/permissions";
 import { logAudit } from "@/lib/privacy";
 import { field, isHttpUrl, isUuid } from "@/lib/validation";
 import { newWebhookSecret, redeliver, sealWebhookSecret } from "@/lib/webhooks";
@@ -25,13 +26,14 @@ export async function createApiKeyAction(_: SecretState, form: FormData): Promis
   const userId = field(form, "userId", 64) ?? admin.id;
   if (!isUuid(userId)) return { error: "Pick a user." };
   const [owner] = await db()
-    .select({ id: users.id, role: roles.key })
+    .select({ id: users.id, role: roles.key, isSystem: roles.isSystem, permissions: roles.permissions })
     .from(users).innerJoin(roles, eq(roles.id, users.roleId))
     .where(and(eq(users.id, userId), eq(users.active, true)));
-  if (!owner || !isRole(owner.role)) return { error: "Pick an active user." };
+  const ownerPermissions = owner ? effectivePermissions({ key: owner.role, isSystem: owner.isSystem, permissions: owner.permissions }, await getIntegrityAccess()) : [];
+  if (!owner || !ownerPermissions.length) return { error: "Pick an active user." };
 
   const requested = normalizeScopes(form.getAll("scopes"));
-  const allowed = new Set(scopesFor({ role: owner.role }));
+  const allowed = new Set(scopesFor({ role: owner.role, permissions: ownerPermissions }));
   const scopes = requested.filter((s) => allowed.has(s));
   if (scopes.length === 0) return { error: "Pick at least one scope this user's role allows." };
 
