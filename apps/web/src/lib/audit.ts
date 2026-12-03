@@ -27,6 +27,8 @@ export const AUDIT_ACTION_LABELS = {
   user_deactivated: "Deactivated a user",
   user_reactivated: "Reactivated a user",
   role_permissions_changed: "Updated role permissions",
+  role_created: "Created a role",
+  role_deleted: "Deleted a role",
   settings_changed: "Changed workspace settings",
   job_confidentiality_changed: "Changed job confidentiality",
   audit_retention_purge: "Audit log retention purge",

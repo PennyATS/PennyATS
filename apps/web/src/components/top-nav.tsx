@@ -7,7 +7,7 @@ import { logoutAction } from "@/app/(auth)/actions";
 import { markAllReadAction, openNotificationAction } from "@/app/(app)/notifications/actions";
 import type { SessionUser } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
-import { can, roleLabel } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type IconName =
@@ -264,7 +264,7 @@ function NotificationsMenu({ inbox }: { inbox: Inbox }) {
   );
 }
 
-export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name" | "role" | "permissions">; notifications: Inbox }) {
+export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name" | "role" | "roleName" | "permissions">; notifications: Inbox }) {
   const pathname = usePathname();
   const router = useRouter();
   const canAdmin = can(user, "settings.manage");
@@ -343,11 +343,13 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
         ...(!canAdmin && can(user, "users.invite") ? [{ href: "/settings/users", label: "Users and invites", icon: "candidates" as const }] : []),
         ...(!canAdmin && can(user, "audit.view") ? [{ href: "/settings/audit", label: "Audit log", icon: "settings" as const }] : []),
         ...(!canAdmin && can(user, "integrity.configure") ? [{ href: "/settings/integrity", label: "Integrity", icon: "settings" as const }] : []),
+        ...(!canAdmin && can(user, "roles.manage") ? [{ href: "/settings/roles", label: "Roles", icon: "settings" as const }] : []),
         ...(canAdmin
           ? [
               { href: "/settings/setup", label: "Setup checklist", icon: "settings" as const },
               { href: "/settings/branding", label: "Careers branding", icon: "careers" as const },
               ...(can(user, "users.manage") ? [{ href: "/settings/users", label: "Users", icon: "candidates" as const }] : []),
+              ...(can(user, "roles.manage") ? [{ href: "/settings/roles", label: "Roles", icon: "settings" as const }] : []),
               { href: "/settings/privacy", label: "Privacy", icon: "settings" as const },
               ...(can(user, "audit.view") ? [{ href: "/settings/audit", label: "Audit log", icon: "settings" as const }] : []),
               { href: "/settings/ai", label: "AI", icon: "settings" as const },
@@ -427,7 +429,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
           >
             <div className="border-b border-[var(--border)] px-3 pb-2 pt-1 text-xs text-[var(--muted)]">
               <span className="block font-semibold text-[var(--text)]">{user.name}</span>
-              <span>{roleLabel(user.role)}</span>
+              <span>{user.roleName}</span>
             </div>
             <Link href="/?tour=1" role="menuitem" className="block rounded-md px-3 py-2 text-sm hover:bg-[#e7f4eb]">
               Take the tour
@@ -482,7 +484,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
               </div>
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-[#36614b] px-3 pt-3 text-xs">
-              <span className="truncate text-[#c8ddd2]">{user.name} · <span>{roleLabel(user.role)}</span></span>
+              <span className="truncate text-[#c8ddd2]">{user.name} · <span>{user.roleName}</span></span>
               <form action={logoutAction}><button type="submit" className="ml-3 whitespace-nowrap font-medium text-white hover:underline">Sign out</button></form>
             </div>
             <ThemeToggle className="mt-3 w-full justify-center text-white" />

@@ -13,7 +13,7 @@ The OpenAPI document is generated from the same zod schemas the endpoints valida
 An admin creates keys in **Settings > API and webhooks**.
 
 - **A key acts as one teammate.** It can never do more than that person can do in the app. Pick the teammate when you create the key.
-- **Scopes narrow it further.** A request needs both the route's scope on the key and the permission on the person's role.
+- **Scopes narrow it further.** A request needs both the route's scope on the key and the permission on the person's role. Custom roles (Settings > Roles) work the same way: a change to the role applies to its keys on the next request, and `GET /me` returns the role key (`custom_` followed by letters and digits for a custom role).
 - **Shown once.** The full key is displayed when it is created and never again. Only its SHA-256 hash is stored, plus an 8-character prefix so you can tell keys apart: `pats_1a2b3c4d_…`.
 - **Source label.** Optional. Candidates the key adds get this source (for example "Gem") unless the request sets one, so the sources report credits the integration. Their application history also records `via: api`, the key, and its name.
 - **Expiry, last used, revoke.** Keys can expire after 30, 90, or 365 days. The settings page shows when each key was last used (to the minute). Revoking takes effect on the next request.

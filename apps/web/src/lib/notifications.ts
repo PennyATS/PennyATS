@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { applications, candidates, interviews, jobTeam, jobs, notifications, roles, users, type Db } from "@pennyats/db";
 import { db } from "./db";
-import { rolesWith } from "./permissions";
+import { roleKeysWith } from "./roles";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Executor = Db | Tx;
@@ -42,7 +42,7 @@ export async function jobWatchers(ex: Executor, jobId: string): Promise<string[]
     .from(jobTeam)
     .innerJoin(users, eq(users.id, jobTeam.userId))
     .innerJoin(roles, eq(roles.id, users.roleId))
-    .where(and(eq(jobTeam.jobId, jobId), eq(users.active, true), inArray(roles.key, rolesWith("jobs.create"))));
+    .where(and(eq(jobTeam.jobId, jobId), eq(users.active, true), inArray(roles.key, await roleKeysWith("jobs.create"))));
   return team.map((t) => t.id);
 }
 

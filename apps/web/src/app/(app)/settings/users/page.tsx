@@ -3,13 +3,16 @@ import { invites, roles, users } from "@pennyats/db";
 import { ActionForm, Field, SubmitButton } from "@/components/form";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { ROLE_PRESETS, ROLES, canAssignRole, can, isRole, roleName, type Role } from "@/lib/permissions";
+import Link from "next/link";
+import { can } from "@/lib/permissions";
+import { canAssignRolePermissions } from "@/lib/role-rules";
+import { listRoles } from "@/lib/roles";
 import { createInviteAction, createPasswordResetAction, revokeInviteAction, revokeUserSessionsAction, updateUserAction } from "./actions";
 
 export default async function UsersPage() {
   const me = await requireUser("users.invite");
   const manage = can(me, "users.manage");
-  const [peopleRows, pendingRows] = await Promise.all([
+  const [people, pending, allRoles] = await Promise.all([
     db()
       .select({ id: users.id, name: users.name, email: users.email, active: users.active, role: roles.key })
       .from(users)
@@ -21,12 +24,15 @@ export default async function UsersPage() {
       .innerJoin(roles, eq(roles.id, invites.roleId))
       .where(and(isNull(invites.acceptedAt), gt(invites.expiresAt, new Date())))
       .orderBy(desc(invites.createdAt)),
+    listRoles(),
   ]);
-  const known = <T extends { role: string }>(rows: T[]) => rows.filter((r): r is T & { role: Role } => isRole(r.role));
-  const people = known(peopleRows);
-  const pending = known(pendingRows);
-  const activeAdmins = people.filter((u) => u.active && can({ role: u.role }, "roles.manage")).length;
-  const assignable = ROLES.filter((r) => canAssignRole(me, r));
+  // Presets and custom roles (#99), by key. Access is judged by each role's permissions, never its name.
+  const byKey = new Map(allRoles.map((r) => [r.key, r]));
+  const nameOf = (key: string) => byKey.get(key)?.name ?? key;
+  const manages = (key: string) => byKey.get(key)?.permissions.includes("roles.manage") ?? false;
+  const canAssign = (key: string) => canAssignRolePermissions(me, byKey.get(key)?.permissions ?? []);
+  const activeAdmins = people.filter((u) => u.active && manages(u.role)).length;
+  const assignable = allRoles.filter((r) => canAssign(r.key));
 
   return (
     <>
@@ -49,13 +55,13 @@ export default async function UsersPage() {
               <td>{u.name}</td>
               <td>{u.email}</td>
               <td>
-                {!manage ? roleName(u.role) : (
+                {!manage ? nameOf(u.role) : (
                 <ActionForm action={updateUserAction.bind(null, u.id)} resetKey={u.role} className="space-y-1">
                   <input type="hidden" name="intent" value="role" />
                   <label className="sr-only" htmlFor={`role-${u.id}`}>Role for {u.name}</label>
                   <div className="flex flex-wrap items-center gap-2">
                     <select id={`role-${u.id}`} name="role" className="input" defaultValue={u.role}>
-                      {ROLES.map((r) => <option key={r} value={r}>{roleName(r)}</option>)}
+                      {allRoles.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
                     </select>
                     <SubmitButton variant="secondary">Save</SubmitButton>
                   </div>
@@ -65,7 +71,7 @@ export default async function UsersPage() {
               <td>{u.active ? "Active" : "Deactivated"}</td>
               <td>
                 {manage && <div className="space-y-3">
-                  {u.active && can({ role: u.role }, "roles.manage") && activeAdmins === 1 ? (
+                  {u.active && manages(u.role) && activeAdmins === 1 ? (
                     <span className="muted text-sm">Last active admin</span>
                   ) : (
                     <ActionForm action={updateUserAction.bind(null, u.id)} resetKey={String(u.active)} className="space-y-2">
@@ -109,10 +115,10 @@ export default async function UsersPage() {
           <label className="label" htmlFor="role">
             Role
           </label>
-          <select id="role" name="role" className="input" defaultValue={assignable.includes("recruiter") ? "recruiter" : assignable[0]} aria-describedby="role-help">
+          <select id="role" name="role" className="input" defaultValue={assignable.some((r) => r.key === "recruiter") ? "recruiter" : assignable[0]?.key} aria-describedby="role-help">
             {assignable.map((r) => (
-              <option key={r} value={r}>
-                {roleName(r)}
+              <option key={r.key} value={r.key}>
+                {r.name}
               </option>
             ))}
           </select>
@@ -121,11 +127,16 @@ export default async function UsersPage() {
       </ActionForm>
 
       <h2 className="mt-10 text-lg font-semibold">What each role can do</h2>
+      {can(me, "roles.manage") && (
+        <p className="muted mt-1 text-sm">
+          <Link href="/settings/roles" className="link">Manage roles</Link> to create your own or see every permission.
+        </p>
+      )}
       <dl id="role-help" className="mt-3 max-w-2xl space-y-3 text-sm">
-        {ROLES.map((r) => (
-          <div key={r}>
-            <dt className="font-medium">{ROLE_PRESETS[r].name}</dt>
-            <dd className="muted">{ROLE_PRESETS[r].description}</dd>
+        {allRoles.map((r) => (
+          <div key={r.key}>
+            <dt className="font-medium">{r.name}{r.isSystem ? "" : " (custom)"}</dt>
+            <dd className="muted">{r.description || "No description."}</dd>
           </div>
         ))}
       </dl>
@@ -146,10 +157,10 @@ export default async function UsersPage() {
               {pending.map((i) => (
                 <tr key={i.id}>
                   <td>{i.email}</td>
-                  <td>{roleName(i.role)}</td>
+                  <td>{nameOf(i.role)}</td>
                   <td>{i.expiresAt.toLocaleDateString()}</td>
                   <td>
-                    {canAssignRole(me, i.role) && (
+                    {canAssign(i.role) && (
                       <form action={revokeInviteAction.bind(null, i.id)}>
                         <button type="submit" className="link">
                           Revoke
