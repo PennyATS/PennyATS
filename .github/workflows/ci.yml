@@ -262,9 +262,11 @@ jobs:
       - name: Run browser and database flow
         run: pnpm test:integration
         env:
-          # The suite runs on `next dev`, which restarts itself near its heap limit and drops
-          # in-flight requests (ECONNRESET). A larger heap keeps one server for the whole run.
-          NODE_OPTIONS: --max-old-space-size=6144
+          # `next dev` grows its heap with every request and restarts itself at 80% of the limit,
+          # dropping in-flight requests (ECONNRESET). Next defaults the limit to half the runner's
+          # 16 GB; 12 GB keeps one server for the whole suite. Moving CI to a production build
+          # would avoid this but needs the login rate limit handled first.
+          NODE_OPTIONS: --max-old-space-size=12288
 
       - name: Publish security test results
         if: always()
