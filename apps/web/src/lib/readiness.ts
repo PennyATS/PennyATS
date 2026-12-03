@@ -63,17 +63,29 @@ export async function defaultScannerCheck(env: EnvMap = process.env): Promise<vo
   }
 }
 
-/** Backup freshness: optional status file age vs PENNYATS_BACKUP_MAX_AGE_HOURS. */
+/**
+ * Backup freshness. With PENNYATS_BACKUP_MAX_AGE_HOURS set, PENNYATS_BACKUP_STATUS_FILE must show a recent
+ * success (JSON from `pnpm backup:capture`, or one ISO timestamp), and the latest attempt must not have failed.
+ * With PENNYATS_BACKUP_VERIFY_MAX_AGE_HOURS also set, a restore verification must be that recent too.
+ */
 export async function defaultBackupCheck(env: EnvMap = process.env): Promise<void> {
   const maxAgeHours = Number(env.PENNYATS_BACKUP_MAX_AGE_HOURS ?? "");
   if (!Number.isFinite(maxAgeHours) || maxAgeHours <= 0) return;
   const path = (env.PENNYATS_BACKUP_STATUS_FILE ?? "").trim();
   if (!path) throw new Error("backup status file unset");
-  const { readFile } = await import("node:fs/promises");
-  const raw = (await readFile(path, "utf8")).trim();
-  const stamp = Date.parse(raw);
-  if (!Number.isFinite(stamp)) throw new Error("backup status invalid");
-  if (Date.now() - stamp > maxAgeHours * HOUR_MS) throw new Error("backup stale");
+  const { readBackupStatus } = await import("./backup-status");
+  const status = await readBackupStatus(path);
+  const success = Date.parse(status.lastSuccessAt ?? "");
+  if (!Number.isFinite(success)) throw new Error("backup never succeeded");
+  if (Date.now() - success > maxAgeHours * HOUR_MS) throw new Error("backup stale");
+  const failure = Date.parse(status.lastFailureAt ?? "");
+  if (Number.isFinite(failure) && failure > success) throw new Error("backup last run failed");
+  const verifyHours = Number(env.PENNYATS_BACKUP_VERIFY_MAX_AGE_HOURS ?? "");
+  if (Number.isFinite(verifyHours) && verifyHours > 0) {
+    const verified = Date.parse(status.lastVerifiedRestoreAt ?? "");
+    if (!Number.isFinite(verified)) throw new Error("backup restore never verified");
+    if (Date.now() - verified > verifyHours * HOUR_MS) throw new Error("backup restore verification stale");
+  }
 }
 
 /** Background job heartbeat: optional status file age vs PENNYATS_JOBS_MAX_AGE_HOURS. */

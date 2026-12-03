@@ -44,6 +44,8 @@ pnpm schema:generate     # regenerate docs/schema/v1 after changing the open dat
 pnpm data:export --out f.json   # whole workspace in the open data format
 pnpm data:import f.json         # import an open-format file (idempotent, one transaction)
 pnpm test:integration    # API, webhook, and browser tests (needs TEST_DATABASE_URL: local Postgres, db name ending in _test)
+pnpm backup:capture      # scheduled encrypted backup to an off-host destination (docs/backup-recovery.md)
+pnpm backup:restore-check --restore-url postgres://.../x_restore --dir <dir>   # restore newest backup into an isolated empty DB
 pnpm db:generate         # generate a migration from schema.ts
 pnpm db:migrate          # apply migrations (needs DATABASE_URL)
 pnpm db:seed             # demo data (needs DATABASE_URL)
