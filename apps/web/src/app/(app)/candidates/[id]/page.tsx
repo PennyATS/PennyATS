@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { CandidateTabs } from "@/components/candidate-tabs";
+import { openFindingCount } from "@/lib/integrity";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
@@ -75,6 +77,9 @@ export default async function CandidatePage({
   const listQuery = filtersQuery(listFilters);
   const neighbors = await reviewNeighbors(user, listFilters, candidate);
   const withList = (candidateId: string) => `/candidates/${candidateId}${listQuery ? `?${listQuery}` : ""}`;
+  // The Integrity tab (#217) is only for people who may see observations.
+  const showIntegrity = can(user, "integrity.view");
+  const integrityOpen = await openFindingCount(user, id);
 
   // Interviewers only see this candidate's applications on their own jobs.
   const ids = await visibleJobIds(user);
@@ -300,6 +305,7 @@ export default async function CandidatePage({
           listLabel={listQuery ? "Back to list" : "All candidates"}
         />
       </div>
+      <CandidateTabs candidateId={candidate.id} current="profile" query={listQuery} showIntegrity={showIntegrity} openCount={integrityOpen.open} />
       <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Tags">
         {candidate.tags.map((tag) => (
           <span key={tag} className="tag">

@@ -17,3 +17,5 @@ export { exportIntegrity } from "./export";
 export { recordResumeFingerprint } from "./fingerprint";
 export { hashClientIp, recordSubmissionEvent } from "./events";
 export { purgeExpiredSubmissionEvents, SUBMISSION_EVENT_RETENTION_DAYS } from "./retention";
+export { listFindingsForReview, openFindingCount, REVIEW_PAGE_SIZE } from "./review-list";
+export type { ReviewRow } from "./review-list";
