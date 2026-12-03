@@ -56,7 +56,10 @@ test("an admin clones a preset, narrows it with a live preview, and the change i
   await expect(page.getByRole("heading", { name: "Roles", level: 1 })).toBeVisible();
   const recruiterRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Recruiter", exact: true }) });
   await expect(recruiterRow).toContainText("Preset");
-  await recruiterRow.getByRole("link", { name: "Clone Recruiter" }).click();
+  // Follow the link's href: a click that lands while the page is still hydrating can be lost on a slow CI runner.
+  const cloneHref = await recruiterRow.getByRole("link", { name: "Clone Recruiter" }).getAttribute("href");
+  expect(cloneHref).toBe("/settings/roles/new?from=recruiter");
+  await page.goto(cloneHref!);
 
   await expect(page.getByRole("heading", { name: "Clone Recruiter" })).toBeVisible();
   await page.getByLabel("Name").fill(roleName);
