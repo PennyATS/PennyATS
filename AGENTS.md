@@ -22,7 +22,15 @@ A task is complete only when its acceptance criteria are satisfied, required ver
 
 ## Merging
 
-When your PR is ready, enable auto-merge on it (`gh pr merge <number> --auto --merge`) and stop; do not wait for CI or poll it. GitHub merges it when the required checks pass. If the repository has auto-merge turned off, say so in your final message instead of using `--admin` or any other way around the checks, and leave the PR open for the owner. Never merge a PR you have not read, never merge another agent's PR on its behalf, and never bypass a failing check. The browser and database integration suite runs nightly and on PRs labelled `run-integration` (#241): add that label to a PR that touches auth, permissions, the pipeline, or the apply flow.
+The owner does not review code, so the safeguards are the checks, your own review, and the nightly suite. Merging is your job, not the owner's.
+
+1. **Review your own diff before you merge.** Read the whole diff as a skeptical reviewer. For changes to auth, permissions, row-level security, encryption, migrations, the apply flow, or anything that handles candidate data, also run a code review (the `code-review` skill, or a subagent with no stake in the code) and fix what it finds. State in the PR what you reviewed and what you ran. Never claim a check you did not run.
+2. **When the PR is ready, merge it.** Enable auto-merge (`gh pr merge <number> --auto --merge`) and stop; do not poll CI. If the repository has auto-merge turned off, merge it yourself (`gh pr merge <number> --merge`) as soon as every required check is green, on your next turn or when the app wakes you. Do not leave a finished PR waiting for the owner.
+3. **Never bypass a check.** No `--admin`, no weakening or skipping a failing check, no editing scanners, workflows, or branch rules to get green. A failing check is a problem to fix. If a failure is unrelated to your change, show the evidence in the PR and comment on the issue tracking the flake.
+4. **Only merge your own PR.** Do not merge another agent's PR on its behalf unless the owner asked you to.
+5. **After merging**, update the issue and the roadmap board, and note any follow-up work as a new issue.
+
+The browser and database integration suite runs nightly, on demand, and on PRs labelled `run-integration` (#241). Add that label to a PR that touches auth, permissions, the pipeline, or the apply flow, and merge it only after that run is green.
 
 ## Issue tracking
 
