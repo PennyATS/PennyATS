@@ -56,7 +56,7 @@ export default async function JobsDashboard({ searchParams }: { searchParams: Pr
               { key: "archived", label: "Archived", n: job.archived, href: `/jobs/${job.id}?view=archived` },
             ];
             return (
-              <li key={job.id} className="dashboard-card !p-0 transition-shadow hover:shadow-[0_0_0_2px_#b9dcc8]">
+              <li key={job.id} className="dashboard-card !p-0 transition-shadow hover:shadow-[0_0_0_1.5px_var(--accent)]">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pb-2 pt-4">
                   <div className="min-w-0">
                     <Link href={`/jobs/${job.id}`} className="text-[15px] font-semibold hover:underline">{job.title}</Link>
@@ -69,7 +69,7 @@ export default async function JobsDashboard({ searchParams }: { searchParams: Pr
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[640px] table-fixed border-t border-[var(--border)] text-center text-xs">
                     <thead>
-                      <tr className="bg-[#f7faf7] text-[#5d6f63]">
+                      <tr className="bg-[var(--table-head)] text-[var(--muted)]">
                         {cols.map((c) => <th key={c.key} scope="col" className="truncate px-2 py-2 font-medium" title={c.label}>{c.label}</th>)}
                       </tr>
                     </thead>
@@ -77,7 +77,7 @@ export default async function JobsDashboard({ searchParams }: { searchParams: Pr
                       <tr>
                         {cols.map((c) => (
                           <td key={c.key} className="px-2 py-2.5">
-                            <Link href={c.href} className={`font-mono text-sm tabular-nums hover:underline ${c.n ? "font-semibold text-[var(--text)]" : "text-[#9aa89e]"}`} aria-label={`${c.label}: ${c.n}`}>
+                            <Link href={c.href} className={`font-mono text-sm tabular-nums hover:underline ${c.n ? "font-semibold text-[var(--text)]" : "text-[var(--muted)] opacity-60"}`} aria-label={`${c.label}: ${c.n}`}>
                               {c.n}
                             </Link>
                           </td>

@@ -41,7 +41,7 @@ export function JobRail({ jobId, activity, admin }: { jobId: string; activity: R
       </div>
     );
   return (
-    <nav aria-label="Job" className="space-y-5 lg:sticky lg:top-24">
+    <nav aria-label="Job" className="min-w-0 space-y-5 lg:sticky lg:top-24">
       {group("Activity", activity)}
       {group("Admin", admin)}
     </nav>

@@ -29,6 +29,9 @@
   --avatar-plum-text: #581c87;
   --avatar-amber-bg: #fef3c7;
   --avatar-amber-text: #78350f;
+  --chart-grid: #e7efe9;
+  --chart-track: #edf3ee;
+  --chart-hover: #f2f7f3;
 }
 
 :root[data-theme="dark"] {
@@ -60,6 +63,9 @@
   --avatar-plum-text: #f3e8ff;
   --avatar-amber-bg: #65440d;
   --avatar-amber-text: #fff0bc;
+  --chart-grid: #26382d;
+  --chart-track: #24362c;
+  --chart-hover: #22352a;
 }
 
 .avatar-initials { background: var(--avatar-sage-bg); color: var(--avatar-sage-text); }
@@ -236,9 +242,21 @@ body {
   .tag-remove { color: var(--strong-green); line-height: 1; padding: 0 0.125rem; border-radius: 999px; }
   .tag-remove:hover { color: var(--strong-green); background: var(--table-hover); }
   .merge-token { border-radius: 0.25rem; background: var(--soft-green); color: var(--strong-green); padding: 0 0.2rem; font-size: 0.85em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  :where(a, button, input, select, textarea):focus-visible {
+  :where(a, button, input, select, textarea, [tabindex="0"]):focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .chart-motion {
+      transition: opacity 150ms ease-out, background-color 150ms ease-out;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chart-motion {
+      transition: none !important;
+      animation: none !important;
+    }
   }
 
   /* Public careers pages: mobile-first touch targets and readable inputs (WCAG 2.2). */
