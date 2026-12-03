@@ -872,6 +872,33 @@ export const integritySubmissionEvents = pgTable(
   ],
 );
 
+/**
+ * Email ownership links (#215). One row per link sent; only the SHA-256 of the token is stored.
+ * A confirmed row says the person who opened the link controls that address. An unconfirmed one
+ * is a neutral status, never an integrity finding. Kept with the candidate and exported with them.
+ */
+export const candidateEmailVerifications = pgTable(
+  "candidate_email_verifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    /** The address the link was sent to. A later change of address makes the confirmation stale. */
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    /** The signed-in person who sent it; null when it went out automatically after an application. */
+    requestedBy: uuid("requested_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("candidate_email_verifications_token_idx").on(t.tokenHash),
+    index("candidate_email_verifications_candidate_idx").on(t.candidateId, t.createdAt),
+  ],
+);
+
 /* ---------- Public API and webhooks ---------- */
 
 /**
