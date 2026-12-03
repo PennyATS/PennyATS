@@ -33,6 +33,9 @@
       "name": "Tags"
     },
     {
+      "name": "Integrity"
+    },
+    {
       "name": "Notes"
     },
     {
@@ -1744,6 +1747,98 @@
           },
           "422": {
             "description": "Valid request that the app's rules don't allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests for this key. Wait for `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/candidates/{id}/integrity": {
+      "get": {
+        "operationId": "getCandidateIntegrity",
+        "tags": [
+          "Integrity"
+        ],
+        "summary": "Read a candidate's integrity observations",
+        "description": "Observations from the native integrity checks, newest first, with review history and the last 10 check runs. Observations are prompts for a person to look, not conclusions; there is no score. Related records the key's user cannot see are counted but not identified.\n\nScope: `integrity:read`. Permission: `integrity.view`.",
+        "security": [
+          {
+            "apiKey": [
+              "integrity:read"
+            ]
+          }
+        ],
+        "x-required-scope": "integrity:read",
+        "x-required-permission": "integrity.view",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateIntegrity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request didn't match the schema. `details` lists the problems.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, unknown, expired, or revoked key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks the scope (`missing_scope`), or its user lacks the permission (`forbidden`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the key's user.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4254,6 +4349,109 @@
         ],
         "additionalProperties": false
       },
+      "CandidateIntegrity": {
+        "type": "object",
+        "properties": {
+          "candidate_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "never_checked": {
+            "type": "boolean"
+          },
+          "last_run_incomplete": {
+            "type": "boolean",
+            "description": "True when the latest check could not fully run. Never read that as clean."
+          },
+          "email_verification": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "pending",
+                  "unverified"
+                ],
+                "description": "A neutral status. Unverified is not an observation."
+              },
+              "verified_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "ISO 8601 timestamp in UTC."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "verified_at"
+            ],
+            "additionalProperties": false
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrityFinding"
+            }
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "trigger": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "completed",
+                    "partial",
+                    "failed"
+                  ]
+                },
+                "error_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "findings_observed": {
+                  "type": "integer"
+                },
+                "started_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "ISO 8601 timestamp in UTC."
+                }
+              },
+              "required": [
+                "trigger",
+                "status",
+                "error_code",
+                "findings_observed",
+                "started_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "candidate_id",
+          "never_checked",
+          "last_run_incomplete",
+          "email_verification",
+          "findings",
+          "runs"
+        ],
+        "additionalProperties": false
+      },
       "CreateCandidate": {
         "type": "object",
         "properties": {
@@ -4628,6 +4826,117 @@
         ],
         "additionalProperties": false,
         "description": "Every error response has this shape. `code` is stable; `message` is for people."
+      },
+      "IntegrityFinding": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "rule_version": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "needs_review"
+            ],
+            "description": "There is no score. `needs_review` asks a person to look; nothing is decided automatically."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "reviewed",
+              "dismissed",
+              "resolved",
+              "not_observed"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "explanation": {
+            "type": "string"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp in UTC."
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp in UTC."
+          },
+          "related_candidate_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Other records this observation points at that the key's user can see."
+          },
+          "hidden_related_count": {
+            "type": "integer",
+            "description": "Related records the key's user cannot see. They are counted, never identified."
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "reviewed",
+                    "dismissed",
+                    "resolved",
+                    "reopened"
+                  ]
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "ISO 8601 timestamp in UTC."
+                }
+              },
+              "required": [
+                "action",
+                "note",
+                "created_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "rule_version",
+          "severity",
+          "status",
+          "title",
+          "explanation",
+          "first_seen_at",
+          "last_seen_at",
+          "related_candidate_ids",
+          "hidden_related_count",
+          "reviews"
+        ],
+        "additionalProperties": false,
+        "description": "An observation for a person to review. It never rejects, moves, or contacts anyone."
       },
       "Interview": {
         "type": "object",
@@ -5584,6 +5893,13 @@
       "description": "Send template emails to candidates",
       "permissions": [
         "email.send"
+      ]
+    },
+    {
+      "scope": "integrity:read",
+      "description": "Read integrity observations and email confirmation status for candidates the key's user can see",
+      "permissions": [
+        "integrity.view"
       ]
     }
   ],

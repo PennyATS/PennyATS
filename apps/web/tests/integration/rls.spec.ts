@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
-import { applicationNotes, applications, candidateDocumentFingerprints, candidateEeoResponses, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { applicationNotes, applications, candidateDocumentFingerprints, candidateEeoResponses, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "@playwright/test";
 import { db, seededUsers } from "./api-helpers";
 
@@ -225,6 +225,7 @@ test.describe("candidate integrity tables", () => {
     "integrity_reviews",
     "candidate_document_fingerprints",
     "integrity_submission_events",
+    "candidate_email_verifications",
   ];
   let mine = ""; // a candidate on the interviewer's job
   let theirs = ""; // a candidate only on another job
@@ -248,6 +249,9 @@ test.describe("candidate integrity tables", () => {
       await db.insert(integrityCheckRuns).values({ candidateId, trigger: "manual", ruleSet: "phone.shared@1", status: "completed" });
       await db.insert(candidateDocumentFingerprints).values({ candidateId, sha256: randomUUID().replace(/-/g, "").padEnd(64, "0"), sizeBytes: 1 });
       await db.insert(integritySubmissionEvents).values({ candidateId, jobId });
+      await db.insert(candidateEmailVerifications).values({
+        candidateId, email: `rls-${randomUUID()}@example.com`, tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 60_000),
+      });
     }
   });
 
@@ -257,6 +261,7 @@ test.describe("candidate integrity tables", () => {
       await db.delete(integrityCheckRuns).where(eq(integrityCheckRuns.candidateId, candidateId));
       await db.delete(candidateDocumentFingerprints).where(eq(candidateDocumentFingerprints.candidateId, candidateId));
       await db.delete(integritySubmissionEvents).where(eq(integritySubmissionEvents.candidateId, candidateId));
+      await db.delete(candidateEmailVerifications).where(eq(candidateEmailVerifications.candidateId, candidateId));
     }
   });
 
@@ -294,6 +299,7 @@ test.describe("candidate integrity tables", () => {
       expect((await sql`select count(*)::int as n from integrity_check_runs where candidate_id = ${theirs}`)[0].n).toBe(0);
       expect((await sql`select count(*)::int as n from candidate_document_fingerprints where candidate_id = ${theirs}`)[0].n).toBe(0);
       expect((await sql`select count(*)::int as n from integrity_submission_events where candidate_id = ${theirs}`)[0].n).toBe(0);
+      expect((await sql`select count(*)::int as n from candidate_email_verifications where candidate_id = ${theirs}`)[0].n).toBe(0);
     });
     const recruiter = { actorId: people.recruiter.id, flags: [...RECRUITER, ...VIEW] };
     await as(recruiter, async (sql) => {
@@ -309,6 +315,8 @@ test.describe("candidate integrity tables", () => {
     await expect(as(viewer, (sql) => sql`insert into integrity_finding_evidence (finding_id, kind, value_hash, related_candidate_id) values (${mineFinding}, 'phone', 'h', ${theirs})`)).rejects.toThrow(denied);
     await expect(as(viewer, (sql) => sql`insert into candidate_document_fingerprints (candidate_id, sha256, size_bytes) values (${mine}, ${randomUUID()}, 1)`)).rejects.toThrow(denied);
     await expect(as(viewer, (sql) => sql`insert into integrity_submission_events (candidate_id, job_id) values (${mine}, ${theirJob})`)).rejects.toThrow(denied);
+    await expect(as(viewer, (sql) => sql`insert into candidate_email_verifications (candidate_id, email, token_hash, expires_at) values (${mine}, 'x@example.com', ${randomUUID()}, now())`)).rejects.toThrow(denied);
+    expect((await as(viewer, (sql) => sql`update candidate_email_verifications set verified_at = now() where candidate_id = ${mine}`)).count).toBe(0);
     // Deleting touches nothing.
     expect((await as(viewer, (sql) => sql`delete from integrity_findings where id = ${mineFinding}`)).count).toBe(0);
     expect((await as(viewer, (sql) => sql`delete from integrity_check_runs where candidate_id = ${mine}`)).count).toBe(0);

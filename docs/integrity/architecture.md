@@ -164,6 +164,6 @@ Built with the existing `reportTables()` pattern so the page and CSV agree. Work
 ## Open questions
 
 - Retention default for submission events (proposal: 90 days).
-- Whether email verification is required for any workflow or only recorded.
+- ~~Whether email verification is required for any workflow or only recorded.~~ Decided in PR D ([#215](https://github.com/PennyATS/PennyATS/issues/215)): recorded only, never required, and the automatic link after an application is off by default.
 - Whether `integrity.view` should be granted to the hiring manager role on their own jobs.
 - Default severity ceiling for `phone.shared` (proposal: `info` until combined with another signal).

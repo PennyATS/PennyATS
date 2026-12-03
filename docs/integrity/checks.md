@@ -50,7 +50,24 @@ Each finding has a stable key built from the rule id, rule version, subject, rel
 - Who can see what: `integrity.view` to read, `integrity.review` to review or re-run, `integrity.configure` to change rule settings. Admin and Head of Talent have all three; TA Manager and Recruiter have view and review; Coordinator, Hiring Manager, Interviewer, and Executive have none, and no hiring team role grants any. Everything is limited to candidates the viewer can see, and another record's name appears only if the viewer can see that record too.
 - The audit log records manual re-runs, runs that failed or opened something new, reviews, rule-setting changes, and submission-event purges. Entries hold ids and counts only: no names, contact details, matched values, or review notes.
 - Submission events (used by `submission.rate`) are purged after 90 days by `pnpm privacy:purge`. Document fingerprints are removed when the candidate is deleted.
-- The candidate data export includes this candidate's runs, findings (with a count of related records, not who they are), reviews, document fingerprints, and submission events.
+- The candidate data export includes this candidate's runs, findings (with a count of related records, not who they are), reviews, document fingerprints, submission events, and email confirmation links (without the token hash).
+
+## Email confirmation (shipped in PR D)
+
+A candidate can be sent a one-time link that confirms the email address on their record is theirs. It is a status shown next to the observations, not a rule: an unconfirmed address is never a finding.
+
+- **What it shows:** the person who opened the link and pressed Confirm controls that address.
+- **What it does not show:** anything about a candidate who never confirmed. Most people are never sent a link, links land in spam, and people ignore email.
+- The whole feature is **off by default**. An admin turns it on under Settings > Integrity; while it is off no link is sent and applying never needs a confirmed address. Sending also needs SMTP and `APP_URL`. With it on, a reviewer (`integrity.review`) can send a link for a candidate they can see, and admins can add an automatic link after each new application (also off by default, never to an existing candidate record). No second link goes to the same address within 10 minutes. The public demo never sends.
+- Links work once and expire after 7 days. Only a SHA-256 of the token is stored. Opening the link shows a Confirm button and does nothing by itself, so mail scanners that fetch links cannot use it up. A link for an address the candidate no longer has does nothing.
+- The email is recorded on the candidate's timeline with the link removed. Sending and confirming are audited with the candidate id only. Links are deleted with the candidate and included in their data export without the token hash.
+- This flow lives in `apps/web/src/lib/email-verification.ts`, outside the integrity folder, because integrity modules must never send email.
+
+## Settings, API, and MCP (shipped in PR D)
+
+- **Settings > Integrity** (`integrity.configure`: Admin and Head of Talent) turns each check on or off, lowers a `needs_review` check to `info`, and sets thresholds within the range each rule allows. Only changes from the defaults are saved. Changes are audited and apply from the next check. A check can never be raised above its own default level.
+- **API:** `GET /api/v1/candidates/{id}/integrity` with the `integrity:read` scope (`integrity.view`). Candidates and applications added through `/api/v1` are checked like the add-candidate form.
+- **MCP:** the read-only `get_candidate_integrity` tool. Its description tells the assistant these are observations, not conclusions.
 
 ## What these checks do not do
 

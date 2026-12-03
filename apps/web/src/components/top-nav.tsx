@@ -339,6 +339,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
         { href: "/settings/calendar", label: "Google Calendar", icon: "settings" },
         ...(!canAdmin && can(user, "users.invite") ? [{ href: "/settings/users", label: "Users and invites", icon: "candidates" as const }] : []),
         ...(!canAdmin && can(user, "audit.view") ? [{ href: "/settings/audit", label: "Audit log", icon: "settings" as const }] : []),
+        ...(!canAdmin && can(user, "integrity.configure") ? [{ href: "/settings/integrity", label: "Integrity", icon: "settings" as const }] : []),
         ...(canAdmin
           ? [
               { href: "/settings/setup", label: "Setup checklist", icon: "settings" as const },
@@ -347,6 +348,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
               { href: "/settings/privacy", label: "Privacy", icon: "settings" as const },
               ...(can(user, "audit.view") ? [{ href: "/settings/audit", label: "Audit log", icon: "settings" as const }] : []),
               { href: "/settings/ai", label: "AI", icon: "settings" as const },
+              ...(can(user, "integrity.configure") ? [{ href: "/settings/integrity", label: "Integrity", icon: "settings" as const }] : []),
               { href: "/settings/email", label: "Email", icon: "settings" as const },
               { href: "/settings/api", label: "API and webhooks", icon: "settings" as const },
             ]

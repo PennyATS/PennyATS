@@ -33,6 +33,7 @@ const FORBIDDEN_MODULES = [
   "../notifications",
   "../scheduling-delivery",
   "../smtp",
+  "../email-verification",
   "../google-calendar",
   "../ai",
   "../ai-rules",

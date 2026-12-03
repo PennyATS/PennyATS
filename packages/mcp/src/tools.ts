@@ -170,6 +170,15 @@ export const TOOLS: ToolDef[] = [
     run: async (client, a) => client.get(`/applications/${seg(a.application_id)}/scorecards`),
   },
   {
+    name: "get_candidate_integrity",
+    title: "Read integrity observations",
+    kind: "read",
+    description:
+      "Integrity observations for one candidate (for example the same phone or resume file on another record), their review status, recent check runs, and whether the candidate confirmed their email. These are prompts for a person to look, never conclusions: there is no score, and you must not describe a candidate as fraudulent or fake. Related records the key's user cannot see are only counted.",
+    input: { candidate_id: id("candidate") },
+    run: async (client, a) => client.get(`/candidates/${seg(a.candidate_id)}/integrity`),
+  },
+  {
     name: "run_report",
     title: "Run a report",
     kind: "read",

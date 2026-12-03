@@ -55,6 +55,7 @@ curl -H "Authorization: Bearer $PENNYATS_API_KEY" https://ats.example.com/api/v1
 | `reports:read` | Run reports | `reports.view` |
 | `templates:read` | List email templates and draft emails | `templates.view` |
 | `emails:send` | Send template emails to candidates | `email.send` |
+| `integrity:read` | Read integrity observations and email confirmation status. Not ticked by default on the new-key form | `integrity.view` |
 
 The permission names come from the app's permission model ([#94](https://github.com/PennyATS/PennyATS/issues/94), `apps/web/src/lib/permissions.ts`). The API runs the same `can(user, permission)` check as the app, so a key can never do more than its user can in the UI. For the API's permissions, the default roles get:
 
@@ -113,6 +114,7 @@ Each key may make 300 requests a minute by default (`API_RATE_LIMIT_PER_MINUTE`)
 | GET, POST | `/candidates/{id}/tags` | `tags:read`, `tags:write` |
 | DELETE | `/candidates/{id}/tags/{tag}` | `tags:write` |
 | GET, POST | `/candidates/{id}/notes` | `notes:read`, `notes:write` |
+| GET | `/candidates/{id}/integrity` | `integrity:read` |
 | GET, POST | `/applications` | `applications:read`, `applications:write` |
 | GET | `/applications/{id}` | `applications:read` |
 | POST | `/applications/{id}/move` | `applications:write` |
@@ -126,7 +128,7 @@ Each key may make 300 requests a minute by default (`API_RATE_LIMIT_PER_MINUTE`)
 | GET | `/email-templates` | `templates:read` |
 | GET | `/reports/{table}` | `reports:read` |
 
-The endpoints run the same code as the app. Moving an application through the API logs stage history, creates the stage's planned interviews, sends the stage's automatic email if one is set, notifies the hiring team, and fires a webhook, exactly like dragging a card on the pipeline board.
+The endpoints run the same code as the app. Moving an application through the API logs stage history, creates the stage's planned interviews, sends the stage's automatic email if one is set, notifies the hiring team, and fires a webhook, exactly like dragging a card on the pipeline board. Adding a candidate or an application through the API runs the same integrity check as the add-candidate form ([docs/integrity/checks.md](integrity/checks.md)). `GET /candidates/{id}/integrity` returns observations for a person to review: there is no score, and related records the key's user cannot see are counted, never identified.
 
 ### Examples
 

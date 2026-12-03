@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   auditLog,
+  candidateEmailVerifications,
   candidates,
   integrityCheckRuns,
   integrityFindingEvidence,
@@ -12,6 +13,7 @@ import type { Severity } from "@pennyats/integrity";
 import { db } from "../db";
 import { can } from "../permissions";
 import type { SessionUser } from "../auth";
+import { emailVerificationStatus, type EmailVerificationStatus } from "../email-verification-rules";
 import { canSeeCandidate } from "../hiring";
 import { runIntegrityCheck, type IntegrityRunResult } from "./run";
 
@@ -65,6 +67,8 @@ export type CandidateIntegrity = {
   lastRunIncomplete: boolean;
   /** True when no check has run for this candidate yet. */
   neverChecked: boolean;
+  /** Whether the candidate confirmed their current address. A neutral status, never a finding. */
+  emailVerification: EmailVerificationStatus;
 };
 
 const STATUS_FOR_ACTION: Record<ReviewAction, FindingStatus> = {
@@ -81,7 +85,7 @@ export async function loadCandidateIntegrity(
   if (!can(viewer, "integrity.view")) return { ok: false, reason: "forbidden" };
   if (!(await canSeeCandidate(viewer as SessionUser, candidateId))) return { ok: false, reason: "not_found" };
 
-  const [findings, runs] = await Promise.all([
+  const [findings, runs, verifications, [candidate]] = await Promise.all([
     db()
       .select()
       .from(integrityFindings)
@@ -93,6 +97,18 @@ export async function loadCandidateIntegrity(
       .where(eq(integrityCheckRuns.candidateId, candidateId))
       .orderBy(desc(integrityCheckRuns.startedAt))
       .limit(10),
+    db()
+      .select({
+        email: candidateEmailVerifications.email,
+        createdAt: candidateEmailVerifications.createdAt,
+        expiresAt: candidateEmailVerifications.expiresAt,
+        verifiedAt: candidateEmailVerifications.verifiedAt,
+      })
+      .from(candidateEmailVerifications)
+      .where(eq(candidateEmailVerifications.candidateId, candidateId))
+      .orderBy(desc(candidateEmailVerifications.createdAt))
+      .limit(20),
+    db().select({ email: candidates.email }).from(candidates).where(eq(candidates.id, candidateId)),
   ]);
 
   const ids = findings.map((f) => f.id);
@@ -158,6 +174,7 @@ export async function loadCandidateIntegrity(
     runs: runViews,
     lastRunIncomplete: runViews.length > 0 && runViews[0].status !== "completed",
     neverChecked: runViews.length === 0,
+    emailVerification: emailVerificationStatus(verifications, candidate?.email ?? null),
   };
 }
 

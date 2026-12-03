@@ -1,6 +1,7 @@
 import { asc, eq, inArray } from "drizzle-orm";
 import {
   candidateDocumentFingerprints,
+  candidateEmailVerifications,
   integrityCheckRuns,
   integrityFindingEvidence,
   integrityFindings,
@@ -22,7 +23,7 @@ import { asSystem } from "../db-context";
  */
 export async function exportIntegrity(candidateId: string) {
   return asSystem(async () => {
-    const [runs, findings, fingerprints, events] = await Promise.all([
+    const [runs, findings, fingerprints, events, verifications] = await Promise.all([
       db().select().from(integrityCheckRuns).where(eq(integrityCheckRuns.candidateId, candidateId)).orderBy(asc(integrityCheckRuns.startedAt)),
       db().select().from(integrityFindings).where(eq(integrityFindings.candidateId, candidateId)).orderBy(asc(integrityFindings.firstSeenAt)),
       db().select().from(candidateDocumentFingerprints).where(eq(candidateDocumentFingerprints.candidateId, candidateId)),
@@ -32,6 +33,17 @@ export async function exportIntegrity(candidateId: string) {
         .innerJoin(jobs, eq(jobs.id, integritySubmissionEvents.jobId))
         .where(eq(integritySubmissionEvents.candidateId, candidateId))
         .orderBy(asc(integritySubmissionEvents.createdAt)),
+      // The token hash is left out: it is a credential, not information about the person.
+      db()
+        .select({
+          email: candidateEmailVerifications.email,
+          createdAt: candidateEmailVerifications.createdAt,
+          expiresAt: candidateEmailVerifications.expiresAt,
+          verifiedAt: candidateEmailVerifications.verifiedAt,
+        })
+        .from(candidateEmailVerifications)
+        .where(eq(candidateEmailVerifications.candidateId, candidateId))
+        .orderBy(asc(candidateEmailVerifications.createdAt)),
     ]);
     const ids = findings.map((f) => f.id);
     const [evidence, reviews] = ids.length
@@ -63,6 +75,7 @@ export async function exportIntegrity(candidateId: string) {
       })),
       documentFingerprints: fingerprints.map(({ id: _id, candidateId: _c, ...f }) => f),
       submissionEvents: events,
+      emailVerifications: verifications,
     };
   });
 }

@@ -205,6 +205,22 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
     expect(entry.data).toMatchObject({ method: "POST", route: "/candidates/{id}/notes", resource_id: candidateId, agent: "integration-agent" });
   });
 
+  await test.step("integrity (#215)", async () => {
+    // Adding a candidate through the API runs the same integrity check as the add-candidate form.
+    const view = await call(admin, "getCandidateIntegrity", { params: { id: candidateId } });
+    expect(view.status).toBe(200);
+    expect(view.body.never_checked).toBe(false);
+    expect(view.body.runs[0]).toMatchObject({ trigger: "add", status: "completed" });
+    expect(view.body.email_verification).toEqual({ status: "unverified", verified_at: null });
+    expect(JSON.stringify(view.body)).not.toMatch(/score|probability|fraud/i);
+    expect((await call(recruiter, "getCandidateIntegrity", { params: { id: candidateId } })).status).toBe(200);
+    // Interviewers have no integrity permission, whatever scopes their key holds.
+    expect((await call(overscoped, "getCandidateIntegrity", { params: { id: candidateId } })).body.error.code).toBe("forbidden");
+    expect(scopesForRole("interviewer")).not.toContain("integrity:read");
+    expect((await call(admin, "getCandidateIntegrity", { params: { id: randomUUID() } })).status).toBe(404);
+    await denied("getCandidateIntegrity", { params: { id: candidateId } });
+  });
+
   let secondJobId = "";
   await test.step("applications", async () => {
     const list = await call(admin, "listApplications", { query: { candidate_id: candidateId } });
