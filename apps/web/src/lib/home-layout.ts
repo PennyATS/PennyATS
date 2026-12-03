@@ -58,6 +58,47 @@ export function defaultHomeLayout(): HomeLayout {
   return clone(DEFAULT_HOME_LAYOUT);
 }
 
+/** Who a default Home is tailored for (#105), from permissions, never the role name. */
+/**
+ * Where Home sends someone whose role has no use for it (#105): an executive who sees summaries but
+ * no candidates lands on the Executive dashboard. The page, the nav, and the Views rail all use
+ * this, so nobody is offered a Home link that only bounces them.
+ */
+export function homeRedirect(permissions: readonly string[]): string | null {
+  return permissions.includes("dashboards.executive") && !permissions.includes("candidates.view") ? "/dashboards/executive" : null;
+}
+
+export type HomeAudience = "hiring" | "coordinator" | "interviewer";
+
+export function homeAudience(permissions: readonly string[]): HomeAudience {
+  const has = (p: string) => permissions.includes(p);
+  // Schedules interviews but gives no feedback: scheduling work first.
+  if (has("interviews.schedule") && !has("scorecards.submit")) return "coordinator";
+  // Sees only their own jobs and runs no pipeline: their interviews and feedback.
+  if (!has("jobs.view_all") && !has("applications.move")) return "interviewer";
+  return "hiring";
+}
+
+const AUDIENCE_LAYOUTS: Record<HomeAudience, HomeLayout> = {
+  hiring: DEFAULT_HOME_LAYOUT,
+  coordinator: {
+    version: 1,
+    columns: [
+      [{ id: "activities" }, { id: "interviews" }, { id: "pipeline", view: "chart" }],
+      [{ id: "review", view: "table" }, { id: "jobs" }],
+    ],
+  },
+  interviewer: {
+    version: 1,
+    columns: [[{ id: "interviews" }, { id: "tasks" }], [{ id: "jobs" }]],
+  },
+};
+
+/** The default Home for someone who never customized theirs, tailored to what they do (#105). */
+export function homeLayoutFor(permissions: readonly string[]): HomeLayout {
+  return clone(AUDIENCE_LAYOUTS[homeAudience(permissions)]);
+}
+
 /**
  * Read a stored or submitted layout. Unknown widgets and duplicates are dropped, views are
  * kept only on widgets that have both views (and filled with the default when missing).
@@ -92,8 +133,8 @@ export function sameLayout(a: HomeLayout, b: HomeLayout): boolean {
   return JSON.stringify(a.columns) === JSON.stringify(b.columns);
 }
 
-export function isDefaultLayout(layout: HomeLayout): boolean {
-  return sameLayout(layout, DEFAULT_HOME_LAYOUT);
+export function isDefaultLayout(layout: HomeLayout, base: HomeLayout = DEFAULT_HOME_LAYOUT): boolean {
+  return sameLayout(layout, base);
 }
 
 export function findWidget(layout: HomeLayout, id: HomeWidgetId): { column: HomeColumn; index: number } | null {

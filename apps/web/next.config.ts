@@ -32,6 +32,8 @@ const config: NextConfig = {
   experimental: {
     // Resume uploads go through server actions; the default limit is 1 MB.
     serverActions: { bodySizeLimit: "6mb" },
+    // `forbidden()` and app/forbidden.tsx: a 403 "You don't have access" page (#105).
+    authInterrupts: true,
   },
 };
 

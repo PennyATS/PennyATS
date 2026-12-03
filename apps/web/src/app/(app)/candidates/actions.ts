@@ -19,6 +19,7 @@ import { deleteCandidates } from "@/lib/privacy";
 import { smtpConfigured } from "@/lib/smtp";
 import { storage } from "@/lib/storage";
 import { normalizeTag, parseTags, rejectionReasonText } from "@/lib/candidate-review";
+import { getRejectionReasons } from "@/lib/org-lists-data";
 import { field, isUuid, parseCandidate } from "@/lib/validation";
 import { storeResumeUpload, type StoredResume } from "@/lib/resume-upload";
 
@@ -131,7 +132,7 @@ export async function setStatusAction(
   // Rejections use the standard list, with an optional note; withdrawals keep a free-text note.
   const reason =
     status === "rejected"
-      ? rejectionReasonText(field(form, "reason", 100), field(form, "note", 400))
+      ? rejectionReasonText(field(form, "reason", 100), field(form, "note", 400), await getRejectionReasons())
       : status === "active"
         ? null
         : field(form, "reason", 500);

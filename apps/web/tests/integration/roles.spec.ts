@@ -98,7 +98,7 @@ test("assigning the role takes effect on the next request, and so does editing i
 
   await signIn(page, email);
   await expect(page.locator("body")).toContainText(roleName);
-  expect((await page.goto("/reports"))?.status()).toBe(404);
+  expect((await page.goto("/reports"))?.status()).toBe(403);
   expect((await page.goto("/candidates"))?.status()).toBe(200);
 
   // The admin gives reports back; the member sees them on their next page load, without signing in again.

@@ -1,4 +1,5 @@
 import { ActionForm, Field, SubmitButton, type FormAction } from "@/components/form";
+import { getOrgLists } from "@/lib/org-lists-data";
 import { isAiFeatureOn } from "@/lib/ai";
 import { CURRENCIES, EMPLOYMENT_TYPES, PAY_PERIODS, PRIORITIES, WORKPLACE_TYPES, type JobDetails } from "@/lib/job-fields";
 import { draftDescriptionAction } from "./actions";
@@ -75,18 +76,21 @@ export async function JobForm({
   /** Compensation access (#97): edit it, see it read-only, or leave it off the form. */
   pay?: "edit" | "view" | "hidden";
 }) {
-  const aiDrafts = await isAiFeatureOn("jobDescriptions");
+  const [aiDrafts, lists] = await Promise.all([isAiFeatureOn("jobDescriptions"), getOrgLists()]);
   const money = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
   return (
     <ActionForm action={action} resetKey={version} className="card space-y-6">
       <Section title="Basics" note="Only the title is required. Everything else can be filled in later.">
         <Field label="Title" name="title" required defaultValue={job?.title} />
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <Field label="Department" name="department" defaultValue={job?.department} />
+          <Field label="Department" name="department" defaultValue={job?.department} list={lists.departments.length ? "org-departments" : undefined} />
           <Field label="Team" name="team" defaultValue={job?.team} />
           <Select id="employmentType" label="Employment type" options={EMPLOYMENT_TYPES} defaultValue={job?.employmentType} />
           <Select id="workplaceType" label="Workplace" options={WORKPLACE_TYPES} defaultValue={job?.workplaceType} />
-          <Field label="Location" name="location" placeholder="e.g. Remote (US)" defaultValue={job?.location} />
+          <Field label="Location" name="location" placeholder="e.g. Remote (US)" defaultValue={job?.location} list={lists.locations.length ? "org-locations" : undefined} />
+          {/* Pickers from Settings > Organization (#100); typing something else still works. */}
+          <datalist id="org-departments">{lists.departments.map((d) => <option key={d} value={d} />)}</datalist>
+          <datalist id="org-locations">{lists.locations.map((l) => <option key={l} value={l} />)}</datalist>
           <Field label="Region" name="region" placeholder="e.g. North America" defaultValue={job?.region} />
           <div>
             <label className="label" htmlFor="headcount">Openings</label>

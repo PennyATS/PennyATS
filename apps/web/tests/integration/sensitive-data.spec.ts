@@ -93,8 +93,9 @@ test("hiring manager: sees pay read-only on their job's settings", async ({ brow
 
 test("executive: aggregates and exports, no candidate records", async ({ browser }) => {
   const page = await signIn(browser, "executive@example.com");
-  expect((await page.request.get("/candidates")).status()).toBe(404);
-  expect((await page.request.get(`/candidates/${candidateId}`)).status()).toBe(404);
+  // The role has no candidates.view, so the pages answer 403 (#105) whichever candidate is asked for.
+  expect((await page.request.get("/candidates")).status()).toBe(403);
+  expect((await page.request.get(`/candidates/${candidateId}`)).status()).toBe(403);
   expect((await page.request.get(`/jobs/${jobId}`)).status()).toBe(404);
   expect((await page.request.get("/api/reports/jobs?period=all")).status()).toBe(200);
   await page.goto("/dashboards/executive");

@@ -140,8 +140,8 @@ for (const who of ["interviewer", "executive"] as const) {
       .limit(1);
     const email = who === "interviewer" ? interviewer.email : "executive@example.com";
     await signIn(page, email);
-    expect((await page.goto("/integrity"))?.status()).toBe(404);
-    expect((await page.goto(`/candidates/${first.id}/integrity`))?.status()).toBe(404);
+    expect((await page.goto("/integrity"))?.status()).toBe(403);
+    expect((await page.goto(`/candidates/${first.id}/integrity`))?.status()).toBe(403);
     await page.goto("/candidates");
     await expect(page.getByRole("link", { name: "Integrity review" })).toHaveCount(0);
   });
@@ -189,8 +189,8 @@ test("hiring managers see observations on their own jobs by default, read only, 
     await expect(page.locator("p[role=status]").last()).toContainText("Saved");
 
     await signIn(page, "hiring.manager@example.com");
-    expect((await page.goto(`/candidates/${mine}/integrity`))?.status()).toBe(404);
-    expect((await page.goto("/integrity"))?.status()).toBe(404);
+    expect((await page.goto(`/candidates/${mine}/integrity`))?.status()).toBe(403);
+    expect((await page.goto("/integrity"))?.status()).toBe(403);
   } finally {
     await db.delete(settings).where(eq(settings.key, "integrity_access"));
     if (made.length) await db.delete(candidates).where(inArray(candidates.id, made));

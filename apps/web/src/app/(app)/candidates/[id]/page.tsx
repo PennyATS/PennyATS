@@ -28,12 +28,13 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canSeeCandidate, visibleJobIds } from "@/lib/hiring";
 import { ActionForm, SubmitButton } from "@/components/form";
+import { applicationActions } from "@/lib/action-hints";
 import { can } from "@/lib/permissions";
 import { isUuid } from "@/lib/validation";
 import { smtpConfigured } from "@/lib/smtp";
 import type { Recommendation } from "@/lib/scorecards";
 import { isAiFeatureOn } from "@/lib/ai";
-import { REJECTION_REASON_GROUPS } from "@/lib/candidate-review";
+import { getOrgLists } from "@/lib/org-lists-data";
 import { filtersQuery, readFilters, reviewNeighbors } from "@/lib/candidate-search";
 import { ReviewNav } from "./review-nav";
 import { RESUME_EXTENSIONS } from "@/lib/validation";
@@ -148,6 +149,8 @@ export default async function CandidatePage({
       : [],
   ]);
   // Phone screen notes need their own read permission (#97), checked per job so team roles count.
+  // Each control on an application follows the permission its action checks, on that job (#105).
+  const acts = new Map(apps.map((a) => [a.id, applicationActions(user, a.jobId)]));
   const screenAppIds = apps.filter((a) => can(user, "notes.phone_screen.read", { jobId: a.jobId })).map((a) => a.id);
   const phoneScreens = screenAppIds.length
     ? await db()
@@ -161,6 +164,7 @@ export default async function CandidatePage({
         .leftJoin(users, eq(users.id, applicationNotes.authorId))
         .where(and(inArray(applicationNotes.applicationId, screenAppIds), eq(applicationNotes.kind, "phone_screen")))
     : [];
+  const reasonGroups = (await getOrgLists()).rejectionReasons;
   const [templates, sentEmails] = await Promise.all([
     manage ? db().select({ id: emailTemplates.id, name: emailTemplates.name, folder: emailTemplateFolders.name })
       .from(emailTemplates).leftJoin(emailTemplateFolders, eq(emailTemplateFolders.id, emailTemplates.folderId))
@@ -402,9 +406,10 @@ export default async function CandidatePage({
               {app.status === "rejected" && app.rejectionReason && (
                 <p className="muted">Reason: {app.rejectionReason}</p>
               )}
-              {manage && app.status === "active" ? (
+              {app.status === "active" && (acts.get(app.id)!.move || acts.get(app.id)!.reject || acts.get(app.id)!.hire) ? (
+                <>
                 <div className="flex flex-wrap items-end gap-4">
-                  <form action={moveStageAction.bind(null, app.id)} className="flex items-end gap-2">
+                  {acts.get(app.id)!.move && <form action={moveStageAction.bind(null, app.id)} className="flex items-end gap-2">
                     <div>
                       <label className="label" htmlFor={`stage-${app.id}`}>
                         Stage
@@ -428,15 +433,15 @@ export default async function CandidatePage({
                     <button type="submit" className="btn btn-secondary">
                       Move
                     </button>
-                  </form>
-                  <form action={setStatusAction.bind(null, app.id, "rejected")} className="flex items-end gap-2">
+                  </form>}
+                  {acts.get(app.id)!.reject && <form action={setStatusAction.bind(null, app.id, "rejected")} className="flex items-end gap-2">
                     <div>
                       <label className="label" htmlFor={`reason-${app.id}`}>
                         Rejection reason
                       </label>
                       <select id={`reason-${app.id}`} name="reason" required className="input" defaultValue="">
                         <option value="" disabled>Choose a reason</option>
-                        {REJECTION_REASON_GROUPS.map((group) => (
+                        {reasonGroups.map((group) => (
                           <optgroup key={group.label} label={group.label}>
                             {group.reasons.map((reason) => (
                               <option key={reason} value={reason}>{reason}</option>
@@ -454,22 +459,25 @@ export default async function CandidatePage({
                     <button type="submit" className="btn btn-secondary">
                       Reject
                     </button>
-                  </form>
-                  <form action={setStatusAction.bind(null, app.id, "withdrawn")}>
+                  </form>}
+                  {acts.get(app.id)!.move && <form action={setStatusAction.bind(null, app.id, "withdrawn")}>
                     <button type="submit" className="btn btn-secondary">
                       Mark withdrawn
                     </button>
-                  </form>
-                  <form action={setStatusAction.bind(null, app.id, "hired")}>
+                  </form>}
+                  {acts.get(app.id)!.hire && <form action={setStatusAction.bind(null, app.id, "hired")}>
                     <button type="submit" className="btn btn-secondary">
                       Mark hired
                     </button>
-                  </form>
+                  </form>}
                 </div>
+                {acts.get(app.id)!.hint && <p className="muted text-xs">{acts.get(app.id)!.hint}</p>}
+                </>
               ) : (
                 <div>
                   Stage: {app.stageId ? stageName.get(app.stageId) : "-"}
-                  {manage && app.status !== "active" && (
+                  {app.status === "active" && acts.get(app.id)!.hint && <p className="muted mt-1 text-xs">{acts.get(app.id)!.hint}</p>}
+                  {acts.get(app.id)!.move && app.status !== "active" && (
                     <form action={setStatusAction.bind(null, app.id, "active")} className="ml-3 inline">
                       <button type="submit" className="link">
                         Reopen

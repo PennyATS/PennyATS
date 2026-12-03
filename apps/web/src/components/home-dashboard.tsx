@@ -10,7 +10,6 @@ import {
   HOME_WIDGETS,
   addWidget,
   canMove,
-  defaultHomeLayout,
   findWidget,
   isDefaultLayout,
   moveWidget,
@@ -41,6 +40,8 @@ export type HomeWidgetContent = {
 
 type Props = {
   saved: HomeLayout | null;
+  /** This person's default layout (tailored to their role, #105), used until they customize. */
+  roleDefault: HomeLayout;
   widgets: Record<HomeWidgetId, HomeWidgetContent>;
   heading: React.ReactNode;
   newJob: React.ReactNode;
@@ -49,8 +50,8 @@ type Props = {
 
 const COLUMN_LABEL = ["main column", "side column"] as const;
 
-export function HomeDashboard({ saved, widgets, heading, newJob, setup }: Props) {
-  const [layout, setLayout] = useState<HomeLayout>(() => saved ?? defaultHomeLayout());
+export function HomeDashboard({ saved, roleDefault, widgets, heading, newJob, setup }: Props) {
+  const [layout, setLayout] = useState<HomeLayout>(() => saved ?? roleDefault);
   const [draft, setDraft] = useState<HomeLayout | null>(null);
   const [pickerColumn, setPickerColumn] = useState<HomeColumn | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -118,7 +119,7 @@ export function HomeDashboard({ saved, widgets, heading, newJob, setup }: Props)
   }
 
   function reset() {
-    const next = defaultHomeLayout();
+    const next = roleDefault;
     persist(null, () => {
       setLayout(next);
       setDraft(null);
@@ -169,7 +170,7 @@ export function HomeDashboard({ saved, widgets, heading, newJob, setup }: Props)
     persist(next, () => undefined, () => setLayout(before));
   }
 
-  const hideEmptyReview = !editing && isDefaultLayout(shown);
+  const hideEmptyReview = !editing && isDefaultLayout(shown, roleDefault);
   const visible = (w: HomeWidget) => !(hideEmptyReview && w.id === "review" && widgets.review.empty);
   const columns = shown.columns.map((column) => column.filter(visible));
   const total = shown.columns[0].length + shown.columns[1].length;

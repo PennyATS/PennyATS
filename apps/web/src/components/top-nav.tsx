@@ -7,7 +7,9 @@ import { logoutAction } from "@/app/(auth)/actions";
 import { markAllReadAction, openNotificationAction } from "@/app/(app)/notifications/actions";
 import type { SessionUser } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
+import { homeRedirect } from "@/lib/home-layout";
 import { can } from "@/lib/permissions";
+import { settingsPagesFor } from "@/lib/settings-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type IconName =
@@ -279,7 +281,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
       icon: "dashboard",
       match: (p) => p === "/" || p.startsWith("/dashboards"),
       items: [
-        { href: "/", label: "Home", icon: "home", note: "Your interviews, feedback, and jobs" },
+        ...(homeRedirect(user.permissions) ? [] : [{ href: "/", label: "Home", icon: "home" as const, note: "Your interviews, feedback, and jobs" }]),
         ...(can(user, "dashboards.executive") ? [{ href: "/dashboards/executive", label: "Executive dashboard", icon: "reports" as const, note: "Hires, interviews, open jobs" }] : []),
         { href: "/dashboards/jobs", label: "Jobs dashboard", icon: "jobs", note: "Every open job by stage" },
       ],
@@ -336,28 +338,10 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
       icon: "settings",
       dataTour: "nav-admin",
       match: (p) => p.startsWith("/settings"),
+      // One list for the hub, its rail, and this menu (#100), so they always agree.
       items: [
-        { href: "/settings/security", label: "Account security", icon: "settings" },
-        { href: "/settings/sessions", label: "Active sessions", icon: "settings" },
-        { href: "/settings/calendar", label: "Google Calendar", icon: "settings" },
-        ...(!canAdmin && can(user, "users.invite") ? [{ href: "/settings/users", label: "Users and invites", icon: "candidates" as const }] : []),
-        ...(!canAdmin && can(user, "audit.view") ? [{ href: "/settings/audit", label: "Audit log", icon: "settings" as const }] : []),
-        ...(!canAdmin && can(user, "integrity.configure") ? [{ href: "/settings/integrity", label: "Integrity", icon: "settings" as const }] : []),
-        ...(!canAdmin && can(user, "roles.manage") ? [{ href: "/settings/roles", label: "Roles", icon: "settings" as const }] : []),
-        ...(canAdmin
-          ? [
-              { href: "/settings/setup", label: "Setup checklist", icon: "settings" as const },
-              { href: "/settings/branding", label: "Careers branding", icon: "careers" as const },
-              ...(can(user, "users.manage") ? [{ href: "/settings/users", label: "Users", icon: "candidates" as const }] : []),
-              ...(can(user, "roles.manage") ? [{ href: "/settings/roles", label: "Roles", icon: "settings" as const }] : []),
-              { href: "/settings/privacy", label: "Privacy", icon: "settings" as const },
-              ...(can(user, "audit.view") ? [{ href: "/settings/audit", label: "Audit log", icon: "settings" as const }] : []),
-              { href: "/settings/ai", label: "AI", icon: "settings" as const },
-              ...(can(user, "integrity.configure") ? [{ href: "/settings/integrity", label: "Integrity", icon: "settings" as const }] : []),
-              { href: "/settings/email", label: "Email", icon: "settings" as const },
-              { href: "/settings/api", label: "API and webhooks", icon: "settings" as const },
-            ]
-          : []),
+        { href: "/settings", label: "All settings", icon: "settings", note: canAdmin ? "Workspace and your account" : "Your account" } as Item,
+        ...settingsPagesFor(user).map((p) => ({ href: p.href, label: p.label, icon: p.group === "People and access" ? ("candidates" as const) : ("settings" as const) })),
       ],
     },
   ];

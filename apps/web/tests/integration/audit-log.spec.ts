@@ -138,8 +138,8 @@ test("records access, auth, settings, and confidentiality audit events without s
     const createdJobId = admin.url().split("/jobs/")[1];
     if (createdJobId) cleanupJobIds.push(createdJobId);
 
-    // 6. Access control: Recruiter (no audit.view) gets 404 on /settings/audit and /api/audit/export.
-    expect((await recruiter.request.get("/settings/audit")).status()).toBe(404);
+    // 6. Access control: Recruiter (no audit.view) gets 403 on /settings/audit (#105) and 404 on /api/audit/export.
+    expect((await recruiter.request.get("/settings/audit")).status()).toBe(403);
     expect((await recruiter.request.get("/api/audit/export")).status()).toBe(404);
 
     // Head of Talent (has audit.view) can view /settings/audit and download CSV, without retention edit controls.
