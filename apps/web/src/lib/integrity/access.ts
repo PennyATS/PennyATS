@@ -198,8 +198,11 @@ export async function reviewFinding(
   viewer: Viewer,
   findingId: string,
   input: { action: ReviewAction; note?: string | null; rememberPair?: boolean },
-): Promise<{ ok: true } | IntegrityDenied> {
+): Promise<{ ok: true } | IntegrityDenied | { ok: false; reason: "note_required" }> {
   if (!can(viewer, "integrity.review")) return { ok: false, reason: "forbidden" };
+  if (!STATUS_FOR_ACTION[input.action]) return { ok: false, reason: "not_found" };
+  // Dismissing says "this is not an issue", so the reason is kept for whoever looks next (#217).
+  if (input.action === "dismissed" && !input.note?.trim()) return { ok: false, reason: "note_required" };
   const [finding] = await db().select().from(integrityFindings).where(eq(integrityFindings.id, findingId));
   if (!finding || !(await canSeeCandidate(viewer as SessionUser, finding.candidateId))) {
     return { ok: false, reason: "not_found" };

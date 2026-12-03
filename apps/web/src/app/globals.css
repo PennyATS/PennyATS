@@ -204,6 +204,14 @@ body {
   .stage-tab { display: block; min-width: 8rem; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--surface); padding: 0.4375rem 0.75rem; }
   .stage-tab:hover { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .tag { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 999px; padding: 0.125rem 0.5rem; background: var(--soft-green); color: var(--strong-green); font-size: 0.75rem; font-weight: 500; }
+  /* Candidate profile sub-pages (Profile, Integrity) and integrity levels (#217). No red: these are observations, not verdicts. */
+  .profile-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); }
+  .profile-tab { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.5rem 0.75rem; margin-bottom: -1px; border-bottom: 2px solid transparent; font-size: 0.875rem; font-weight: 500; color: var(--muted); }
+  .profile-tab:hover { color: var(--text); }
+  .profile-tab[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+  .level { display: inline-flex; align-items: center; border-radius: 999px; padding: 0.0625rem 0.5rem; font-size: 0.75rem; font-weight: 500; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+  .level-needs_review { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+  .level-count { border-radius: 999px; padding: 0 0.375rem; font-size: 0.6875rem; background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
   .tag-remove { color: var(--strong-green); line-height: 1; padding: 0 0.125rem; border-radius: 999px; }
   .tag-remove:hover { color: var(--strong-green); background: var(--table-hover); }
   .merge-token { border-radius: 0.25rem; background: var(--soft-green); color: var(--strong-green); padding: 0 0.2rem; font-size: 0.85em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }

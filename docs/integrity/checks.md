@@ -69,6 +69,13 @@ A candidate can be sent a one-time link that confirms the email address on their
 - **API:** `GET /api/v1/candidates/{id}/integrity` with the `integrity:read` scope (`integrity.view`). Candidates and applications added through `/api/v1` are checked like the add-candidate form.
 - **MCP:** the read-only `get_candidate_integrity` tool. Its description tells the assistant these are observations, not conclusions.
 
+## Reviewing observations (Phase 2, #217)
+
+- **Integrity tab** on each candidate (`/candidates/{id}/integrity`), next to Profile, for anyone with `integrity.view`. It shows each observation with its explanation, the other records involved (named only if the viewer can see them, otherwise counted), what the check can and cannot show, when it was first and last seen, and its review history. The tab shows the number of open observations.
+- **Actions** (`integrity.review`): mark reviewed, resolve (with an optional note), dismiss as not an issue (a reason is required), and reopen. Recheck now runs the checks again; a person's decision survives a recheck. When email confirmation is on, reviewers can also send a confirmation link from here.
+- **Integrity review list** (`/integrity`, under Candidates in the navigation): observations across every candidate the viewer can see, filtered by status (open by default), level, check, job, and first-seen date. Needs review comes first; there is no score to sort by. Links into a candidate carry the filters, and the tab has a Back to integrity review link.
+- None of these screens changes an application, stage, or rejection. Interviewers, executives, coordinators, and hiring managers cannot open either page.
+
 ## What these checks do not do
 
 No AI is involved. Nothing here detects AI-written resumes, infers protected characteristics, analyses faces, voices, or accents, or compares candidates across organizations.

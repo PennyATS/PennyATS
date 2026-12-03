@@ -423,7 +423,7 @@ test("integrity checks never change an application, its stage, its rejection, or
   for (const trigger of ["apply", "add", "import", "manual"] as const) await runIntegrityCheck(b.id, trigger, { applicationId: b.applicationId });
   const [finding] = await findingsFor(b.id);
   expect(finding).toBeTruthy();
-  await reviewFinding(reviewer, finding.id, { action: "dismissed" });
+  await reviewFinding(reviewer, finding.id, { action: "dismissed", note: "Not an issue" });
   await recheckIntegrity(reviewer, a.id);
   await createLookup().findByPhoneKey(local, a.id);
 

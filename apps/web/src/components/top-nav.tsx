@@ -302,11 +302,14 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
             label: "Candidates",
             icon: "candidates" as const,
             dataTour: "nav-candidates",
-            match: (p: string) => p.startsWith("/candidates") || p.startsWith("/templates"),
+            match: (p: string) => p.startsWith("/candidates") || p.startsWith("/templates") || p.startsWith("/integrity"),
             items: [
               { href: "/candidates", label: "All candidates", icon: "candidates" as const },
               { href: "/candidates?status=active", label: "Active", icon: "candidates", note: "In a pipeline now" } as Item,
               { href: "/candidates?status=rejected", label: "Archived", icon: "history", note: "Rejected, notes kept" } as Item,
+              ...(can(user, "integrity.view")
+                ? [{ href: "/integrity", label: "Integrity review", icon: "candidates", note: "Observations to look at" } as Item]
+                : []),
               ...(can(user, "templates.manage") ? [{ href: "/templates", label: "Email templates", icon: "templates" as const }] : []),
             ],
           } satisfies Folder,
