@@ -123,6 +123,8 @@ Evaluate in this order and record the outcome in the Phase 2 issue:
 3. Shingled MinHash or SimHash in pure TypeScript, compared in the adapter against a bounded candidate set from an indexed band table. No extension required.
 4. Optional `pg_trgm` as a retrieval accelerator, detected at runtime, with the pure path as the fallback. Managed hosts differ on extensions, and RLS plus bring-your-own Postgres must keep working, so the extension is never required.
 
+Outcome (#217): 1 to 3 shipped (MinHash, 64 values, 16 bands of 4, over five-word shingles; band hashes in `candidate_text_fingerprints`). `pg_trgm` was not needed: on the seed a full check takes under 120 ms. Details and measurements in `checks.md`.
+
 ## Triggers
 
 - Apply form, candidate add, and import commit call `scheduleIntegrityCheck` after the transaction commits, so a failure cannot break the application.

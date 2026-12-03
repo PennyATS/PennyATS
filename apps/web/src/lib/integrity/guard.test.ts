@@ -49,6 +49,7 @@ const WRITABLE_TABLES = new Set([
   "integrityReviews",
   "candidateDocumentFingerprints",
   "integritySubmissionEvents",
+  "candidateTextFingerprints",
   "auditLog",
   "settings",
 ]);

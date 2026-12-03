@@ -239,6 +239,13 @@
       "when": 1796256855836,
       "tag": "0033_integrity_email_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796259062857,
+      "tag": "0034_integrity_text_fingerprints",
+      "breakpoints": true
     }
   ]
 }

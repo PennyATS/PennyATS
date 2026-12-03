@@ -11,6 +11,7 @@
     "test:integration": "playwright test",
     "test:compose": "playwright test -c playwright.compose.config.ts",
     "privacy:purge": "tsx scripts/privacy-purge.mts",
+    "integrity:backfill-text": "tsx scripts/integrity-backfill-text.mts",
     "backup:pack": "tsx scripts/backup-pack.mts",
     "backup:verify": "tsx scripts/backup-verify.mts",
     "fields:reencrypt": "tsx scripts/field-reencrypt.mts",

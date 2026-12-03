@@ -11,3 +11,12 @@ export {
   documentIdenticalOtherIdentity,
 } from "./document-rules";
 export { SUBMISSION_RATE, submissionRate } from "./submission-rules";
+export * from "./text";
+export {
+  RESUME_TEXT_IDENTICAL,
+  RESUME_TEXT_SHARED_PASSAGE,
+  RESUME_TEXT_SIMILAR,
+  resumeTextIdentical,
+  resumeTextSharedPassage,
+  resumeTextSimilar,
+} from "./text-rules";

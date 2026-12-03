@@ -1,5 +1,5 @@
 import { and, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
-import { candidateDocumentFingerprints, candidates, integritySubmissionEvents } from "@pennyats/db";
+import { candidateDocumentFingerprints, candidates, candidateTextFingerprints, integritySubmissionEvents } from "@pennyats/db";
 import {
   emailAliasKey,
   normalizeName,
@@ -7,11 +7,14 @@ import {
   normalizeProfileUrl,
   type IntegrityLookup,
   type RelatedCandidate,
+  type RelatedText,
 } from "@pennyats/integrity";
 import { db } from "../db";
 
 /** Upper bound on rows pulled for one comparison; the exact normalized match is checked in code. */
 const CANDIDATE_POOL = 500;
+/** Records whose full text is pulled to compare similarity. Band matches past this are rare and skipped. */
+const TEXT_POOL = 50;
 
 /** Escape LIKE wildcards (and the escape character) so a value is matched literally. */
 export function escapeLike(value: string): string {
@@ -113,6 +116,57 @@ export function createLookup(): IntegrityLookup {
         )
         .limit(CANDIDATE_POOL);
       return rows.filter((r) => emailAliasKey(r.email) === aliasKey).map((r) => ({ candidateId: r.id, fullName: r.fullName }));
+    },
+
+    async findByTextHash(hash, excludeCandidateId): Promise<RelatedCandidate[]> {
+      const rows = await db()
+        .selectDistinct({ id: candidates.id, fullName: candidates.fullName })
+        .from(candidateTextFingerprints)
+        .innerJoin(candidates, eq(candidates.id, candidateTextFingerprints.candidateId))
+        .where(and(eq(candidateTextFingerprints.kind, "text"), eq(candidateTextFingerprints.value, hash), ne(candidates.id, excludeCandidateId)))
+        .limit(CANDIDATE_POOL);
+      return rows.map((r) => ({ candidateId: r.id, fullName: r.fullName }));
+    },
+
+    async findByTextBands(bands, excludeCandidateId): Promise<RelatedText[]> {
+      if (!bands.length) return [];
+      // Most shared bands first: those are the most similar, so the cap drops the least likely.
+      const matches = await db()
+        .select({ id: candidateTextFingerprints.candidateId, shared: sql<number>`count(*)::int` })
+        .from(candidateTextFingerprints)
+        .where(
+          and(
+            eq(candidateTextFingerprints.kind, "band"),
+            inArray(candidateTextFingerprints.value, bands),
+            ne(candidateTextFingerprints.candidateId, excludeCandidateId),
+          ),
+        )
+        .groupBy(candidateTextFingerprints.candidateId)
+        .orderBy(sql`count(*) desc`)
+        .limit(TEXT_POOL);
+      if (!matches.length) return [];
+      const rows = await db()
+        .select({ id: candidates.id, fullName: candidates.fullName, resumeText: candidates.resumeText })
+        .from(candidates)
+        .where(inArray(candidates.id, matches.map((m) => m.id)));
+      return rows.filter((r) => r.resumeText).map((r) => ({ candidateId: r.id, fullName: r.fullName, resumeText: r.resumeText! }));
+    },
+
+    async findByPassageHashes(hashes, excludeCandidateId) {
+      if (!hashes.length) return [];
+      const rows = await db()
+        .select({ id: candidates.id, fullName: candidates.fullName, value: candidateTextFingerprints.value })
+        .from(candidateTextFingerprints)
+        .innerJoin(candidates, eq(candidates.id, candidateTextFingerprints.candidateId))
+        .where(
+          and(
+            eq(candidateTextFingerprints.kind, "passage"),
+            inArray(candidateTextFingerprints.value, hashes),
+            ne(candidates.id, excludeCandidateId),
+          ),
+        )
+        .limit(CANDIDATE_POOL);
+      return rows.map((r) => ({ candidateId: r.id, fullName: r.fullName, passageHash: r.value }));
     },
 
     async countSubmissions(candidateId, windowHours) {

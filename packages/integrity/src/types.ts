@@ -41,6 +41,13 @@ export interface IntegritySubject {
   profileUrl: string | null;
   /** SHA-256 (hex) of each resume file this candidate has uploaded. Never the file. */
   documentHashes?: string[];
+  /** Resume text as stored (plain-text uploads and pasted text). Compared locally, never sent anywhere. */
+  resumeText?: string | null;
+}
+
+/** Another record found by its resume text, with that text so the engine can compare it. */
+export interface RelatedText extends RelatedCandidate {
+  resumeText: string;
 }
 
 /** Application submissions seen in a window. Counts only, so nothing identifying leaves the host. */
@@ -75,6 +82,16 @@ export interface IntegrityLookup {
   findByEmailAliasKey(aliasKey: string, excludeCandidateId: string): Promise<RelatedCandidate[]>;
   /** Submission counts for this candidate over the last `windowHours`. */
   countSubmissions(candidateId: string, windowHours: number): Promise<SubmissionCounts>;
+  /*
+   * Resume text lookups (#217). Optional so a host without stored text fingerprints still works;
+   * the text rules then observe nothing.
+   */
+  /** Other candidates whose normalized resume text has this hash (see `textHash`). */
+  findByTextHash?(hash: string, excludeCandidateId: string): Promise<RelatedCandidate[]>;
+  /** Other candidates sharing any of these MinHash bands, with their text. The host may cap how many. */
+  findByTextBands?(bands: string[], excludeCandidateId: string): Promise<RelatedText[]>;
+  /** Other candidates with any of these passage hashes, and which passages matched. */
+  findByPassageHashes?(hashes: string[], excludeCandidateId: string): Promise<(RelatedCandidate & { passageHash: string })[]>;
 }
 
 export interface Evidence {

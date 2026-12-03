@@ -852,6 +852,30 @@ export const candidateDocumentFingerprints = pgTable(
   ],
 );
 
+/**
+ * Hashes derived from a candidate's resume text (#217), so other records can find theirs without
+ * reading every resume: `text` (the whole normalized text), `band` (MinHash bands for similar
+ * text), and `passage` (long lines). Short hashes only, never the text. Rebuilt from
+ * `candidates.resume_text` on every integrity check.
+ */
+export const candidateTextFingerprints = pgTable(
+  "candidate_text_fingerprints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    value: text("value").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("candidate_text_fingerprints_unique_idx").on(t.candidateId, t.kind, t.value),
+    index("candidate_text_fingerprints_lookup_idx").on(t.kind, t.value),
+    check("candidate_text_fingerprints_kind_check", sql`${t.kind} in ('text', 'band', 'passage')`),
+  ],
+);
+
 /** One row per application submission, for volume checks. The IP is stored only as a keyed hash and purged on a short retention. */
 export const integritySubmissionEvents = pgTable(
   "integrity_submission_events",
