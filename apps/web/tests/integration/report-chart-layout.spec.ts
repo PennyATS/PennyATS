@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 async function section(page: Page, title: string) {
   return page.locator("section.report-section").filter({ has: page.getByRole("heading", { name: title, exact: true }) });

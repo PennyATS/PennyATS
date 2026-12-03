@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("public health endpoints expose only availability and readiness is live", async ({ request }) => {
   const live = await request.get("/api/live");

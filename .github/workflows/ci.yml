@@ -252,6 +252,9 @@ jobs:
           --health-retries 10
     env:
       TEST_DATABASE_URL: postgres://pennyats:pennyats@127.0.0.1:5432/pennyats_test
+      # Test a production build (`next build` then `next start`), as self-hosters run it (#230).
+      # `next dev` leaks heap per request and restarts itself, dropping requests (ECONNRESET).
+      INTEGRATION_SERVER: production
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -272,12 +275,6 @@ jobs:
 
       - name: Run browser and database flow
         run: pnpm test:integration
-        env:
-          # `next dev` grows its heap with every request and restarts itself at 80% of the limit,
-          # dropping in-flight requests (ECONNRESET). Next defaults the limit to half the runner's
-          # 16 GB; 12 GB keeps one server for the whole suite. Moving CI to a production build
-          # would avoid this but needs the login rate limit handled first.
-          NODE_OPTIONS: --max-old-space-size=12288
       - name: Verify personal settings are blocked in demo mode
         run: pnpm --filter @pennyats/web exec playwright test personal-settings-demo.spec.ts
         env:

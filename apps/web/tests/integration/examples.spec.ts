@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
 import { activity, applications, candidates, interviewTemplateInterviewers, interviewTemplates, interviews, notes, webhooks } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { newWebhookSecret, sealWebhookSecret } from "../../src/lib/webhooks";
 import { apiClient, db, deleteKeys, makeKey, scopesForRole, seededUsers } from "./api-helpers";
 

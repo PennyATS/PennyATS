@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { activity, applications, auditLog, candidates, jobTeam, jobs, notes, settings, stages } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { exportCandidate } from "../../src/lib/privacy";
 import { routes, type RouteName } from "../../src/lib/api/routes";
 import { REJECTION_REASONS } from "../../src/lib/candidate-review";

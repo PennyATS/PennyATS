@@ -6,7 +6,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { and, eq, inArray, like } from "drizzle-orm";
 import { applications, candidates, createDb, integrityFindings, jobs, jobTeam, roles, settings, stages, users } from "@pennyats/db";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { runIntegrityCheck } from "../../src/lib/integrity";
 
 test.describe.configure({ mode: "serial" });

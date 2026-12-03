@@ -15,7 +15,12 @@ import { can, type Actor } from "./permissions";
 
 type Ctx = { actor: { id: string; flags: string[] } | null; extra: string[]; system: boolean };
 
-const storage = new AsyncLocalStorage<Ctx>();
+// Kept on globalThis because a production build can load this module more than once (route
+// handlers, server components, and shared chunks each get their own copy). `lib/db.ts` caches one
+// client for the process, so every copy has to read and write the same store, or a scope opened
+// in one copy (`withActor`, `withScorecardFacts`) is invisible to the client built by another.
+const globalForStorage = globalThis as unknown as { pennyatsRlsStorage?: AsyncLocalStorage<Ctx> };
+const storage = (globalForStorage.pennyatsRlsStorage ??= new AsyncLocalStorage<Ctx>());
 
 /** One mutable holder per request in server components and actions; a fresh one elsewhere. */
 const requestHolder = cache((): { actor: Ctx["actor"] } => ({ actor: null }));
@@ -53,7 +58,7 @@ export function bindActor(user: Actor & { id: string }): void {
 
 /** Run `fn` as this user, for code paths outside React's request scope (API routes). */
 export function withActor<T>(user: Actor & { id: string }, fn: () => Promise<T>): Promise<T> {
-  return storage.run({ actor: actorFlags(user), extra: [], system: false }, fn);
+  return storage.run({ actor: actorFlags(user), extra: [], system: false }, async () => await fn());
 }
 
 function current(): Ctx {
@@ -69,12 +74,14 @@ function current(): Ctx {
  */
 export function withScorecardFacts<T>(fn: () => Promise<T>): Promise<T> {
   const c = current();
-  return storage.run({ ...c, extra: [...c.extra, "scorecard_facts"] }, fn);
+  // Await inside the scope: callers often return an unexecuted drizzle query (a thenable), which
+  // would otherwise run after the scope has closed and lose the flag.
+  return storage.run({ ...c, extra: [...c.extra, "scorecard_facts"] }, async () => await fn());
 }
 
 /** Run `fn` with no acting user, after the caller has checked permissions (workspace import). */
 export function asSystem<T>(fn: () => Promise<T>): Promise<T> {
-  return storage.run({ actor: null, extra: [], system: true }, fn);
+  return storage.run({ actor: null, extra: [], system: true }, async () => await fn());
 }
 
 export function rlsSettings(): RlsSettings {
@@ -85,5 +92,5 @@ export function rlsSettings(): RlsSettings {
 
 /** A fresh scope for one request outside React's (API route handlers); `bindActor` fills it in. */
 export function withRequestScope<T>(fn: () => Promise<T>): Promise<T> {
-  return storage.run({ actor: null, extra: [], system: false }, fn);
+  return storage.run({ actor: null, extra: [], system: false }, async () => await fn());
 }

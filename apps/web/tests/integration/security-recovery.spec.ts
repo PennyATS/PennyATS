@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { eq, notInArray } from "drizzle-orm";
 import { applications, candidateEeoResponses, candidates } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test, newClientContext } from "./fixtures";
 import { makeBackupManifest, verifyBackupSet } from "../../src/lib/backup-set";
 import { isEncryptedFile } from "../../src/lib/file-encryption";
 import { openSensitiveField, sealSensitiveField } from "../../src/lib/field-encryption";
@@ -79,7 +79,7 @@ test("synthetic candidate: sealed EEO and resume stay opaque at rest, export and
   }).where(eq(candidates.id, app.candidateId));
 
   try {
-    const adminContext = await browser.newContext();
+    const adminContext = await newClientContext(browser);
     const admin = await adminContext.newPage();
     await admin.goto("/login");
     await admin.getByLabel("Email").fill("admin@example.com");
@@ -98,7 +98,7 @@ test("synthetic candidate: sealed EEO and resume stay opaque at rest, export and
     await db.update(candidates).set({ resumeScanStatus: "clean" })
       .where(eq(candidates.id, app.candidateId));
 
-    const interviewerContext = await browser.newContext();
+    const interviewerContext = await newClientContext(browser);
     const interviewer = await interviewerContext.newPage();
     await interviewer.goto("/login");
     await interviewer.getByLabel("Email").fill("dana.interviewer@example.com");

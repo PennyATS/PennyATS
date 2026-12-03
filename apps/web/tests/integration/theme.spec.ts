@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { applications, createDb, jobs } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test, newClientContext } from "./fixtures";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
 
-async function signIn(page: import("@playwright/test").Page) {
+async function signIn(page: import("./fixtures").Page) {
   await page.goto("/login");
   await page.getByLabel("Email").fill("admin@example.com");
   await page.getByLabel("Password").fill("pennyats-demo");
@@ -12,7 +12,10 @@ async function signIn(page: import("@playwright/test").Page) {
   await expect(page).not.toHaveURL(/\/login/);
 }
 
-function luminance(hex: string) {
+function luminance(value: string) {
+  // A production build minifies #ffffff to #fff, so expand the short form.
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(value.trim());
+  const hex = short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : value;
   const channels = [1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16) / 255);
   return channels
     .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
@@ -25,7 +28,7 @@ function contrast(a: string, b: string) {
 }
 
 test("theme follows the OS, persists before paint, and toggles in desktop and mobile navigation", async ({ browser }) => {
-  const context = await browser.newContext({ colorScheme: "dark" });
+  const context = await newClientContext(browser, { colorScheme: "dark" });
   const page = await context.newPage();
   await page.addInitScript(() => {
     requestAnimationFrame(() => {

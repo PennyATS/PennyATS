@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { auditLog, createDb, invites, roles, users } from "@pennyats/db";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { makeKey, deleteKeys } from "./api-helpers";
 import { createRole, updateRole } from "../../src/lib/roles";
 import { effectivePermissions } from "../../src/lib/role-rules";

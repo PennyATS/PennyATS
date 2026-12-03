@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { candidates } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { EICAR_SIGNATURE } from "../../src/lib/malware-scan";
 import { storage } from "../../src/lib/storage";
 import { db } from "./api-helpers";

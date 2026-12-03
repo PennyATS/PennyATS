@@ -3,13 +3,13 @@
  * main navigation offers opens (no 403 or 404), each role lands on a page made for it, and a page
  * the role can't use answers 403 with the "You don't have access" page naming who to ask.
  */
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page, newClientContext } from "./fixtures";
 import { seededUsers } from "./api-helpers";
 
 const PASSWORD = "pennyats-demo";
 
 async function signIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  const page = await (await newClientContext(browser, { viewport: { width: 1440, height: 900 } })).newPage();
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);

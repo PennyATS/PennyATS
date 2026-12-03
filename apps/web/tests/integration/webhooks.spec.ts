@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { asc, eq } from "drizzle-orm";
 import { stages, webhookDeliveries, webhooks } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { newWebhookSecret, sealWebhookSecret, verifyWebhook } from "../../src/lib/webhooks";
 import { ALL_SCOPES, apiClient, db, deleteKeys, makeKey, seededUsers } from "./api-helpers";
 

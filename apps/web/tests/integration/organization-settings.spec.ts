@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { applications, auditLog, settings } from "@pennyats/db";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { db } from "./api-helpers";
 
 test.describe.configure({ mode: "serial" });

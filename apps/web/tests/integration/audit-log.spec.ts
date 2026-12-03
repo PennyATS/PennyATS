@@ -10,7 +10,7 @@ import {
   userOnboarding,
   users,
 } from "@pennyats/db";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "./fixtures";
 import { db } from "./api-helpers";
 
 test.describe.configure({ mode: "serial" });

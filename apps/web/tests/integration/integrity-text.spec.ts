@@ -5,7 +5,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { candidates, candidateTextFingerprints, createDb, integrityFindingEvidence, integrityFindings } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { runIntegrityCheck } from "../../src/lib/integrity";
 import { backfillTextFingerprints } from "../../src/lib/integrity/text-fingerprints";
 import { deleteCandidates, exportCandidate } from "../../src/lib/privacy";

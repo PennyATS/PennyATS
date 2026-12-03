@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { candidateEeoResponses, candidates, createDb, jobs } from "@pennyats/db";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { openSensitiveField, rekeySensitiveField } from "../../src/lib/field-encryption";
 import { exportCandidate } from "../../src/lib/privacy";
 
