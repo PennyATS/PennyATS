@@ -11,7 +11,7 @@ test("demo mode blocks profile, email, notification, and password changes", asyn
   await expect(page).not.toHaveURL(/\/login/);
 
   await page.goto("/settings/profile");
-  await page.getByLabel("Name", { exact: true }).fill("Should Not Save");
+  await page.getByLabel("Name *").fill("Should Not Save");
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByRole("alert")).toContainText("disabled on the public demo");
   await page.getByLabel("New email").fill("blocked@example.com");
@@ -19,7 +19,7 @@ test("demo mode blocks profile, email, notification, and password changes", asyn
   await page.getByRole("button", { name: "Change email" }).click();
   await expect(page.getByRole("alert").last()).toContainText("disabled on the public demo");
   await page.reload();
-  await expect(page.getByLabel("Name", { exact: true })).not.toHaveValue("Should Not Save");
+  await expect(page.getByLabel("Name *")).not.toHaveValue("Should Not Save");
 
   await page.goto("/settings/notifications");
   await page.getByRole("button", { name: "Save preferences" }).click();

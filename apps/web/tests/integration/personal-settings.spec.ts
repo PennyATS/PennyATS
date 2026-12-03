@@ -37,7 +37,7 @@ test("profile name and timezone save and appear in navigation and local times", 
   try {
     await test.step("save profile", async () => {
       await page.goto("/settings/profile");
-      await page.getByLabel("Name", { exact: true }).fill("  Updated Name  ");
+      await page.getByLabel("Name *").fill("  Updated Name  ");
       await page.getByLabel("Timezone").selectOption("America/Los_Angeles");
       await page.getByLabel("Avatar initials color").selectOption("blue");
       await page.getByRole("button", { name: "Save profile" }).click();
