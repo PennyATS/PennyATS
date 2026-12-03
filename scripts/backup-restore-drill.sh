@@ -18,7 +18,7 @@ docker run -d --rm --name "$source_container" \
   -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=pennyats \
   -p 127.0.0.1:55432:5432 postgres:18 >/dev/null
 for attempt in {1..60}; do
-  if docker exec "$source_container" pg_isready -U postgres -d pennyats >/dev/null 2>&1; then break; fi
+  if docker exec "$source_container" pg_isready -h 127.0.0.1 -U postgres -d pennyats >/dev/null 2>&1; then break; fi
   if (( attempt == 60 )); then echo "Source database did not start" >&2; exit 1; fi
   sleep 1
 done
@@ -54,7 +54,7 @@ pnpm backup:verify "$drill_dir/set"
 docker run -d --rm --name "$restore_container" \
   -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=pennyats   -p 127.0.0.1:55433:5432 postgres:18 >/dev/null
 for attempt in {1..60}; do
-  if docker exec "$restore_container" pg_isready -U postgres -d pennyats >/dev/null 2>&1; then break; fi
+  if docker exec "$restore_container" pg_isready -h 127.0.0.1 -U postgres -d pennyats >/dev/null 2>&1; then break; fi
   if (( attempt == 60 )); then echo "Restore database did not start" >&2; exit 1; fi
   sleep 1
 done
