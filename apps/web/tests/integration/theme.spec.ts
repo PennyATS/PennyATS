@@ -12,7 +12,10 @@ async function signIn(page: import("./fixtures").Page) {
   await expect(page).not.toHaveURL(/\/login/);
 }
 
-function luminance(hex: string) {
+function luminance(value: string) {
+  // A production build minifies #ffffff to #fff, so expand the short form.
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(value.trim());
+  const hex = short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : value;
   const channels = [1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16) / 255);
   return channels
     .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
