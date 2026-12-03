@@ -261,6 +261,10 @@ jobs:
 
       - name: Run browser and database flow
         run: pnpm test:integration
+        env:
+          # The suite runs on `next dev`, which restarts itself near its heap limit and drops
+          # in-flight requests (ECONNRESET). A larger heap keeps one server for the whole run.
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Publish security test results
         if: always()
