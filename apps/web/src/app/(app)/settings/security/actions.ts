@@ -23,7 +23,8 @@ import {
 import { verifyUserMfaFactorTx } from "@/lib/mfa-service";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
-import { readPassword } from "@/lib/password";
+import { getAccountSecurityPolicy } from "@/lib/account-security-data";
+import { passwordContext, readPassword } from "@/lib/password";
 import type { FormState } from "@/components/form";
 import { field } from "@/lib/validation";
 
@@ -40,12 +41,12 @@ const mfaSettingsLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60 * 100
 const reauthLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60 * 1000 });
 
 export async function changePasswordAction(_: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await requireUser(undefined, { allowMfaEnrollment: true });
   if (isDemoMode()) return { error: DEMO_BLOCKED };
   const currentPassword = form.get("currentPassword");
   if (typeof currentPassword !== "string" || !currentPassword) return { error: "Enter your current password." };
   if (!reauthLimiter(`${await clientIp()}:${user.id}`)) return { error: "Too many attempts. Try again in 15 minutes." };
-  const next = readPassword(form);
+  const next = readPassword(form, await getAccountSecurityPolicy(), passwordContext(user.name, user.email));
   if ("error" in next) return next;
   const currentSession = await currentSessionId();
   if (!currentSession) return { error: "Sign in again and retry." };
@@ -93,7 +94,7 @@ export async function reauthenticateAction(
   _: SecurityActionState,
   form: FormData,
 ): Promise<SecurityActionState> {
-  const user = await requireUser();
+  const user = await requireUser(undefined, { allowMfaEnrollment: true });
   if (isDemoMode()) return respond({ error: DEMO_BLOCKED });
   const password = form.get("currentPassword");
   if (typeof password !== "string" || !password) {
@@ -125,7 +126,7 @@ export async function startMfaEnrollmentAction(
   _: SecurityActionState,
   _form: FormData,
 ): Promise<SecurityActionState> {
-  const user = await requireUser();
+  const user = await requireUser(undefined, { allowMfaEnrollment: true });
   if (isDemoMode()) return respond({ error: DEMO_BLOCKED });
   if (!(await hasRecentReauthentication())) {
     return respond({ error: "Confirm your current password before setting up two-factor sign-in." });
@@ -173,7 +174,7 @@ export async function cancelMfaEnrollmentAction(
   _: SecurityActionState,
   _form: FormData,
 ): Promise<SecurityActionState> {
-  const user = await requireUser();
+  const user = await requireUser(undefined, { allowMfaEnrollment: true });
   if (isDemoMode()) return respond({ error: DEMO_BLOCKED });
   await db().delete(userMfa).where(and(eq(userMfa.userId, user.id), isNull(userMfa.verifiedAt)));
   revalidatePath("/settings/security");
@@ -185,7 +186,7 @@ export async function confirmMfaEnrollmentAction(
   _: SecurityActionState,
   form: FormData,
 ): Promise<SecurityActionState> {
-  const user = await requireUser();
+  const user = await requireUser(undefined, { allowMfaEnrollment: true });
   if (isDemoMode()) return respond({ error: DEMO_BLOCKED });
   if (!(await hasRecentReauthentication())) {
     return respond({ error: "Confirm your current password before activating two-factor sign-in." });
@@ -262,7 +263,7 @@ export async function regenerateRecoveryCodesAction(
   _: SecurityActionState,
   form: FormData,
 ): Promise<SecurityActionState> {
-  const user = await requireUser();
+  const user = await requireUser(undefined, { allowMfaEnrollment: true });
   if (isDemoMode()) return respond({ error: DEMO_BLOCKED });
   if (!(await hasRecentReauthentication())) {
     return respond({ error: "Confirm your current password before regenerating recovery codes." });
@@ -307,7 +308,7 @@ export async function disableMfaAction(
   _: SecurityActionState,
   form: FormData,
 ): Promise<SecurityActionState> {
-  const user = await requireUser();
+  const user = await requireUser(undefined, { allowMfaEnrollment: true });
   if (isDemoMode()) return respond({ error: DEMO_BLOCKED });
   if (!(await hasRecentReauthentication())) {
     return respond({ error: "Confirm your current password before turning off two-factor sign-in." });

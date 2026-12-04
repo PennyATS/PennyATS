@@ -1,11 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getRouteUser } from "@/lib/auth";
 import { exchangeGoogleCode, saveGoogleConnection } from "@/lib/google-calendar";
 
 export async function GET(request: NextRequest) {
   const destination = (status: string) => new URL(`/settings/calendar?status=${status}`, process.env.APP_URL);
-  const user = await getCurrentUser();
+  const user = await getRouteUser();
   if (!user) return NextResponse.redirect(new URL("/login", process.env.APP_URL));
   const expected = request.cookies.get("pennyats_google_oauth_state")?.value;
   const state = request.nextUrl.searchParams.get("state");

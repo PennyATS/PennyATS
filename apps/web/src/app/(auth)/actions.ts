@@ -27,7 +27,8 @@ import {
 import { createRateLimiter } from "@/lib/rate-limit";
 import { DEMO_LIMITS, isDemoMode } from "@/lib/demo";
 import { clientIp } from "@/lib/request";
-import { readPassword } from "@/lib/password";
+import { getAccountSecurityPolicy } from "@/lib/account-security-data";
+import { passwordContext, readPassword } from "@/lib/password";
 import { field, isEmail, normalizeEmail } from "@/lib/validation";
 
 const loginLimiter = createRateLimiter({ limit: isDemoMode() ? DEMO_LIMITS.loginPer15Min : 10, windowMs: 15 * 60 * 1000 });
@@ -41,7 +42,7 @@ export async function setupAction(_: FormState, form: FormData): Promise<FormSta
   const email = normalizeEmail(field(form, "email", 254) ?? "");
   if (!name) return { error: "Name is required." };
   if (!isEmail(email)) return { error: "Enter a valid email address." };
-  const pw = readPassword(form);
+  const pw = readPassword(form, await getAccountSecurityPolicy(), passwordContext(name, email));
   if ("error" in pw) return pw;
   const passwordHash = await hashPassword(pw.password);
 
@@ -207,7 +208,7 @@ export async function acceptInviteAction(
 ): Promise<FormState> {
   const name = field(form, "name", 200);
   if (!name) return { error: "Name is required." };
-  const pw = readPassword(form);
+  const pw = readPassword(form, await getAccountSecurityPolicy(), passwordContext(name, await inviteEmail(token)));
   if ("error" in pw) return pw;
   const passwordHash = await hashPassword(pw.password);
 
@@ -254,6 +255,12 @@ export async function acceptInviteAction(
 
   if ("error" in result) return { error: result.error };
   await completePasswordSignIn(result.userId, { method: "invite" });
+}
+
+/** The invited address, so an invitee's password can't simply be their email name. Null for a bad token. */
+async function inviteEmail(token: string): Promise<string | null> {
+  const [invite] = await db().select({ email: invites.email }).from(invites).where(eq(invites.tokenHash, hashToken(token)));
+  return invite?.email ?? null;
 }
 
 class AccountExists extends Error {}

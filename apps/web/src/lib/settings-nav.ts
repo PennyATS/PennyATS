@@ -36,6 +36,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { href: "/settings/api", label: "API and webhooks", description: "API keys, webhooks, and recent API activity.", group: "Integrations", permission: "settings.manage" },
   { href: "/settings/privacy", label: "Privacy and retention", description: "Privacy notice, data requests, and how long data is kept.", group: "Privacy and security", permission: "audit.view" },
   { href: "/settings/audit", label: "Audit log", description: "Who changed what, and when.", group: "Privacy and security", permission: "audit.view" },
+  { href: "/settings/security-policy", label: "Security policy", description: "Password rules, session timeouts, and required two-factor sign-in.", group: "Privacy and security", permission: "settings.manage" },
   { href: "/settings/integrity", label: "Integrity", description: "Which integrity checks run and who sees them.", group: "Privacy and security", permission: "integrity.configure" },
 ];
 

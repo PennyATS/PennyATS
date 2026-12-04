@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { googleCalendarConnections, interviewInterviewers, interviews, users } from "@pennyats/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getRouteUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { googleFreeBusy } from "@/lib/google-calendar";
 import { getApplicationFor } from "@/lib/hiring";
@@ -9,7 +9,7 @@ import { can } from "@/lib/permissions";
 import { isUuid } from "@/lib/validation";
 
 export async function GET(request: NextRequest) {
-  const user = await getCurrentUser();
+  const user = await getRouteUser();
   if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   if (!can(user, "interviews.schedule")) return NextResponse.json({ error: "Not allowed." }, { status: 403 });
   const interviewId = request.nextUrl.searchParams.get("interviewId") ?? "";
