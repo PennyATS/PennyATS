@@ -1,6 +1,6 @@
 import { ActionForm, SubmitButton } from "@/components/form";
-import { daysUntil, LIMITS, mfaDeadline } from "@/lib/account-security";
-import { getStoredAccountSecurityPolicy, loadMfaCoverage, mfaEnforcementSuspended } from "@/lib/account-security-data";
+import { daysUntil, LIMITS, mfaDeadline, mfaEnforcementSuspended } from "@/lib/account-security";
+import { getStoredAccountSecurityPolicy, loadMfaCoverage } from "@/lib/account-security-data";
 import { requireUser } from "@/lib/auth";
 import { isDemoMode } from "@/lib/demo";
 import { listRoles } from "@/lib/roles";

@@ -6,6 +6,7 @@ import {
   daysUntil,
   idleExpiry,
   isWeakPassword,
+  mfaEnforcementSuspended,
   mfaEnrollmentFor,
   mfaRequiredFor,
   newSessionExpiry,
@@ -199,6 +200,13 @@ test("days left are rounded up and never negative", () => {
   assert.equal(daysUntil(ahead(hours(1)), NOW), 1);
   assert.equal(daysUntil(ahead(hours(49)), NOW), 3);
   assert.equal(daysUntil(ago(hours(5)), NOW), 0);
+});
+
+test("the operator switch and demo mode suspend enforcement; nothing else does", () => {
+  assert.equal(mfaEnforcementSuspended({}), false);
+  assert.equal(mfaEnforcementSuspended({ PENNYATS_MFA_ENFORCEMENT: "off" }), true);
+  assert.equal(mfaEnforcementSuspended({ PENNYATS_MFA_ENFORCEMENT: "on" }), false);
+  assert.equal(mfaEnforcementSuspended({ DEMO_MODE: "true" }), true);
 });
 
 // --- settings form ---------------------------------------------------------------------------

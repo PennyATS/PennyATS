@@ -1,24 +1,13 @@
 import { cache } from "react";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { roles, settings, userMfa, users } from "@pennyats/db";
-import { ACCOUNT_SECURITY_KEY, mfaEnrollmentFor, mfaRequiredFor, parseAccountSecurityForm, readAccountSecurityPolicy, type AccountSecurityPolicy, type MfaEnrollment } from "./account-security";
+import { ACCOUNT_SECURITY_KEY, mfaEnforcementSuspended, mfaEnrollmentFor, mfaRequiredFor, parseAccountSecurityForm, readAccountSecurityPolicy, type AccountSecurityPolicy, type MfaEnrollment } from "./account-security";
 import { db } from "./db";
 import { asSystem } from "./db-context";
-import { isDemoMode } from "./demo";
 import { hasVerifiedMfa } from "./mfa-service";
 import { can, type Actor } from "./permissions";
 import { saveAuditedSetting } from "./privacy";
 import { listRoles } from "./roles";
-
-/**
- * Operator escape hatch for MFA enforcement (#234): with `PENNYATS_MFA_ENFORCEMENT=off` in the
- * server environment, nobody is prompted or redirected, whatever the saved policy says. For the
- * case where enrollment cannot work (a lost encryption key) and the admin cannot reach the page.
- * The public demo never enforces MFA because visitors share its accounts.
- */
-export function mfaEnforcementSuspended(env: Record<string, string | undefined> = process.env): boolean {
-  return env.PENNYATS_MFA_ENFORCEMENT === "off" || isDemoMode(env);
-}
 
 /** The policy as saved, for the settings page. Defaults apply until an admin saves one. */
 export async function getStoredAccountSecurityPolicy(): Promise<AccountSecurityPolicy> {

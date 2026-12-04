@@ -50,7 +50,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         }}
       />
       {user.mfaEnrollment && !user.mfaEnrollment.overdue && (
-        <div role="status" className="border-b border-[var(--border)] bg-[var(--surface)] px-6 py-2 text-sm md:px-10">
+        <div role="note" className="border-b border-[var(--border)] bg-[var(--surface)] px-6 py-2 text-sm md:px-10">
           Your workspace requires two-factor sign-in
           {user.mfaEnrollment.deadline ? ` within ${daysUntil(new Date(user.mfaEnrollment.deadline), new Date())} days` : ""}.{" "}
           <Link href="/settings/security" className="link font-medium">Set it up now</Link>

@@ -1,5 +1,6 @@
 import { MIN_PASSWORD_LENGTH } from "@pennyats/db";
 import { COMMON_PASSWORDS, SEQUENCES } from "./common-passwords";
+import { isDemoMode } from "./demo";
 
 /*
  * Workspace account-security policy (#234): the password rules, session lifetimes, and who must
@@ -181,6 +182,16 @@ export function shouldTouchSession(lastSeenAt: Date, now: Date): boolean {
 
 // ---------------------------------------------------------------------------------------------
 // Two-factor requirement
+
+/**
+ * Operator escape hatch for MFA enforcement (#234): with `PENNYATS_MFA_ENFORCEMENT=off` in the
+ * server environment, nobody is prompted or redirected, whatever the saved policy says. For the
+ * case where enrollment cannot work (a lost encryption key) and the admin cannot reach the page.
+ * The public demo never enforces MFA because visitors share its accounts.
+ */
+export function mfaEnforcementSuspended(env: Record<string, string | undefined> = process.env): boolean {
+  return env.PENNYATS_MFA_ENFORCEMENT === "off" || isDemoMode(env);
+}
 
 /** Whether a role must use MFA under the policy. */
 export function mfaRequiredFor(policy: Pick<AccountSecurityPolicy, "mfaMode" | "mfaRoleKeys">, roleKey: string): boolean {
