@@ -47,12 +47,12 @@ export default async function ReportsPage({
       <h1 className="text-2xl font-semibold tracking-tight">Reports</h1>
 
       {/* Plain GET form so every report view has a shareable URL. */}
-      <form className="mt-4 flex flex-wrap items-end gap-3 text-sm">
-        <div>
+      <form className="mt-4 flex min-w-0 flex-wrap items-end gap-3 text-sm">
+        <div className="min-w-0 max-w-full">
           <label className="label" htmlFor="job">
             Job
           </label>
-          <select id="job" name="job" defaultValue={jobId ?? ""} className="input">
+          <select id="job" name="job" defaultValue={jobId ?? ""} className="input max-w-full">
             <option value="">All jobs</option>
             {input.jobs.map((j) => (
               <option key={j.id} value={j.id}>
@@ -62,11 +62,11 @@ export default async function ReportsPage({
             ))}
           </select>
         </div>
-        <div>
+        <div className="min-w-0 max-w-full">
           <label className="label" htmlFor="period">
             Applied in
           </label>
-          <select id="period" name="period" defaultValue={period} className="input">
+          <select id="period" name="period" defaultValue={period} className="input max-w-full">
             {Object.entries(PERIOD_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -82,7 +82,7 @@ export default async function ReportsPage({
         Based on {input.apps.length} application{input.apps.length === 1 ? "" : "s"} received in this period.
       </p>
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-4">
+      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-4">
         {[
           { label: "Applicants", value: String(input.apps.length) },
           { label: "Hired", value: String(hireDays.length) },
@@ -92,7 +92,7 @@ export default async function ReportsPage({
             value: hireDays.length ? `${formatDays(Math.min(...hireDays))} / ${formatDays(Math.max(...hireDays))}` : "-",
           },
         ].map((stat) => (
-          <div key={stat.label} className="card">
+          <div key={stat.label} className="card min-w-0">
             <div className="muted text-xs">{stat.label}</div>
             <div className="mt-1 text-xl font-semibold tabular-nums">{stat.value}</div>
           </div>
@@ -113,7 +113,7 @@ export default async function ReportsPage({
             <tbody>
               {tables.funnel.rows.map(([label, count, percent]) => (
                 <tr key={String(label)}>
-                  <td className="w-48">{label}</td>
+                  <td className="w-48 max-w-[9rem] [overflow-wrap:anywhere] sm:max-w-[12rem]">{label}</td>
                   <td className="w-16 text-right">{count}</td>
                   <td>
                     <Bar percent={Number(percent)} />
@@ -185,7 +185,7 @@ export default async function ReportsPage({
             id="trend"
             graph={
               // Two charts rather than one with two scales: hires are a much smaller number.
-              <div className="grid gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 {([["Applications", 1, "#2a78d6"], ["Hires", 2, "#eb6834"]] as const).map(([name, col, color]) => {
                   const values = tables.trend!.rows.map((r) => Number(r[col]));
                   const sum = values.reduce((a, b) => a + b, 0);
@@ -281,15 +281,15 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="report-section relative mt-8">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pr-24">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <a href={csvHref} className="link text-xs" download>
+    <section className="report-section relative mt-8 min-w-0">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 pr-24">
+        <h2 className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">{title}</h2>
+        <a href={csvHref} className="link shrink-0 text-xs" download>
           Download CSV
         </a>
       </div>
       {note && <p className="muted mt-1 text-sm">{note}</p>}
-      <div className="mt-4 overflow-x-auto">{children}</div>
+      <div className="mt-4 min-w-0 overflow-x-auto">{children}</div>
     </section>
   );
 }

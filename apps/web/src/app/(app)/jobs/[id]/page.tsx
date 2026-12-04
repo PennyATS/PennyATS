@@ -196,7 +196,7 @@ export default async function JobPage({
 
       {overview ? (
         <div className="space-y-6">
-          <section aria-label="At a glance" className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          <section aria-label="At a glance" className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-6">
             {[
               { label: "Days open", value: daysSince(job.createdAt) },
               { label: "Applicants", value: rows.length },
@@ -205,7 +205,7 @@ export default async function JobPage({
               { label: "Hired", value: rows.filter((r) => r.status === "hired").length },
               { label: "Rejected", value: rows.filter((r) => r.status === "rejected").length },
             ].map((stat) => (
-              <div key={stat.label} className="card">
+              <div key={stat.label} className="card min-w-0">
                 <div className="muted text-xs">{stat.label}</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums">{stat.value}</div>
               </div>
@@ -254,8 +254,8 @@ export default async function JobPage({
             )}
           </section>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <section className="report-section relative !p-5" aria-labelledby="funnel-title">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <section className="report-section relative min-w-0 !p-5" aria-labelledby="funnel-title">
               <div className="card-header pr-20">
                 <h2 id="funnel-title" className="card-title">Funnel</h2>
                 <p className="card-note">Applicants who reached each stage or a later one, all time.</p>
@@ -299,7 +299,7 @@ export default async function JobPage({
               )}
             </section>
 
-            <section className="report-section relative !p-5" aria-labelledby="weeks-title">
+            <section className="report-section relative min-w-0 !p-5" aria-labelledby="weeks-title">
               <div className="card-header pr-20">
                 <h2 id="weeks-title" className="card-title">Applicants per week</h2>
                 <p className="card-note">Last 8 weeks.</p>
@@ -339,7 +339,7 @@ export default async function JobPage({
             </section>
           </div>
 
-          <section className="card" aria-labelledby="sources-title">
+          <section className="card min-w-0" aria-labelledby="sources-title">
             <div className="card-header">
               <h2 id="sources-title" className="card-title">Sources</h2>
               <p className="card-note">Where applicants came from. Advanced means they moved past their first stage.</p>

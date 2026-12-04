@@ -221,7 +221,7 @@ export function HomeDashboard({ saved, roleDefault, widgets, heading, newJob, se
           <p className="muted text-sm">Your Home has no widgets. Choose Edit Home to add some.</p>
         </section>
       ) : (
-        <div className={`grid gap-5 ${twoColumns ? "xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : ""}`}>
+        <div className={`grid grid-cols-1 gap-5 ${twoColumns ? "xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : ""}`}>
           {([0, 1] as const).map((c) =>
             !editing && columns[c].length === 0 ? null : (
               <div key={c} className="min-w-0 space-y-5" aria-label={editing ? `Home ${COLUMN_LABEL[c]}` : undefined} role={editing ? "group" : undefined}>
@@ -330,7 +330,7 @@ function WidgetCard({
 
   return (
     <section
-      className={`dashboard-card !p-0 ${editing ? "ring-1 ring-[var(--border)]" : ""}`}
+      className={`dashboard-card min-w-0 !p-0 ${editing ? "ring-1 ring-[var(--border)]" : ""}`}
       aria-labelledby={headingId}
       data-home-widget={widget.id}
       data-tour={content.tour}

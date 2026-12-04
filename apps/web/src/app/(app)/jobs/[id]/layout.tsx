@@ -58,12 +58,12 @@ export default async function JobLayout({ children, params }: { children: React.
 
   return (
     <>
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+      <header className="mb-6 flex min-w-0 flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.04em]">{job.title}</h1>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.04em] [overflow-wrap:anywhere]">{job.title}</h1>
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-sm">
             <span className={`data-status data-status-${job.status}`}>{job.status}</span>
-            <span className="muted">{[job.department, job.location].filter(Boolean).join(" · ")}</span>
+            <span className="muted min-w-0 [overflow-wrap:anywhere]">{[job.department, job.location].filter(Boolean).join(" · ")}</span>
             {job.confidential && <span className="data-status data-status-draft">Confidential</span>}
           </div>
         </div>
@@ -78,7 +78,7 @@ export default async function JobLayout({ children, params }: { children: React.
         </div>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[12.5rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[12.5rem_minmax(0,1fr)]">
         <Suspense fallback={<div />}>
         <JobRail
           jobId={job.id}
