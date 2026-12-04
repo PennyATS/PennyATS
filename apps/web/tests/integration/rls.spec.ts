@@ -4,8 +4,8 @@
  * with and without RLS; the numbers are printed for docs/rls.md.
  */
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
-import { applicationNotes, applications, candidateDocumentFingerprints, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { and, eq, inArray, ne, notInArray, sql as dsql } from "drizzle-orm";
+import { applicationNotes, applications, candidateDocumentFingerprints, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, rediscoveryDismissals, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
@@ -355,4 +355,28 @@ test.describe("candidate integrity tables", () => {
     await expect(as(reviewer, (sql) => sql`update integrity_findings set severity = 'critical' where id = ${mineFinding}`)).rejects.toThrow(/check constraint/);
     expect((await db.select({ status: integrityFindings.status }).from(integrityFindings).where(eq(integrityFindings.id, mineFinding)))[0].status).toBe("open");
   });
+});
+
+test("rediscovery dismissals follow the job's visibility (#251)", async () => {
+  const mine = { actorId: people.interviewer.id, flags: INTERVIEWER };
+  await db.execute(dsql`delete from rediscovery_dismissals where job_id in (${theirJob}, ${otherJob})`);
+  await db.insert(rediscoveryDismissals).values({ jobId: otherJob, candidateId: otherCandidate });
+  try {
+    // Another job's dismissals are invisible, and cannot be written or removed.
+    expect((await as(mine, (sql) => sql`select 1 from rediscovery_dismissals where job_id = ${otherJob}`)).length).toBe(0);
+    await expect(as(mine, (sql) => sql`insert into rediscovery_dismissals (job_id, candidate_id) values (${otherJob}, ${otherCandidate})`)).rejects.toThrow(/row-level security/);
+    expect((await as(mine, (sql) => sql`delete from rediscovery_dismissals where job_id = ${otherJob}`)).count).toBe(0);
+    // Their own job works, and repeating a dismissal does not duplicate it.
+    await app
+      .begin(async (sql) => {
+        await sql`select set_config('pennyats.actor_id', ${mine.actorId}, true), set_config('pennyats.flags', '', true)`;
+        await sql`insert into rediscovery_dismissals (job_id, candidate_id) values (${theirJob}, ${otherCandidate}) on conflict do nothing`;
+        await sql`insert into rediscovery_dismissals (job_id, candidate_id) values (${theirJob}, ${otherCandidate}) on conflict do nothing`;
+        expect((await sql`select 1 from rediscovery_dismissals where job_id = ${theirJob}`).length).toBe(1);
+        throw new Error("rollback");
+      })
+      .catch((e: Error) => expect(e.message).toBe("rollback"));
+  } finally {
+    await db.execute(dsql`delete from rediscovery_dismissals where job_id in (${theirJob}, ${otherJob})`);
+  }
 });
