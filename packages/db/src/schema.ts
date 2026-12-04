@@ -300,6 +300,26 @@ export const jobTeam = pgTable(
   (t) => [primaryKey({ columns: [t.jobId, t.userId] }), index("job_team_user_idx").on(t.userId)],
 );
 
+/** Past applicants a person dismissed from one job's "Past candidates who may fit" panel (#251). */
+export const rediscoveryDismissals = pgTable(
+  "rediscovery_dismissals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    dismissedBy: uuid("dismissed_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("rediscovery_dismissals_job_candidate_idx").on(t.jobId, t.candidateId),
+    index("rediscovery_dismissals_candidate_idx").on(t.candidateId),
+  ],
+);
+
 /* ---------- Candidates and applications ---------- */
 
 export const candidates = pgTable(
