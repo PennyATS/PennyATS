@@ -193,5 +193,22 @@ export function buildReasons(input: ReasonInput, viewer: ReasonViewer): Reason[]
   return reasons;
 }
 
+/**
+ * Orders matches by how many of the job's terms they have, counting a term for less the more of
+ * the pool also has it ("senior" and "engineer" tell you little; "kubernetes" tells you more), and
+ * title words double. The number only decides the order; it is never returned or shown.
+ */
+export function orderByDistinctiveTerms<T extends { matched: readonly string[]; rank: number; id: string }>(
+  rows: readonly T[],
+  titleTerms: ReadonlySet<string>,
+): T[] {
+  const n = rows.length;
+  const df = new Map<string, number>();
+  for (const r of rows) for (const t of r.matched) df.set(t, (df.get(t) ?? 0) + 1);
+  const weight = (t: string) => Math.log((n + 1) / ((df.get(t) ?? 0) + 1)) * (titleTerms.has(t) ? 2 : 1);
+  const score = new Map(rows.map((r) => [r.id, r.matched.reduce((sum, t) => sum + weight(t), 0)]));
+  return [...rows].sort((a, b) => score.get(b.id)! - score.get(a.id)! || b.rank - a.rank || a.id.localeCompare(b.id));
+}
+
 /** Default look-back window for suggestions, in months (#251). */
 export const DEFAULT_WINDOW_MONTHS = 24;

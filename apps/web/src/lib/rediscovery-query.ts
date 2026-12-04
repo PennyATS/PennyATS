@@ -14,24 +14,26 @@ import type { SessionUser } from "./auth";
 import { db } from "./db";
 import { visibleJobIds } from "./hiring";
 import { can } from "./permissions";
+import { RECOMMENDATION_LABELS, type Recommendation } from "./scorecards";
 import { getPrivacySettings } from "./privacy";
 import {
   DEFAULT_WINDOW_MONTHS,
   buildReasons,
   isSilverMedalist,
   jobTerms,
+  orderByDistinctiveTerms,
   toWebSearchQuery,
   type PriorApplication,
   type Reason,
 } from "./rediscovery";
 
 export const MAX_REDISCOVERY_LIMIT = 50;
-/** When filtering to silver medalists we rank first and filter after, so look at this many. */
-const SILVER_SCAN_LIMIT = 200;
 
 export type RediscoveryFilters = {
   /** Only people who applied to this job before. */
   priorJobId?: string;
+  /** Stage name the person reached on a prior job, matched case-insensitively. */
+  stage?: string;
   silverMedalistsOnly?: boolean;
   source?: string;
   tag?: string;
@@ -65,8 +67,20 @@ function clampWindow(months: number | undefined): number {
   return Math.min(120, Math.max(1, Math.floor(months)));
 }
 
-type MatchRow = { id: string; full_name: string; email: string | null; source: string | null; tags: string[] };
-type DetailRow = { id: string; snippet: string | null; matched: string[] | null };
+type MatchRow = {
+  id: string;
+  full_name: string;
+  email: string | null;
+  source: string | null;
+  tags: string[];
+  /** Job terms found in the candidate's text. */
+  matched: string[] | null;
+  rank: number;
+};
+type SnippetRow = { id: string; snippet: string | null };
+
+/** How many full-text matches to re-order before cutting to a page. */
+const POOL_SIZE = 300;
 
 export async function findRediscoveryCandidates(opts: {
   user: SessionUser;
@@ -94,11 +108,11 @@ export async function findRediscoveryCandidates(opts: {
   const months = clampWindow(filters.windowMonths);
   const since = new Date(now.getTime() - months * 30 * 24 * 60 * 60 * 1000);
   const visibleSql = visible === null ? sql`true` : sql`pa.job_id in (${uuidList(visible)})`;
-  const scan = filters.silverMedalistsOnly ? SILVER_SCAN_LIMIT : limit;
-  const scanOffset = filters.silverMedalistsOnly ? 0 : offset;
 
-  const matches = await db().execute<MatchRow>(sql`
-    select c.id, c.full_name, c.email, c.source, c.tags
+  const pool = await db().execute<MatchRow>(sql`
+    select c.id, c.full_name, c.email, c.source, c.tags,
+      array(select t from unnest(${textArray(terms)}) t where ${searchVector} @@ phraseto_tsquery('english', t)) as matched,
+      ts_rank_cd(${searchVector}, websearch_to_tsquery('english', ${query})) as rank
     from candidates c
     where ${searchVector} @@ websearch_to_tsquery('english', ${query})
       ${requireConsent ? sql`and c.consented_at is not null` : sql``}
@@ -106,66 +120,78 @@ export async function findRediscoveryCandidates(opts: {
       ${filters.tag ? sql`and exists (select 1 from unnest(c.tags) t(v) where lower(t.v) = ${filters.tag.toLowerCase()})` : sql``}
       and exists (
         select 1 from applications pa
+        left join stages ps on ps.id = pa.stage_id
         where pa.candidate_id = c.id
           and pa.job_id <> ${job.id}
           and pa.applied_at >= ${since.toISOString()}::timestamptz
           and ${visibleSql}
           ${filters.priorJobId ? sql`and pa.job_id = ${filters.priorJobId}` : sql``}
+          ${filters.stage ? sql`and lower(ps.name) = ${filters.stage.toLowerCase()}` : sql``}
       )
       and not exists (select 1 from applications a where a.candidate_id = c.id and (a.job_id = ${job.id} or a.status = 'hired'))
       and not exists (select 1 from rediscovery_dismissals d where d.candidate_id = c.id and d.job_id = ${job.id})
-    order by ts_rank_cd(${searchVector}, websearch_to_tsquery('english', ${query})) desc, c.id
-    limit ${scan} offset ${scanOffset}
+    order by rank desc, c.id
+    limit ${POOL_SIZE}
   `);
-  if (matches.length === 0) return [];
-  const ids = matches.map((m) => m.id);
+  if (pool.length === 0) return [];
 
-  // Snippets and matched terms only for the rows we are going to show.
-  const details = await db().execute<DetailRow>(sql`
+  const titleTerms = new Set(jobTerms({ title: job.title }));
+  let ordered = orderByDistinctiveTerms(
+    pool.map((r) => ({ ...r, matched: r.matched ?? [], rank: Number(r.rank) })),
+    titleTerms,
+  );
+
+  // Silver medalists need the prior applications, so look at the whole pool; otherwise only the page.
+  let prior: Map<string, PriorRow[]>;
+  let page: typeof ordered;
+  if (filters.silverMedalistsOnly) {
+    prior = await loadPriorApplications(user, ordered.map((r) => r.id), job.id, visible);
+    ordered = ordered.filter((r) => (prior.get(r.id) ?? []).some((a) => isSilverMedalist(a.app)));
+    page = ordered.slice(offset, offset + limit);
+  } else {
+    page = ordered.slice(offset, offset + limit);
+    prior = await loadPriorApplications(user, page.map((r) => r.id), job.id, visible);
+  }
+  if (page.length === 0) return [];
+
+  // Snippets only for the rows we are going to show.
+  const snippets = await db().execute<SnippetRow>(sql`
     select c.id,
       ts_headline('english', coalesce(c.resume_text, ''), websearch_to_tsquery('english', ${query}),
-        'MaxFragments=2, MinWords=6, MaxWords=16, StartSel="", StopSel=""') as snippet,
-      array(select t from unnest(${textArray(terms)}) t where ${searchVector} @@ phraseto_tsquery('english', t)) as matched
+        'MaxFragments=2, MinWords=6, MaxWords=16, StartSel="", StopSel=""') as snippet
     from candidates c
-    where c.id in (${uuidList(ids)})
+    where c.id in (${uuidList(page.map((r) => r.id))})
   `);
-  const detailById = new Map(details.map((d) => [d.id, d]));
+  const snippetById = new Map(snippets.map((d) => [d.id, d.snippet]));
+  const termSet = new Set(terms);
 
-  const prior = await loadPriorApplications(user, ids, job.id, visible);
-
-  const out: RediscoveryCandidate[] = [];
-  for (const m of matches) {
+  return page.map((m) => {
     const apps = prior.get(m.id) ?? [];
-    const silver = apps.some((a) => isSilverMedalist(a.app));
-    if (filters.silverMedalistsOnly && !silver) continue;
-    const detail = detailById.get(m.id);
-    const snippet = (detail?.snippet ?? "").replace(/\s+/g, " ").trim();
-    const termSet = new Set(terms);
+    const snippet = (snippetById.get(m.id) ?? "").replace(/\s+/g, " ").trim();
     const reasons = buildReasons(
       {
         snippets: snippet ? [snippet] : [],
-        matchedTerms: detail?.matched ?? [],
+        matchedTerms: m.matched,
         priorApplications: apps.map((a) => a.app),
         sharedTags: (m.tags ?? []).filter((t) => termSet.has(t.toLowerCase())),
         latestRecommendation: apps.find((a) => a.recommendation)?.recommendation ?? null,
         now,
       },
-      // Scorecard-derived lines were already left out of `apps` per job; this keeps the rule in one place.
+      // Recommendations were only loaded for jobs where the viewer may read all scorecards.
       { canSeeScorecards: apps.some((a) => a.recommendation !== null) },
     );
-    out.push({
+    return {
       candidateId: m.id,
       fullName: m.full_name,
       email: m.email,
       source: m.source,
       tags: m.tags ?? [],
-      silverMedalist: silver,
+      silverMedalist: apps.some((a) => isSilverMedalist(a.app)),
       priorJobId: apps[0]?.jobId ?? null,
       priorJobTitle: apps[0]?.app.jobTitle ?? null,
       reasons,
-    });
-  }
-  return filters.silverMedalistsOnly ? out.slice(offset, offset + limit) : out;
+    };
+  });
 }
 
 type PriorRow = { app: PriorApplication; jobId: string; recommendation: string | null };
@@ -210,7 +236,7 @@ async function loadPriorApplications(
       from scorecards where application_id in (${uuidList(readable)})
       order by application_id, updated_at desc
     `);
-    for (const r of latest) recs.set(r.application_id, r.recommendation);
+    for (const r of latest) recs.set(r.application_id, RECOMMENDATION_LABELS[r.recommendation as Recommendation] ?? r.recommendation);
   }
 
   const byCandidate = new Map<string, PriorRow[]>();
