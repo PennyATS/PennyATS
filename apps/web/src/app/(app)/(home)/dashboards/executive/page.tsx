@@ -51,13 +51,13 @@ function DataTable({ table, align }: { table: ReportTable; align?: Align[] }) {
     <div className="overflow-x-auto">
       <table className="table">
         <thead>
-          <tr>{table.head.map((h, i) => <th key={h} className={side(i) === "right" ? "text-right" : undefined}>{h}</th>)}</tr>
+          <tr>{table.head.map((h, i) => <th key={h} className={side(i) === "right" ? "text-right" : "[overflow-wrap:anywhere]"}>{h}</th>)}</tr>
         </thead>
         <tbody>
           {table.rows.map((row, r) => (
             <tr key={r}>
               {row.map((cell, i) => (
-                <td key={i} className={side(i) === "right" ? "text-right tabular-nums" : "break-words"}>{cell === null ? "-" : cell}</td>
+                <td key={i} className={side(i) === "right" ? "text-right tabular-nums" : "[overflow-wrap:anywhere]"}>{cell === null ? "-" : cell}</td>
               ))}
             </tr>
           ))}
@@ -127,26 +127,26 @@ export default async function ExecutiveDashboard({
   const noApplicants = data.applicants === 0;
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.04em]">Executive dashboard</h1>
 
-      <form className="dashboard-card flex flex-wrap items-end gap-3 !py-4" aria-label="Filters">
-        <div>
+      <form className="dashboard-card flex min-w-0 flex-wrap items-end gap-3 !py-4" aria-label="Filters">
+        <div className="min-w-0 max-w-full">
           <label htmlFor="period" className="label">Period</label>
-          <select id="period" name="period" defaultValue={filters.period} className="input">
+          <select id="period" name="period" defaultValue={filters.period} className="input max-w-full">
             {Object.entries(EXEC_PERIODS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </div>
-        <div>
+        <div className="min-w-0 max-w-full">
           <label htmlFor="department" className="label">Department</label>
-          <select id="department" name="department" defaultValue={filters.department ?? ""} className="input">
+          <select id="department" name="department" defaultValue={filters.department ?? ""} className="input max-w-full">
             <option value="">All departments</option>
             {data.departments.map((d) => <option key={d} value={d}>{d}</option>)}
           </select>
         </div>
-        <div>
+        <div className="min-w-0 max-w-full">
           <label htmlFor="location" className="label">Location</label>
-          <select id="location" name="location" defaultValue={filters.location ?? ""} className="input">
+          <select id="location" name="location" defaultValue={filters.location ?? ""} className="input max-w-full">
             <option value="">All locations</option>
             {data.locations.map((l) => <option key={l} value={l}>{l}</option>)}
           </select>
@@ -163,12 +163,12 @@ export default async function ExecutiveDashboard({
         Offers aren&apos;t tracked, so there is no offer acceptance rate. Everything here is a count or a median, never an individual candidate.
       </p>
 
-      <section aria-label="Key numbers" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Key numbers" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {data.kpis.map((k) => <KpiTile key={k.label} kpi={k} />)}
       </section>
 
       <Group title="Hiring plan" />
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Section id="plan" title="Open positions by department" note="Positions on open roles, hires made against them, and what is still open." csv={csv("plan")}>
           {data.plan.length === 0 ? <Empty>No open roles.</Empty> : <DataTable table={table("plan")} />}
         </Section>
@@ -176,7 +176,7 @@ export default async function ExecutiveDashboard({
           <ChartToggle id="exec-ages" graph={<BarChart rows={data.ages} />} table={<DataTable table={table("ages")} />} />
         </Section>
       </div>
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Section id="late" title="Roles past their target start date" note="Open roles that still have open positions.">
           {data.late.length === 0 ? <Empty>No open role is past its target start date.</Empty> : (
             <DataTable table={{ head: ["Role", "Department", "Open positions", "Days past"], rows: data.late.slice(0, 8).map((r) => [r.title, r.department, r.stillOpen, r.days]) }} align={["left", "left", "right", "right"]} />
@@ -190,7 +190,7 @@ export default async function ExecutiveDashboard({
       </div>
 
       <Group title="Pipeline" />
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Section id="funnel" title="Where candidates are in the process" note="How many applicants reached each stage, across the selected roles." csv={csv("funnel")}>
           {noApplicants ? <Empty>No applicants in this period.</Empty> : (
             <>
@@ -200,7 +200,7 @@ export default async function ExecutiveDashboard({
                 table={<DataTable table={table("funnel")} />}
               />
               {worstStep > 0 && (
-                <p className="muted mt-3 text-xs">
+                <p className="muted mt-3 text-xs [overflow-wrap:anywhere]">
                   Biggest drop-off: {data.funnel[worstStep - 1].label} to {data.funnel[worstStep].label} ({steps[worstStep]}% continue).
                 </p>
               )}
@@ -235,7 +235,7 @@ export default async function ExecutiveDashboard({
       </Section>
 
       <Group title="Hires" />
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <Section id="dept" title="Hires by department">
           {deptRows.length === 0 ? <Empty>No hires in this period.</Empty> : (
             <DataTable
@@ -257,7 +257,7 @@ export default async function ExecutiveDashboard({
       </div>
 
       <Group title="Sources and drop-off" />
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Section id="sources" title="Where applicants come from" note="Top sources by applicants. The table includes hires and hire rate." csv={csv("sources")}>
           {sourceRows.length === 0 ? <Empty>No applicants in this period.</Empty> : (
             <ChartToggle id="exec-sources" graph={<BarChart rows={sourceRows} />} table={<DataTable table={table("sources")} />} />
@@ -271,7 +271,7 @@ export default async function ExecutiveDashboard({
       </div>
 
       <Group title="Process health" />
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Section id="weekly" title="Interviews per week" note="The last 8 weeks, weeks starting Monday.">
           <ChartToggle
             id="exec-weekly"
