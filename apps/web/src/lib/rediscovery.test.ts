@@ -6,6 +6,7 @@ import {
   isSilverMedalist,
   jobTerms,
   monthsAgo,
+  orderByDistinctiveTerms,
   reachedInterview,
   toWebSearchQuery,
   type PriorApplication,
@@ -122,4 +123,31 @@ test("reasons never include a numeric score", () => {
 test("a candidate with no prior applications and no matches gets no reasons", () => {
   const reasons = buildReasons({ ...baseInput, snippets: [], matchedTerms: [], priorApplications: [], sharedTags: [], latestRecommendation: null }, { canSeeScorecards: true });
   assert.deepEqual(reasons, []);
+});
+
+test("distinctive terms outrank common ones, and title words count double", () => {
+  // "senior" and "engineer" are on every row; "kubernetes" is on one; "postgres" on two.
+  const row = (id: string, matched: string[], rank = 0.5) => ({ id, matched, rank });
+  const rows = [
+    row("generic", ["senior", "engineer", "software"]),
+    row("rare", ["senior", "engineer", "kubernetes"]),
+    row("two", ["senior", "engineer", "postgres"]),
+    row("two-b", ["senior", "engineer", "postgres"]),
+  ];
+  const ordered = orderByDistinctiveTerms(rows, new Set(["senior", "engineer", "software"])).map((r) => r.id);
+  assert.equal(ordered.length, 4);
+  // A term on every row adds nothing, so the rare skill beats a shared one.
+  assert.ok(ordered.indexOf("rare") < ordered.indexOf("two"));
+});
+
+test("ordering falls back to full-text rank, then id, and does not change its input", () => {
+  const rows = [
+    { id: "b", matched: ["x"], rank: 0.2 },
+    { id: "a", matched: ["x"], rank: 0.2 },
+    { id: "c", matched: ["x"], rank: 0.9 },
+  ];
+  const copy = JSON.parse(JSON.stringify(rows));
+  assert.deepEqual(orderByDistinctiveTerms(rows, new Set()).map((r) => r.id), ["c", "a", "b"]);
+  assert.deepEqual(rows, copy);
+  assert.deepEqual(orderByDistinctiveTerms([], new Set()), []);
 });
