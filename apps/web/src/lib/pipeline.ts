@@ -4,7 +4,7 @@
  * Callers check the role and, for the API, the key's scopes; these check job access.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { applications, candidates, interviewInterviewers, interviews, jobTeam, notes, scorecards, users } from "@pennyats/db";
+import { applications, candidates, interviewInterviewers, interviews, jobTeam, hires, notes, scorecards, users } from "@pennyats/db";
 import type { SessionUser } from "./auth";
 import { sendStageEntryEmail } from "./candidate-email";
 import { mergeTags, normalizeTag } from "./candidate-review";
@@ -15,6 +15,8 @@ import { queueStageLinkOnEntry, suppressQueuedStageLinks } from "./scheduling-de
 import type { loadScorecardContext } from "./scorecard-context";
 import type { ScorecardInput } from "./scorecards";
 import { deliverDueWebhooks, queueWebhookEvent } from "./webhooks";
+import { afterHireCreated, ensureHire, type AuditVia, type HireRow } from "./hires";
+import { CANCEL_HIRE_FIRST, UNHIRE_OK_STATUSES, type HireDetailsInput } from "./hire-rules";
 
 export type ApplicationStatus = "active" | "hired" | "rejected" | "withdrawn";
 
@@ -29,22 +31,42 @@ export async function moveStage(user: SessionUser, applicationId: string, stageI
   return moved;
 }
 
+/** Thrown when an application is moved out of hired while its hire record is still open. */
+export class HireOpenError extends Error {
+  constructor() {
+    super(CANCEL_HIRE_FIRST);
+    this.name = "HireOpenError";
+  }
+}
+
 /**
  * Hire, reject, withdraw, or reopen. `reason` is the stored text (see rejectionReasonText);
  * a rejection needs one. Returns the application, or null when it isn't visible or unchanged.
+ *
+ * Hiring also creates the hire record (#268) in the same transaction: exactly one per application
+ * (hiring again changes nothing), prefilled from the job, with `hireDetails` overriding. Without
+ * details the hire is still created, pending, with its missing fields flagged, so hiring never blocks.
+ * Nothing is emailed. Cancelling a hire later never changes the application.
  */
 export async function setApplicationStatus(
   user: SessionUser,
   applicationId: string,
   status: ApplicationStatus,
   reason: string | null,
+  opts: { hireDetails?: HireDetailsInput | null; via?: AuditVia } = {},
 ) {
   const app = await getApplicationFor(user, applicationId);
   if (!app || app.status === status) return null;
   if (status === "rejected" && !reason) return null;
   const stored = status === "active" ? null : reason;
 
-  await db().transaction(async (tx) => {
+  const hire = await db().transaction(async (tx) => {
+    // Moving an application out of hired is refused while its hire is still going: cancel the hire
+    // first (docs/onboarding/architecture.md). No automatic cancel.
+    if (app.status === "hired") {
+      const [open] = await tx.select({ status: hires.status }).from(hires).where(eq(hires.applicationId, app.id));
+      if (open && !UNHIRE_OK_STATUSES.includes(open.status)) throw new HireOpenError();
+    }
     await tx
       .update(applications)
       .set({ status, rejectionReason: status === "rejected" ? stored : null })
@@ -55,8 +77,14 @@ export async function setApplicationStatus(
       type: status === "active" ? "reopened" : status,
       data: stored ? { reason: stored } : {},
     });
+    return status === "hired" ? ensureHire(tx, app, user.id, opts.hireDetails ?? null) : null;
   });
-  return { ...app, status, rejectionReason: status === "rejected" ? stored : null };
+  let hireRow: HireRow | null = null;
+  if (hire) {
+    hireRow = hire.hire;
+    if (hire.created && hire.hire) await afterHireCreated(hire.hire, user.id, opts.via);
+  }
+  return { ...app, status, rejectionReason: status === "rejected" ? stored : null, hire: hireRow };
 }
 
 /** Add normalized tags. Returns the new list, or null when the candidate doesn't exist. */

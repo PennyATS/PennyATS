@@ -44,6 +44,10 @@ export function actorFlags(user: Actor & { id: string }): Ctx["actor"] {
   // Candidate integrity (#215): the integrity_* policies read these on top of candidate visibility.
   if (can(user, "integrity.view")) flags.push("integrity_view");
   if (can(user, "integrity.review")) flags.push("integrity_review");
+  // Hires (#268): the hires policies read these on top of job visibility.
+  if (can(user, "onboarding.view")) flags.push("onboarding_view");
+  if (can(user, "onboarding.manage_hires")) flags.push("onboarding_manage");
+  if (can(user, "applications.hire")) flags.push("hire_applications");
   return { id: user.id, flags };
 }
 

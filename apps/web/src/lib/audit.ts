@@ -46,6 +46,11 @@ export const AUDIT_ACTION_LABELS = {
   integrity_finding_reviewed: "Reviewed an integrity observation",
   integrity_config_changed: "Changed integrity rule settings",
   integrity_events_purged: "Purged expired integrity submission events",
+  hire_created: "Created a hire record",
+  hire_updated: "Updated a hire's details",
+  hire_status_changed: "Changed a hire's status",
+  hire_cancelled: "Cancelled a hire",
+  hires_backfilled: "Created hire records for earlier hires",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTION_LABELS;

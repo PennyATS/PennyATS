@@ -7,7 +7,7 @@ It talks to PennyATS only through the [public REST API](api.md) with a scoped AP
 ## Safe by default
 
 - **Read-only unless you say otherwise.** Without `--read-write`, the server only offers read tools. Write tools aren't listed at all, so an assistant can't call them.
-- **Destructive actions need an explicit confirm.** `reject_application`, `send_email`, and `delete_candidate` return a preview and change nothing unless called with `confirm: true`. The server tells the assistant to show you the preview and ask first. Clients that read MCP tool annotations (`destructiveHint`) will usually ask you too.
+- **Destructive actions need an explicit confirm.** `reject_application`, `send_email`, `cancel_hire`, `start_hire`, and `delete_candidate` return a preview and change nothing unless called with `confirm: true`. The server tells the assistant to show you the preview and ask first. Clients that read MCP tool annotations (`destructiveHint`) will usually ask you too.
 - **The key decides.** A key acts as one teammate. An interviewer's key only sees that person's jobs, scorecards stay hidden until they submit their own, and a recruiter's key can't delete candidates even in read-write mode. Give the assistant a key with only the scopes it needs.
 - **Contact details are redacted.** Emails, phone numbers, and links in results are replaced with placeholders like `[EMAIL_1]` before the model sees them, with the same pattern-based redaction `@pennyats/ai` uses. It does not catch names or other free text. Ids and timestamps are left alone so tools keep working. Turn it off with `--no-redact` if you need the assistant to see addresses.
 - **Audited as agent activity.** Every request sends `X-PennyATS-Agent: pennyats-mcp/<version> (<client name>)`. Writes appear in **Settings > Privacy** and **Settings > API and webhooks** as made by an agent, through which key, as which person.
@@ -27,8 +27,14 @@ It talks to PennyATS only through the [public REST API](api.md) with a scoped AP
 | `run_report` | read | `reports:read` | Funnel, jobs, trend, stages, sources, rejection reasons, interviewers, careers apply |
 | `list_email_templates` | read | `templates:read` | Templates to draft from |
 | `draft_email` | read | `templates:read` | Fill a template for one application. Nothing is sent. |
+| `list_hires` | read | `hires:read` | Hire records with status, start date, manager, and missing details |
+| `get_hire` | read | `hires:read` | One hire record |
 | `move_candidate_stage` | write | `applications:write` | Move by stage id or name, with all the usual side effects |
 | `add_note` | write | `notes:write` | Add a note as the key's user |
+| `create_hire` | write | `hires:write` | Create the hire for an application that is already hired and has none |
+| `update_hire` | write | `hires:write` | Fill in or correct start date, manager, type, department, location |
+| `cancel_hire` | destructive | `hires:write` | Cancel a pending or preboarding hire with a reason code (preview first). The application stays hired |
+| `start_hire` | destructive | `hires:write` | Confirm Day 1 (preview first). Sends the `hire.started` webhook, which other systems may act on |
 | `reject_application` | destructive | `applications:write` | Reject with a standard reason |
 | `send_email` | destructive | `emails:send` | Send a template email (needs SMTP on the server) |
 | `delete_candidate` | destructive | `candidates:delete` | Permanently delete a candidate (admin keys only) |

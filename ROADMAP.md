@@ -133,8 +133,8 @@ Principles for this suite:
 
 | Phase | Issue | Depends on | Status |
 |---|---|---|---|
-| 0. Architecture, data model, permissions, design doc | [#267](https://github.com/PennyATS/PennyATS/issues/267) | none | merged ([#279](https://github.com/PennyATS/PennyATS/pull/279)) |
-| 1. Hired handoff: hire record, events, API, MCP | [#268](https://github.com/PennyATS/PennyATS/issues/268) | 0 | implemented on a branch ([#278](https://github.com/PennyATS/PennyATS/pull/278)) |
+| 0. Architecture, data model, permissions, design doc | [#267](https://github.com/PennyATS/PennyATS/issues/267) | none | **Merged** ([#279](https://github.com/PennyATS/PennyATS/pull/279)) |
+| 1. Hired handoff: hire record, events, API, MCP | [#268](https://github.com/PennyATS/PennyATS/issues/268) | 0 | **Merged** ([#278](https://github.com/PennyATS/PennyATS/pull/278)): hire record, `onboarding_events`, hire API and MCP tools, hire webhooks, Hire details step. No plans, tasks, or emails yet |
 | 2. Offers: templates, drafts, approvals, tracking | [#266](https://github.com/PennyATS/PennyATS/issues/266) | 0 | planned |
 | 3. Native e-signatures | [#269](https://github.com/PennyATS/PennyATS/issues/269) | 2 | planned |
 | 4. Onboarding plan templates and task engine | [#270](https://github.com/PennyATS/PennyATS/issues/270) | 1 | planned |

@@ -317,6 +317,16 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
           } satisfies Folder,
         ]
       : []),
+    ...(can(user, "onboarding.view")
+      ? [
+          {
+            label: "Hires",
+            icon: "candidates" as const,
+            match: (p: string) => p.startsWith("/hires"),
+            items: [{ href: "/hires", label: "All hires", icon: "candidates" as const, note: "Hired people on the way to Day 1" }],
+          } satisfies Folder,
+        ]
+      : []),
     ...(can(user, "reports.view")
       ? [
           {

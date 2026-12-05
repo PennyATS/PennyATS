@@ -2,7 +2,7 @@
 
 Tracking: [#275](https://github.com/PennyATS/PennyATS/issues/275), Phase 8 of [#265](https://github.com/PennyATS/PennyATS/issues/265).
 
-Status note (following [ROADMAP.md](../../ROADMAP.md) section 7): Phase 1 (`/api/v1/hires`, the `hires:read` scope, and live `hire.*` webhook emissions, [#268](https://github.com/PennyATS/PennyATS/issues/268)) is **implemented on a branch** in [#278](https://github.com/PennyATS/PennyATS/pull/278) and not yet merged to `main`. The reference scripts in `examples/`, the **Send test** webhook button in **Settings > API and webhooks**, and the CSV/JSON hire export and import serializer (`apps/web/src/lib/new-hire/handoff-files.ts`) are implemented in [#281](https://github.com/PennyATS/PennyATS/pull/281); wiring the `/hires` page export/import buttons and HTTP endpoints is **planned** once `#268` merges.
+Status note (following [ROADMAP.md](../../ROADMAP.md) section 7): Phase 1 (`/api/v1/hires`, the `hires:read` scope, and live `hire.*` webhook emissions, [#268](https://github.com/PennyATS/PennyATS/issues/268)) is **merged** in [#278](https://github.com/PennyATS/PennyATS/pull/278). The reference scripts in `examples/`, the **Send test** webhook button in **Settings > API and webhooks**, and the CSV/JSON hire export and import serializer (`apps/web/src/lib/new-hire/handoff-files.ts`) are implemented in [#281](https://github.com/PennyATS/PennyATS/pull/281); wiring the `/hires` page export/import buttons and HTTP endpoints remains **planned** on `#275`.
 
 PennyATS is an applicant tracking and new-hire onboarding coordinator, not an HRIS, payroll engine, or identity provider. When a candidate is hired, PennyATS records the hire logistics once and hands the hire off to the systems that own payroll, tax forms, accounts, hardware, and team chat.
 
@@ -57,9 +57,12 @@ Use **Send test** next to any active webhook in **Settings > API and webhooks** 
 
 | Event | Status | `data` fields |
 | --- | --- | --- |
-| `hire.created` | **Implemented on branch** ([#278](https://github.com/PennyATS/PennyATS/pull/278) for [#268](https://github.com/PennyATS/PennyATS/issues/268)); synthetic test delivery available via **Send test** | `hire_id`, `application_id`, `candidate_id`, `job_id`, `status`, `start_date`, `manager_id`, `missing_fields`, optional `source` (`hired` or `manual`), optional `test` (`true` on synthetic test deliveries) |
-| `hire.updated` | **Implemented on branch** ([#278](https://github.com/PennyATS/PennyATS/pull/278) for [#268](https://github.com/PennyATS/PennyATS/issues/268)) | Base hire fields plus `changed` (array of changed field names) and `previous_status` when status changed |
-| `hire.cancelled` | **Implemented on branch** ([#278](https://github.com/PennyATS/PennyATS/pull/278) for [#268](https://github.com/PennyATS/PennyATS/issues/268)) | Base hire fields (`status: "cancelled"`) plus `previous_status` and `changed: ["status"]`. Staff cancellation notes are never included |
+| `hire.created` | **Merged** ([#278](https://github.com/PennyATS/PennyATS/pull/278), [#268](https://github.com/PennyATS/PennyATS/issues/268)) | `hire_id`, `application_id`, `candidate_id`, `job_id`, `status`, `hire_type`, `start_date`, `manager_user_id`, `department`, `work_arrangement`, optional `test` (`true` on synthetic test deliveries) |
+| `hire.updated` | **Merged** ([#278](https://github.com/PennyATS/PennyATS/pull/278), [#268](https://github.com/PennyATS/PennyATS/issues/268)) | `hire_id`, `changed` (array of changed field names), `start_date`, `manager_user_id`, optional `previous_start_date` |
+| `hire.started` | **Merged** ([#278](https://github.com/PennyATS/PennyATS/pull/278), [#268](https://github.com/PennyATS/PennyATS/issues/268)) | `hire_id`, `application_id`, `job_id`, `start_date`, `started_at`, `via` (`user`, `rule`, `api`) |
+| `hire.completed` | **Merged** ([#278](https://github.com/PennyATS/PennyATS/pull/278), [#268](https://github.com/PennyATS/PennyATS/issues/268)) | `hire_id`, `application_id`, `job_id`, `completed_at` |
+| `hire.no_show` | **Merged** ([#278](https://github.com/PennyATS/PennyATS/pull/278), [#268](https://github.com/PennyATS/PennyATS/issues/268)) | `hire_id`, `application_id`, `job_id`, `start_date` |
+| `hire.cancelled` | **Merged** ([#278](https://github.com/PennyATS/PennyATS/pull/278), [#268](https://github.com/PennyATS/PennyATS/issues/268)) | `hire_id`, `application_id`, `candidate_id`, `job_id`, `reason_code`. Staff cancellation notes (`cancel_note`) are never included |
 | `onboarding.task.completed` | **Planned** (Phase 4, [#270](https://github.com/PennyATS/PennyATS/issues/270)) | `task_id`, `plan_id`, `hire_id`, `job_id`, `kind`, `completed_by_type`, `completed_by_user_id`, `completed_at` |
 | `onboarding.plan.completed` | **Planned** (Phase 4, [#270](https://github.com/PennyATS/PennyATS/issues/270)) | `plan_id`, `hire_id`, `job_id`, `tasks_total`, `tasks_completed`, `tasks_skipped` |
 

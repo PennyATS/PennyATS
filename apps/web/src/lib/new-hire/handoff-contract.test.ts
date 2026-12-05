@@ -5,7 +5,10 @@ import { signWebhook, verifyWebhook, webhookBody } from "../webhooks";
 import {
   HANDOFF_CONTRACT_VERSION,
   HireCancelledPayloadSchema,
+  HireCompletedPayloadSchema,
   HireCreatedPayloadSchema,
+  HireNoShowPayloadSchema,
+  HireStartedPayloadSchema,
   HireUpdatedPayloadSchema,
   OnboardingPlanCompletedPayloadSchema,
   OnboardingTaskCompletedPayloadSchema,
@@ -24,6 +27,10 @@ test("webhook payload contracts: synthetic events validate against versioned sch
 
   const updated = syntheticWebhookPayload("hire.updated");
   assert.equal(HireUpdatedPayloadSchema.safeParse(updated).success, true);
+
+  assert.equal(HireStartedPayloadSchema.safeParse(syntheticWebhookPayload("hire.started")).success, true);
+  assert.equal(HireCompletedPayloadSchema.safeParse(syntheticWebhookPayload("hire.completed")).success, true);
+  assert.equal(HireNoShowPayloadSchema.safeParse(syntheticWebhookPayload("hire.no_show")).success, true);
 
   const cancelled = syntheticWebhookPayload("hire.cancelled");
   assert.equal(HireCancelledPayloadSchema.safeParse(cancelled).success, true);

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { asc, eq } from "drizzle-orm";
-import { activity, applications, candidates, createDb, interviews, jobs, scorecards, stages, users } from "@pennyats/db";
+import { activity, applications, candidates, createDb, hires, interviews, jobs, scorecards, stages, users } from "@pennyats/db";
 import { expect, test, type Page, newClientContext } from "./fixtures";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
@@ -153,8 +153,12 @@ test("complete hiring cycle from draft job to report", async ({ page, browser })
     await moveForward(4);
     await proof(page, "07-offer-stage");
     await page.goto(`/candidates/${candidateId}`);
-    await page.getByRole("button", { name: "Mark hired" }).click();
+    // The "Hire details" step (#268): opening it never blocks hiring, and skipping it still hires.
+    await page.locator("summary", { hasText: "Mark hired" }).click();
+    await page.getByRole("button", { name: "Mark hired without details" }).click();
     await expect.poll(async () => (await db.select({ status: applications.status }).from(applications).where(eq(applications.id, applicationId)))[0].status).toBe("hired");
+    const [hire] = await db.select().from(hires).where(eq(hires.applicationId, applicationId));
+    expect(hire?.status).toBe("pending");
     await page.reload();
     await expect(page.getByText(/^hired · applied /)).toBeVisible();
     await proof(page, "08-hired-candidate");

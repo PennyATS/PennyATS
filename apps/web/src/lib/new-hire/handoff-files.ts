@@ -12,8 +12,8 @@ import { HANDOFF_CONTRACT_VERSION } from "../webhook-test-payloads";
 
 export type HireExportStatus = "pending" | "preboarding" | "active" | "completed" | "cancelled" | "no_show";
 export type HirePlanStatus = "draft" | "active" | "completed" | "cancelled" | null;
-export type CanonicalHireType = "full_time" | "part_time" | "contractor" | "intern" | "temporary" | "other";
-export type ExportHireType = CanonicalHireType | "contract" | "internship";
+export type CanonicalHireType = "full_time" | "part_time" | "contract" | "internship" | "temporary";
+export type ExportHireType = CanonicalHireType | "contractor" | "intern";
 export type ExportWorkArrangement = "onsite" | "hybrid" | "remote";
 
 export const CSV_MAX_BYTES = 2 * 1024 * 1024;
@@ -95,12 +95,11 @@ const RESTRICTED_NORMALIZED_TOKEN_PATTERN =
 const HIRE_TYPE_NORMALIZATION: Record<string, CanonicalHireType> = {
   full_time: "full_time",
   part_time: "part_time",
-  contract: "contractor",
-  contractor: "contractor",
-  internship: "intern",
-  intern: "intern",
+  contract: "contract",
+  contractor: "contract",
+  internship: "internship",
+  intern: "internship",
   temporary: "temporary",
-  other: "other",
 };
 
 const VALID_ARRANGEMENTS = new Set<string>(["onsite", "hybrid", "remote"]);

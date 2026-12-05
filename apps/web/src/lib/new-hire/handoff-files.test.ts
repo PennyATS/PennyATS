@@ -86,10 +86,10 @@ test("hire exports: enforces role matrix (denies Interviewer, Viewer, Executive)
     jobPermissions: jobPermissionsFrom([{ jobId: JOB_ENG, teamRole: "hiring_manager" }]),
   };
 
-  // Admin sees both hires (including confidential), with `contract` normalized to `contractor`.
+  // Admin sees both hires (including confidential), with canonical `contract` hire_type.
   const adminJson = exportHiresToJson(admin, ROWS);
   assert.equal(adminJson.hires.length, 2);
-  assert.equal(adminJson.hires[0].hire_type, "contractor");
+  assert.equal(adminJson.hires[0].hire_type, "contract");
   assert.equal(adminJson.hires[0].plan_status, "active");
 
   // Exports never contain compensation columns, even for Admin (`docs/onboarding/architecture.md`).
@@ -161,7 +161,7 @@ test("hire field import: round-trips formula-escaped CSV, supports job-scoped re
 
   const editedCsv = [
     "hire_id,start_date,manager_email,work_email,external_ref,hire_type,work_arrangement",
-    `${HIRE_ONE},2027-02-15,new.manager@company.test,maya.patel@company.test,bamboohr-429,internship,hybrid`,
+    `${HIRE_ONE},2027-02-15,new.manager@company.test,maya.patel@company.test,bamboohr-429,intern,hybrid`,
     `${HIRE_CONF},2027-03-10,,,,,remote`,
   ].join("\n");
 
@@ -183,7 +183,7 @@ test("hire field import: round-trips formula-escaped CSV, supports job-scoped re
         managerUserId: MANAGER_ID,
         workEmail: "maya.patel@company.test",
         externalRef: "bamboohr-429",
-        hireType: "intern",
+        hireType: "internship",
         workArrangement: "hybrid",
       },
     ]);

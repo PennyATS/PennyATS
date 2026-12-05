@@ -2,11 +2,11 @@
  * Versioned Hire-to-Day-1 webhook payload contracts and synthetic test payloads (#275).
  *
  * Pure module (no Next.js or database imports) so unit tests, OpenAPI contract checks, and
- * webhook settings actions share one source of truth. Follows the semantic versioning policy
- * of `@pennyats/schema` (#114): minor revisions may add optional fields or new event types;
- * breaking changes require a major bump.
+ * webhook settings actions share one source of truth. Uses `hireEventData` from `hire-rules.ts`
+ * directly so synthetic hire payloads never drift from live webhook deliveries (#268).
  */
 import { z } from "zod";
+import { CANCEL_REASON_CODES, HIRE_STATUSES, HIRE_TYPES, WORK_ARRANGEMENTS, hireEventData, type HireEventRow } from "./hire-rules";
 import { WEBHOOK_EVENT_NAMES, type WebhookEvent } from "./webhook-events";
 
 export const HANDOFF_CONTRACT_VERSION = "1.0.0";
@@ -29,37 +29,70 @@ export const SYNTHETIC_WEBHOOK_IDS = {
   stageTo: "00000000-0000-4000-8000-000000000008",
 } as const;
 
-export const HireStatusEnum = z.enum(["pending", "preboarding", "active", "completed", "cancelled", "no_show"]);
+export const HireStatusEnum = z.enum(HIRE_STATUSES);
 
-/**
- * Payload `data` schema for `hire.created` (#268, #275).
- * Matches `hireEventPayload` in Phase 1: thin identifiers, status, start date, and `missing_fields`
- * only — never names, contact details, department/location text, cancellation reasons, or pay.
- */
+/** Payload `data` schema for `hire.created` (#268, #275). Never carries names, emails, or pay. */
 export const HireCreatedPayloadSchema = z.object({
   hire_id: SyntheticUuid,
   application_id: SyntheticUuid,
   candidate_id: SyntheticUuid,
   job_id: SyntheticUuid,
   status: HireStatusEnum,
+  hire_type: z.enum(HIRE_TYPES).nullable(),
   start_date: IsoDate.nullable(),
-  manager_id: SyntheticUuid.nullable(),
-  missing_fields: z.array(z.string()),
-  source: z.enum(["hired", "manual"]).optional(),
+  manager_user_id: SyntheticUuid.nullable(),
+  department: z.string().max(200).nullable(),
+  work_arrangement: z.enum(WORK_ARRANGEMENTS).nullable(),
   test: z.boolean().optional(),
 });
 
 /** Payload `data` schema for `hire.updated`. */
-export const HireUpdatedPayloadSchema = HireCreatedPayloadSchema.extend({
+export const HireUpdatedPayloadSchema = z.object({
+  hire_id: SyntheticUuid,
   changed: z.array(z.string()),
-  previous_status: HireStatusEnum.optional(),
+  start_date: IsoDate.nullable(),
+  manager_user_id: SyntheticUuid.nullable(),
+  previous_start_date: IsoDate.nullable().optional(),
+  test: z.boolean().optional(),
+});
+
+/** Payload `data` schema for `hire.started`. */
+export const HireStartedPayloadSchema = z.object({
+  hire_id: SyntheticUuid,
+  application_id: SyntheticUuid,
+  job_id: SyntheticUuid,
+  start_date: IsoDate.nullable(),
+  started_at: IsoTimestamp,
+  via: z.enum(["user", "rule", "api"]),
+  test: z.boolean().optional(),
+});
+
+/** Payload `data` schema for `hire.completed`. */
+export const HireCompletedPayloadSchema = z.object({
+  hire_id: SyntheticUuid,
+  application_id: SyntheticUuid,
+  job_id: SyntheticUuid,
+  completed_at: IsoTimestamp,
+  test: z.boolean().optional(),
+});
+
+/** Payload `data` schema for `hire.no_show`. */
+export const HireNoShowPayloadSchema = z.object({
+  hire_id: SyntheticUuid,
+  application_id: SyntheticUuid,
+  job_id: SyntheticUuid,
+  start_date: IsoDate.nullable(),
+  test: z.boolean().optional(),
 });
 
 /** Payload `data` schema for `hire.cancelled`. Free-text cancellation notes are never sent. */
-export const HireCancelledPayloadSchema = HireCreatedPayloadSchema.extend({
-  status: z.literal("cancelled"),
-  previous_status: HireStatusEnum,
-  changed: z.array(z.string()),
+export const HireCancelledPayloadSchema = z.object({
+  hire_id: SyntheticUuid,
+  application_id: SyntheticUuid,
+  candidate_id: SyntheticUuid,
+  job_id: SyntheticUuid,
+  reason_code: z.enum(CANCEL_REASON_CODES),
+  test: z.boolean().optional(),
 });
 
 /** Planned Phase 4 (#270) `onboarding.task.completed` payload contract. */
@@ -93,15 +126,25 @@ export const WebhookEnvelopeSchema = z.object({
   data: z.record(z.string(), z.unknown()),
 });
 
-export type TestableWebhookEvent = WebhookEvent | "hire.created" | "hire.updated" | "hire.cancelled";
-
-export const TESTABLE_WEBHOOK_EVENTS: readonly TestableWebhookEvent[] = Array.from(
-  new Set<TestableWebhookEvent>([...WEBHOOK_EVENT_NAMES, "hire.created", "hire.updated", "hire.cancelled"]),
-);
+export type TestableWebhookEvent = WebhookEvent;
+export const TESTABLE_WEBHOOK_EVENTS: readonly TestableWebhookEvent[] = WEBHOOK_EVENT_NAMES;
 
 export function isTestableWebhookEvent(value: unknown): value is TestableWebhookEvent {
   return typeof value === "string" && (TESTABLE_WEBHOOK_EVENTS as readonly string[]).includes(value);
 }
+
+const SYNTHETIC_HIRE_ROW: HireEventRow = {
+  id: SYNTHETIC_WEBHOOK_IDS.hire,
+  applicationId: SYNTHETIC_WEBHOOK_IDS.application,
+  candidateId: SYNTHETIC_WEBHOOK_IDS.candidate,
+  jobId: SYNTHETIC_WEBHOOK_IDS.job,
+  status: "pending",
+  hireType: "full_time",
+  startDate: "2027-02-01",
+  managerUserId: SYNTHETIC_WEBHOOK_IDS.manager,
+  department: "Engineering",
+  workArrangement: "hybrid",
+};
 
 /**
  * Build a deterministic synthetic webhook `data` object with `test: true` and all-zero UUIDs.
@@ -110,46 +153,17 @@ export function isTestableWebhookEvent(value: unknown): value is TestableWebhook
 export function syntheticWebhookPayload(event: TestableWebhookEvent = "hire.created"): Record<string, unknown> {
   switch (event) {
     case "hire.created":
-      return {
-        test: true,
-        hire_id: SYNTHETIC_WEBHOOK_IDS.hire,
-        application_id: SYNTHETIC_WEBHOOK_IDS.application,
-        candidate_id: SYNTHETIC_WEBHOOK_IDS.candidate,
-        job_id: SYNTHETIC_WEBHOOK_IDS.job,
-        status: "pending",
-        start_date: "2027-02-01",
-        manager_id: SYNTHETIC_WEBHOOK_IDS.manager,
-        missing_fields: [],
-        source: "hired",
-      };
+      return { test: true, ...hireEventData.created(SYNTHETIC_HIRE_ROW) };
     case "hire.updated":
-      return {
-        test: true,
-        hire_id: SYNTHETIC_WEBHOOK_IDS.hire,
-        application_id: SYNTHETIC_WEBHOOK_IDS.application,
-        candidate_id: SYNTHETIC_WEBHOOK_IDS.candidate,
-        job_id: SYNTHETIC_WEBHOOK_IDS.job,
-        status: "preboarding",
-        previous_status: "pending",
-        start_date: "2027-02-01",
-        manager_id: SYNTHETIC_WEBHOOK_IDS.manager,
-        missing_fields: [],
-        changed: ["status"],
-      };
+      return { test: true, ...hireEventData.updated(SYNTHETIC_HIRE_ROW, ["start_date"], "2027-01-15") };
+    case "hire.started":
+      return { test: true, ...hireEventData.started(SYNTHETIC_HIRE_ROW, new Date("2027-02-01T17:00:00.000Z"), "user") };
+    case "hire.completed":
+      return { test: true, ...hireEventData.completed(SYNTHETIC_HIRE_ROW, new Date("2027-05-01T17:00:00.000Z")) };
+    case "hire.no_show":
+      return { test: true, ...hireEventData.noShow(SYNTHETIC_HIRE_ROW) };
     case "hire.cancelled":
-      return {
-        test: true,
-        hire_id: SYNTHETIC_WEBHOOK_IDS.hire,
-        application_id: SYNTHETIC_WEBHOOK_IDS.application,
-        candidate_id: SYNTHETIC_WEBHOOK_IDS.candidate,
-        job_id: SYNTHETIC_WEBHOOK_IDS.job,
-        status: "cancelled",
-        previous_status: "pending",
-        start_date: "2027-02-01",
-        manager_id: SYNTHETIC_WEBHOOK_IDS.manager,
-        missing_fields: [],
-        changed: ["status"],
-      };
+      return { test: true, ...hireEventData.cancelled(SYNTHETIC_HIRE_ROW, "withdrew") };
     case "application.created":
       return {
         test: true,

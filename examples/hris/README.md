@@ -2,8 +2,6 @@
 
 When someone is hired in PennyATS, this reference script creates their starter employee profile in **Gusto** or **BambooHR** so payroll, benefits, and tax paperwork happen in your HRIS rather than in your applicant tracking system.
 
-> **Prerequisite:** Live `/api/v1/hires` endpoints, the `hires:read` API key scope, and `hire.created` webhook events come from Onboarding Phase 1 ([#268](https://github.com/PennyATS/PennyATS/issues/268), PR [#278](https://github.com/PennyATS/PennyATS/pull/278)). Before `#268` merges, you can run `pnpm --filter @pennyats/examples test` and verify webhook signature handling with the **Send test** button in **Settings > API and webhooks**.
-
 ## What is sent (and what is never sent)
 
 - **Sent:** first name, last name, personal email (if the API key has `candidates:read`), and — for BambooHR — job title, start date, department, location, and employment status (`Full-Time`, `Part-Time`, `Contractor`, `Intern`, `Temporary`).

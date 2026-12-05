@@ -1,4 +1,4 @@
-import { eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { loadRootEnv } from "./env";
 import { seedSynthetic } from "./seed-synthetic";
 import { readDbState } from "./db-state";
@@ -9,6 +9,7 @@ import {
   stages,
   candidates,
   applications,
+  hires,
   users,
   userOnboarding,
   instance,
@@ -148,6 +149,62 @@ if (!anyFolder) {
     },
   ]);
   console.log("Demo email templates created.");
+}
+
+// Fictional hire records (#268) for a few of the synthetic funnel's hired applications, on open
+// (non-confidential) jobs, with a spread of statuses and one with details skipped. The rest are left
+// without a record so the explicit "Create missing hire records" admin action has something to show.
+// No emails, no webhook events: these are plain rows, and demo mode switches outbound delivery off.
+{
+  const picked = await db
+    .select({ id: applications.id, candidateId: applications.candidateId, jobId: applications.jobId, jobTitle: jobs.title, department: jobs.department, location: jobs.location, managerId: jobs.hiringManagerId, fullName: candidates.fullName, email: candidates.email })
+    .from(applications)
+    .innerJoin(jobs, eq(jobs.id, applications.jobId))
+    .innerJoin(candidates, eq(candidates.id, applications.candidateId))
+    .where(and(eq(applications.status, "hired"), eq(jobs.confidential, false)))
+    .orderBy(asc(applications.id))
+    .limit(6);
+  const day = 86_400_000;
+  const on = (offset: number) => new Date(Date.now() + offset * day).toISOString().slice(0, 10);
+  const plan = [
+    { status: "pending" as const, start: on(21), full: true },
+    { status: "pending" as const, start: null, full: false },
+    { status: "preboarding" as const, start: on(10), full: true },
+    { status: "active" as const, start: on(-12), full: true },
+    { status: "completed" as const, start: on(-120), full: true },
+    { status: "cancelled" as const, start: on(30), full: true },
+  ];
+  let made = 0;
+  for (const [i, app] of picked.entries()) {
+    const p = plan[i];
+    const rows = await db
+      .insert(hires)
+      .values({
+        applicationId: app.id,
+        candidateId: app.candidateId,
+        jobId: app.jobId,
+        fullName: app.fullName,
+        contactEmail: app.email,
+        jobTitle: app.jobTitle,
+        status: p.status,
+        startDate: p.start,
+        managerUserId: p.full ? app.managerId : null,
+        hireType: p.full ? "full_time" : null,
+        department: app.department,
+        location: p.full ? app.location : null,
+        workArrangement: p.full ? "hybrid" : null,
+        startedAt: p.status === "active" || p.status === "completed" ? new Date(Date.now() + (p.status === "active" ? -12 : -120) * day) : null,
+        completedAt: p.status === "completed" ? new Date(Date.now() - 30 * day) : null,
+        cancelledAt: p.status === "cancelled" ? new Date() : null,
+        cancelReasonCode: p.status === "cancelled" ? "withdrew" : null,
+        cancelNote: p.status === "cancelled" ? "Candidate accepted another offer (demo data)" : null,
+        createdBy: admin.id,
+      })
+      .onConflictDoNothing({ target: hires.applicationId })
+      .returning({ id: hires.id });
+    made += rows.length;
+  }
+  console.log(made ? `Demo hires: ${made} fictional hire records.` : "Demo hires already exist; skipped them.");
 }
 
 // Mark the product tour seen for every seeded user so integration tests aren't blocked by it (#146).
