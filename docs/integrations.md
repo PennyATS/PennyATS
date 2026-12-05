@@ -4,12 +4,12 @@ Outside tools connect to PennyATS through three public surfaces. Nothing here is
 
 | Surface | Use it to | Docs |
 | --- | --- | --- |
-| REST API (`/api/v1`) | push candidates in, read pipeline data, schedule interviews, move and note | [api.md](api.md) |
-| Webhooks | react when someone applies, changes stage, or gets a scorecard | [api.md#webhooks](api.md#webhooks) |
+| REST API (`/api/v1`) | push candidates in, read pipeline and hire data, schedule interviews, move and note | [api.md](api.md) |
+| Webhooks | react when someone applies, changes stage, gets a scorecard, or is hired | [api.md#webhooks](api.md#webhooks), [onboarding/handoffs.md](onboarding/handoffs.md) |
 | MCP server | let an AI assistant work the pipeline with tools | [mcp.md](mcp.md) |
 | Open data format | bulk export and import, warehouses, migrations | [schema/README.md](schema/README.md) |
 
-Each of the three tool types below has a working reference integration in [`examples/`](../examples). They are plain TypeScript, use only these surfaces, and run against a local PennyATS in CI (`apps/web/tests/integration/examples.spec.ts`), so they stay working as the API changes.
+Each tool category below has a working reference integration in [`examples/`](../examples). They are plain TypeScript, use only these surfaces, and are covered by automated mocked-provider and end-to-end tests (`examples/handoff.test.ts`, `apps/web/tests/integration/examples.spec.ts`, and `apps/web/tests/integration/webhook-test-event.spec.ts`), so they stay working as the API changes.
 
 ## Before you start
 
@@ -84,6 +84,15 @@ How it works:
 5. It never rejects: `reject_application` needs `confirm: true` and stays a person's decision.
 
 For chat assistants rather than scripts, connect the MCP server directly; [mcp.md](mcp.md) has setup for Claude, ChatGPT, and Cursor and two ready-made prompts.
+
+## Hire-to-Day-1 handoffs: HRIS, Slack, IT tickets, and identity
+
+PennyATS hands new hires off to your HRIS, helpdesk, directory, and chat rather than storing tax forms, bank accounts, or Social Security numbers. Full payload schemas (`1.0.0`, versioned like [`docs/schema`](schema/README.md)), Google Workspace and Microsoft 365 provisioning recipes, and Zapier / Make / n8n steps live in [`docs/onboarding/handoffs.md`](onboarding/handoffs.md).
+
+- **HRIS creation (Gusto and BambooHR):** [`examples/hris/push-hires.ts`](../examples/hris/push-hires.ts) ([README](../examples/hris/README.md)) listens for `hire.created` or runs `--sweep`, creating a starter employee profile in Gusto (`POST /v1/companies/{company_id}/employees` with `self_onboarding: true`) or BambooHR (`POST /api/gateway.php/{domain}/v1/employees/`) and skipping existing employees by email. Scopes: `hires:read` (plus optional `candidates:read` for personal email).
+- **Slack announcement and welcome thread:** [`examples/slack/notify-hires.ts`](../examples/slack/notify-hires.ts) ([README](../examples/slack/README.md)) posts a hire announcement to a channel via `chat.postMessage` and opens a Day 1 welcome thread (`thread_ts`), using only `hires:read` so personal contact details and pay never leave PennyATS.
+- **IT provisioning ticket (generic webhook and Jira Cloud):** [`examples/it-ticket/create-ticket.ts`](../examples/it-ticket/create-ticket.ts) ([README](../examples/it-ticket/README.md)) sends an idempotent provisioning payload (and a cancellation notice on `hire.cancelled` without internal staff notes) to any helpdesk webhook, or creates a Jira Cloud REST v3 Task with JQL deduplication. Scope: `hires:read`.
+- **Testing your webhook receiver:** Click **Send test** next to any active webhook in **Settings > API and webhooks** to deliver a signed synthetic `hire.created` event (`data.test: true`) and inspect the delivery result.
 
 ## Good practice
 

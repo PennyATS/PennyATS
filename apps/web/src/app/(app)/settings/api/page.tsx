@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { keyLabel, keyUsable } from "@/lib/api/keys";
 import { READ_SCOPES, SCOPE_DESCRIPTIONS, SCOPES } from "@/lib/api/scopes";
 import { WEBHOOK_EVENT_DESCRIPTIONS, WEBHOOK_EVENT_NAMES } from "@/lib/webhook-events";
+import { TESTABLE_WEBHOOK_EVENTS } from "@/lib/webhook-test-payloads";
 import { MAX_ATTEMPTS } from "@/lib/webhooks";
 import {
   createApiKeyAction,
@@ -13,6 +14,7 @@ import {
   deleteWebhookAction,
   redeliverAction,
   revokeApiKeyAction,
+  sendTestWebhookAction,
   setWebhookActiveAction,
 } from "./actions";
 import { SecretForm } from "./secret-form";
@@ -244,6 +246,10 @@ export default async function ApiSettingsPage() {
       </SecretForm>
 
       <h2 className="mt-10 text-lg font-semibold">Webhooks</h2>
+      <p className="muted mt-1 max-w-2xl text-sm">
+        Use <strong>Send test</strong> on an active webhook to post a signed synthetic <code>hire.created</code> payload (
+        <code>data.test: true</code>) and check the result in the delivery log below.
+      </p>
       {hooks.length === 0 ? (
         <p className="muted mt-3 text-sm">No webhooks yet.</p>
       ) : (
@@ -265,7 +271,26 @@ export default async function ApiSettingsPage() {
                 <td className="text-xs">{hook.events.join(", ")}</td>
                 <td>{hook.active ? "On" : "Off"}</td>
                 <td>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {hook.active && (
+                      <form action={sendTestWebhookAction.bind(null, hook.id)} className="flex items-center gap-1.5">
+                        <select
+                          name="event"
+                          aria-label={`Test event for ${hook.url}`}
+                          defaultValue="hire.created"
+                          className="input py-1 text-xs"
+                        >
+                          {TESTABLE_WEBHOOK_EVENTS.map((ev) => (
+                            <option key={ev} value={ev}>
+                              {ev}
+                            </option>
+                          ))}
+                        </select>
+                        <button type="submit" className="btn btn-secondary">
+                          Send test
+                        </button>
+                      </form>
+                    )}
                     <form action={setWebhookActiveAction.bind(null, hook.id, !hook.active)}>
                       <button type="submit" className="btn btn-secondary">
                         {hook.active ? "Turn off" : "Turn on"}

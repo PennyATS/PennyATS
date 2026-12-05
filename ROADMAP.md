@@ -133,7 +133,7 @@ Principles for this suite:
 
 | Phase | Issue | Depends on | Status |
 |---|---|---|---|
-| 0. Architecture, data model, permissions, design doc | [#267](https://github.com/PennyATS/PennyATS/issues/267) | none | planned |
+| 0. Architecture, data model, permissions, design doc | [#267](https://github.com/PennyATS/PennyATS/issues/267) | none | **Merged** ([#279](https://github.com/PennyATS/PennyATS/pull/279)) |
 | 1. Hired handoff: hire record, events, API, MCP | [#268](https://github.com/PennyATS/PennyATS/issues/268) | 0 | **Merged** ([#278](https://github.com/PennyATS/PennyATS/pull/278)): hire record, `onboarding_events`, hire API and MCP tools, hire webhooks, Hire details step. No plans, tasks, or emails yet |
 | 2. Offers: templates, drafts, approvals, tracking | [#266](https://github.com/PennyATS/PennyATS/issues/266) | 0 | planned |
 | 3. Native e-signatures | [#269](https://github.com/PennyATS/PennyATS/issues/269) | 2 | planned |
@@ -141,7 +141,7 @@ Principles for this suite:
 | 5. Task views, reminders, notifications | [#271](https://github.com/PennyATS/PennyATS/issues/271) | 4 | planned |
 | 6. Preboarding portal for new hires | [#273](https://github.com/PennyATS/PennyATS/issues/273) | 1, 4 | planned |
 | 7. Timed communications and welcome emails | [#272](https://github.com/PennyATS/PennyATS/issues/272) | 4 | planned |
-| 8. HRIS, IT, payroll and Slack handoff recipes | [#275](https://github.com/PennyATS/PennyATS/issues/275) | 1 | planned |
+| 8. HRIS, IT, payroll and Slack handoff recipes | [#275](https://github.com/PennyATS/PennyATS/issues/275) | 1 | in progress ([#281](https://github.com/PennyATS/PennyATS/pull/281): handoff contract, Gusto/BambooHR/Slack/Jira examples, webhook test-event button, and CSV/JSON export/import module; `/hires` route binding follows #268) |
 | 9. Analytics, new-hire feedback, 30/60/90 goals | [#274](https://github.com/PennyATS/PennyATS/issues/274) | 4, 6 | planned |
 | 10. Compliance, sensitive data, demo data, end-to-end proof | [#276](https://github.com/PennyATS/PennyATS/issues/276) | all | planned |
 

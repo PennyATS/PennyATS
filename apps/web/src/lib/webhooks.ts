@@ -13,6 +13,7 @@ import { db } from "./db";
 import { isDemoMode } from "./demo";
 import { openSecret, sealSecret } from "./secret-encryption";
 import { WEBHOOK_EVENT_NAMES, type WebhookEvent } from "./webhook-events";
+import { syntheticWebhookPayload, type TestableWebhookEvent } from "./webhook-test-payloads";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Executor = Db | Tx;
@@ -255,4 +256,34 @@ export async function redeliver(deliveryId: string): Promise<boolean> {
     .returning({ id: webhookDeliveries.id });
   if (rows.length) void deliverDueWebhooks();
   return rows.length > 0;
+}
+
+/**
+ * Queue and deliver a signed synthetic test payload (defaults to `hire.created` with `test: true`)
+ * to one active webhook so admins can verify signature checking and connectivity (#275).
+ */
+export async function sendTestWebhook(
+  webhookId: string,
+  event: TestableWebhookEvent = "hire.created",
+): Promise<{ deliveryId: string; eventId: string; url: string; event: TestableWebhookEvent } | null> {
+  if (isDemoMode()) return null;
+  const [hook] = await db()
+    .select({ id: webhooks.id, url: webhooks.url, active: webhooks.active })
+    .from(webhooks)
+    .where(eq(webhooks.id, webhookId));
+  if (!hook || !hook.active) return null;
+  const eventId = randomUUID();
+  const [delivery] = await db()
+    .insert(webhookDeliveries)
+    .values({
+      webhookId: hook.id,
+      eventId,
+      event,
+      payload: syntheticWebhookPayload(event),
+      candidateId: null,
+    })
+    .returning({ id: webhookDeliveries.id });
+  if (!delivery) return null;
+  void deliverDueWebhooks();
+  return { deliveryId: delivery.id, eventId, url: hook.url, event };
 }
