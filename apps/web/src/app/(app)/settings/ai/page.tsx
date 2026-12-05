@@ -18,6 +18,11 @@ export default async function AiSettingsPage() {
       </p>
 
       <h2 className="mt-8 text-lg font-semibold">Provider</h2>
+      <p className="muted mt-2 max-w-2xl text-sm">
+        To connect a model: choose Anthropic or OpenAI, put its API key in the server environment, restart PennyATS,
+        then use Test connection below. The key stays on your server. You can also set AI_BASE_URL for a compatible
+        local model server. Once the test succeeds, enable the in-app assistant under Settings.
+      </p>
       {status ? (
         <dl className="card mt-3 grid max-w-2xl gap-x-6 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
           <dt className="muted">Provider</dt>
@@ -52,6 +57,10 @@ AI_BASE_URL=            # optional, for OpenAI-compatible servers like Ollama`}<
       )}
 
       <h2 className="mt-10 text-lg font-semibold">Settings</h2>
+      <p className="muted mt-2 max-w-2xl text-sm">
+        The assistant answers questions about using PennyATS. It cannot read your workspace records yet. Do not put
+        candidate details in chat; messages are sent to your selected model provider. Conversations are not saved.
+      </p>
       <ActionForm resetKey={JSON.stringify(settings)} action={saveAiSettingsAction} className="card mt-3 max-w-2xl space-y-4">
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="redactPii" defaultChecked={settings.redactPii} className="mt-1" />
