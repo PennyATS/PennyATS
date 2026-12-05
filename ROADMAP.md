@@ -116,6 +116,39 @@ Parent: [#214](https://github.com/PennyATS/PennyATS/issues/214), under the umbre
 
 Builds on and must not duplicate: [#20](https://github.com/PennyATS/PennyATS/issues/20) CSV import (runs the same checks), [#71](https://github.com/PennyATS/PennyATS/issues/71) rejection reasons (a finding never sets one), [#97](https://github.com/PennyATS/PennyATS/issues/97) sensitive data permissions, [#117](https://github.com/PennyATS/PennyATS/issues/117) integration points, [#118](https://github.com/PennyATS/PennyATS/issues/118) encryption, [#119](https://github.com/PennyATS/PennyATS/issues/119) row-level security, [#122](https://github.com/PennyATS/PennyATS/issues/122) compliance, [#176](https://github.com/PennyATS/PennyATS/issues/176) production readiness, and [#180](https://github.com/PennyATS/PennyATS/issues/180) secure uploads.
 
+## 9. Hire to Day 1: offers and onboarding
+
+Parent: [#265](https://github.com/PennyATS/PennyATS/issues/265), under the umbrella [#113](https://github.com/PennyATS/PennyATS/issues/113). Ashby sells People Workflows and Greenhouse sells Greenhouse Onboarding as paid add-ons; PennyATS aims to match the everyday flow from offer to a new hire's first 90 days on the company's own Postgres. Today the pipeline ends at the final interview, and offers and e-signatures are only deferred ideas ([#21](https://github.com/PennyATS/PennyATS/issues/21)). Everything in this section is **planned** until its issue closes and its verification passes.
+
+Flow: offer (draft, approve, send, sign) then hire record, onboarding plan, preboarding portal, Day 1, 30/60/90 goals, feedback and analytics. The hire record is the hinge: everything after the hire reads from it, and anything outside PennyATS (HRIS, IT tickets, payroll, Slack) is handed off through events, the API and MCP rather than rebuilt.
+
+Principles for this suite:
+
+- **Handoff over replacement.** PennyATS is not an HRIS. Payroll, benefits and tax forms stay in the HRIS.
+- **Do not store what is not needed.** No SSN, bank details, government ID numbers or I-9 images. Link out or leave to the HRIS.
+- **Everything is an API.** Anything doable in the onboarding UI is doable through REST and MCP, with scoped keys, read-only mode and confirmation for destructive actions.
+- **Permissions and row-level security first.** New permissions go through `can(user, permission)`; every new table gets RLS and a restricted-role test.
+- **No automatic consequences.** Nothing emails a new hire, creates an account elsewhere, or marks someone as started without a human-configured rule. AI is optional and off by default.
+- **Honest legal posture.** E-signature and onboarding documents are described as software that helps, never as legal advice or certification ([#122](https://github.com/PennyATS/PennyATS/issues/122)).
+
+| Phase | Issue | Depends on | Status |
+|---|---|---|---|
+| 0. Architecture, data model, permissions, design doc | [#267](https://github.com/PennyATS/PennyATS/issues/267) | none | planned |
+| 1. Hired handoff: hire record, events, API, MCP | [#268](https://github.com/PennyATS/PennyATS/issues/268) | 0 | planned |
+| 2. Offers: templates, drafts, approvals, tracking | [#266](https://github.com/PennyATS/PennyATS/issues/266) | 0 | planned |
+| 3. Native e-signatures | [#269](https://github.com/PennyATS/PennyATS/issues/269) | 2 | planned |
+| 4. Onboarding plan templates and task engine | [#270](https://github.com/PennyATS/PennyATS/issues/270) | 1 | planned |
+| 5. Task views, reminders, notifications | [#271](https://github.com/PennyATS/PennyATS/issues/271) | 4 | planned |
+| 6. Preboarding portal for new hires | [#273](https://github.com/PennyATS/PennyATS/issues/273) | 1, 4 | planned |
+| 7. Timed communications and welcome emails | [#272](https://github.com/PennyATS/PennyATS/issues/272) | 4 | planned |
+| 8. HRIS, IT, payroll and Slack handoff recipes | [#275](https://github.com/PennyATS/PennyATS/issues/275) | 1 | planned |
+| 9. Analytics, new-hire feedback, 30/60/90 goals | [#274](https://github.com/PennyATS/PennyATS/issues/274) | 4, 6 | planned |
+| 10. Compliance, sensitive data, demo data, end-to-end proof | [#276](https://github.com/PennyATS/PennyATS/issues/276) | all | planned |
+
+Build order: Phases 0 and 1 are the foundation. Phase 4 follows Phase 1. Phases 2 and 3 can run in parallel once the Phase 1 schema has merged. Only one agent should add a database migration at a time, to avoid Drizzle migration numbering conflicts.
+
+Out of scope for this suite: payroll, benefits administration, tax forms, background-check provider integrations (a later provider-neutral issue, gated on legal research like [#220](https://github.com/PennyATS/PennyATS/issues/220)), learning management and IT device management.
+
 ## Already on the roadmap
 
 - Access and administration: [#93](https://github.com/PennyATS/PennyATS/issues/93) to [#105](https://github.com/PennyATS/PennyATS/issues/105)
