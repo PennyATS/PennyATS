@@ -47,6 +47,8 @@ export const PERMISSION_GROUPS = {
   Privacy: ["privacy.export", "privacy.delete"],
   /** Candidate integrity observations (#215). Never granted through a hiring team role. */
   Integrity: ["integrity.view", "integrity.review", "integrity.configure"],
+  /** Hired people on the way to Day 1 (#265, #268). Job-scoped like hiring, so confidential jobs stay confidential. */
+  Onboarding: ["onboarding.view", "onboarding.manage_hires"],
   Administration: ["users.invite", "users.manage", "roles.manage", "settings.manage", "audit.view"],
 } as const;
 
@@ -80,6 +82,8 @@ export const JOB_SCOPED_PERMISSIONS: readonly Permission[] = [
   "interviews.plan",
   "email.send",
   "reports.view",
+  "onboarding.view",
+  "onboarding.manage_hires",
 ];
 
 /** Roles on one job's hiring team (#96). */
@@ -101,7 +105,7 @@ export const TEAM_ROLE_PRESETS: Record<TeamRole, { name: string; description: st
   hiring_manager: {
     name: "Hiring manager",
     description: "Moves, rejects, and hires; sees all scorecards and the job's reports; edits the job but not its pay.",
-    permissions: [...TEAM_MEMBER, "jobs.edit", "jobs.view_compensation", "applications.move", "applications.reject", "applications.hire", "notes.phone_screen.read", "scorecards.view_all", "reports.view"],
+    permissions: [...TEAM_MEMBER, "jobs.edit", "jobs.view_compensation", "applications.move", "applications.reject", "applications.hire", "notes.phone_screen.read", "scorecards.view_all", "reports.view", "onboarding.view", "onboarding.manage_hires"],
   },
   recruiter: {
     name: "Recruiter",
@@ -121,12 +125,14 @@ export const TEAM_ROLE_PRESETS: Record<TeamRole, { name: string; description: st
       "interviews.plan",
       "email.send",
       "reports.view",
+      "onboarding.view",
+      "onboarding.manage_hires",
     ],
   },
   coordinator: {
     name: "Coordinator",
     description: "Schedules interviews, edits the interview plan, emails candidates, and moves them between stages.",
-    permissions: [...TEAM_MEMBER, "applications.move", "notes.phone_screen.read", "interviews.schedule", "interviews.plan", "email.send"],
+    permissions: [...TEAM_MEMBER, "applications.move", "notes.phone_screen.read", "interviews.schedule", "interviews.plan", "email.send", "onboarding.view"],
   },
   interviewer: {
     name: "Interviewer",
@@ -185,6 +191,8 @@ const HIRING: readonly Permission[] = [
   "templates.view",
   "templates.manage",
   "reports.view",
+  "onboarding.view",
+  "onboarding.manage_hires",
 ];
 
 const INSTANCE_ADMIN: readonly Permission[] = ["users.manage", "roles.manage", "settings.manage"];
@@ -240,6 +248,7 @@ export const ROLE_PRESETS: Record<Role, RolePreset> = {
       "email.send",
       "templates.view",
       "templates.manage",
+      "onboarding.view",
     ]),
   },
   hiring_manager: {
@@ -256,6 +265,8 @@ export const ROLE_PRESETS: Record<Role, RolePreset> = {
       "scorecards.view_all",
       "reports.view",
       "integrity.view",
+      "onboarding.view",
+      "onboarding.manage_hires",
     ]),
   },
   interviewer: {

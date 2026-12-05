@@ -5273,7 +5273,10 @@
               "enum": [
                 "application.created",
                 "application.stage_changed",
-                "scorecard.submitted"
+                "scorecard.submitted",
+                "hire.created",
+                "hire.updated",
+                "hire.cancelled"
               ]
             }
           }
@@ -5891,6 +5894,20 @@
       "permissions": [
         "integrity.view"
       ]
+    },
+    {
+      "scope": "hires:read",
+      "description": "List and view hire records on jobs the key's user can see",
+      "permissions": [
+        "onboarding.view"
+      ]
+    },
+    {
+      "scope": "hires:write",
+      "description": "Create and update hire records, change their status, and cancel them",
+      "permissions": [
+        "onboarding.manage_hires"
+      ]
     }
   ],
   "x-webhooks": [
@@ -5905,6 +5922,18 @@
     {
       "event": "scorecard.submitted",
       "description": "A scorecard was submitted or edited."
+    },
+    {
+      "event": "hire.created",
+      "description": "An application was hired and its hire record was created."
+    },
+    {
+      "event": "hire.updated",
+      "description": "A hire's details or status changed (not a cancellation)."
+    },
+    {
+      "event": "hire.cancelled",
+      "description": "A hire was cancelled. The application stays hired until someone changes it."
     }
   ]
 }

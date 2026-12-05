@@ -33,7 +33,9 @@ CREATE INDEX "hires_manager_idx" ON "hires" USING btree ("manager_id");
 --> statement-breakpoint
 -- Row-level security for hires (#268, docs/rls.md). A hire follows the job it belongs to
 -- (pennyats_can_see_job, so confidential jobs stay confidential) and, on top of that, reading
--- needs the onboarding_view flag (from onboarding.view) or a hiring team role that grants it.
+-- needs the onboarding_view flag (from onboarding.view), the hire_applications flag (anyone who may hire
+-- must see the row they just created: INSERT ... RETURNING applies the SELECT policy), or a hiring team
+-- role that grants it. The application layer (lib/hires.ts) still requires onboarding.view to show a hire.
 -- Creating a hire is part of hiring someone, so anyone who may hire (hire_applications flag, or
 -- hiring manager and recruiter on the job's team) or manage hires may insert. Changing a hire
 -- needs onboarding_manage or one of those team roles. There is no delete policy: hires go away
@@ -42,7 +44,7 @@ ALTER TABLE "hires" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE POLICY "hires_system" ON "hires" USING (pennyats_is_system()) WITH CHECK (pennyats_is_system());
 --> statement-breakpoint
-CREATE POLICY "hires_select" ON "hires" FOR SELECT USING (pennyats_actor() IS NOT NULL AND pennyats_can_see_job(job_id) AND (pennyats_flag('onboarding_view') OR coalesce(pennyats_team_role(job_id) IN ('hiring_manager', 'recruiter', 'coordinator'), false)));
+CREATE POLICY "hires_select" ON "hires" FOR SELECT USING (pennyats_actor() IS NOT NULL AND pennyats_can_see_job(job_id) AND (pennyats_flag('onboarding_view') OR pennyats_flag('hire_applications') OR coalesce(pennyats_team_role(job_id) IN ('hiring_manager', 'recruiter', 'coordinator'), false)));
 --> statement-breakpoint
 CREATE POLICY "hires_insert" ON "hires" FOR INSERT WITH CHECK (pennyats_actor() IS NOT NULL AND pennyats_can_see_job(job_id) AND (pennyats_flag('onboarding_manage') OR pennyats_flag('hire_applications') OR coalesce(pennyats_team_role(job_id) IN ('hiring_manager', 'recruiter'), false)));
 --> statement-breakpoint

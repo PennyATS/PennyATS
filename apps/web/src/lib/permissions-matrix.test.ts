@@ -54,6 +54,8 @@ const MATRIX: Row[] = [
   ["integrity.view",            Y, Y, Y, Y, N, Y, N, N], // #215, #216: HM sees them on their jobs; adjustable in Settings > Integrity
   ["integrity.review",          Y, Y, Y, Y, N, N, N, N],
   ["integrity.configure",       Y, Y, N, N, N, N, N, N], // rule settings
+  ["onboarding.view",           Y, Y, Y, Y, Y, Y, N, N], // #268: HM own jobs; Executive and Interviewer: none
+  ["onboarding.manage_hires",   Y, Y, Y, Y, N, Y, N, N], // Coordinator: read only
   ["users.invite",              Y, Y, Y, N, N, N, N, N],
   ["users.manage",              Y, N, N, N, N, N, N, N],
   ["roles.manage",              Y, N, N, N, N, N, N, N],

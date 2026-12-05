@@ -33,6 +33,8 @@ export const SCOPES = [
   "templates:read",
   "emails:send",
   "integrity:read",
+  "hires:read",
+  "hires:write",
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
@@ -64,6 +66,8 @@ export const SCOPE_DESCRIPTIONS: Record<Scope, string> = {
   "templates:read": "List email templates and draft emails from them",
   "emails:send": "Send template emails to candidates",
   "integrity:read": "Read integrity observations and email confirmation status for candidates the key's user can see",
+  "hires:read": "List and view hire records on jobs the key's user can see",
+  "hires:write": "Create and update hire records, change their status, and cancel them",
 };
 
 export function isScope(value: unknown): value is Scope {
@@ -107,6 +111,8 @@ export const SCOPE_PERMISSIONS: Record<Scope, readonly Permission[]> = {
   "templates:read": ["templates.view"],
   "emails:send": ["email.send"],
   "integrity:read": ["integrity.view"],
+  "hires:read": ["onboarding.view"],
+  "hires:write": ["onboarding.manage_hires"],
 };
 
 export type AccessDecision = { ok: true } | { ok: false; code: "missing_scope" | "forbidden"; message: string };
