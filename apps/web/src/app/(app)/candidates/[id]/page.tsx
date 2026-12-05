@@ -52,6 +52,7 @@ import {
   setStatusAction,
   summarizeFeedbackAction,
 } from "../actions";
+import { HireStep } from "./hire-step";
 import { Scorecards, type ScorecardRow } from "./scorecards";
 import { Interviews, type InterviewRow } from "./interviews";
 import { interviewStatus, isOverdue } from "@/lib/interviews";
@@ -465,11 +466,7 @@ export default async function CandidatePage({
                       Mark withdrawn
                     </button>
                   </form>}
-                  {acts.get(app.id)!.hire && <form action={setStatusAction.bind(null, app.id, "hired")}>
-                    <button type="submit" className="btn btn-secondary">
-                      Mark hired
-                    </button>
-                  </form>}
+                  {acts.get(app.id)!.hire && <HireStep applicationId={app.id} jobId={app.jobId} />}
                 </div>
                 {acts.get(app.id)!.hint && <p className="muted text-xs">{acts.get(app.id)!.hint}</p>}
                 </>
