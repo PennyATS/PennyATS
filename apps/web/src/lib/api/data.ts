@@ -21,6 +21,8 @@ import type { SessionUser } from "../auth";
 import { db } from "../db";
 import { canSeeCandidate, canSeeJob, visibleJobIds } from "../hiring";
 import { interviewStatus } from "../interviews";
+import { getHire, listHireEvents, listHires, type HireListRow, type HireRow } from "../hires";
+import { missingHireFields } from "../hire-rules";
 import { can } from "../permissions";
 import { canSeeOthersScorecards } from "../scorecards";
 import { ApiError, notFound } from "./handler";
@@ -393,4 +395,73 @@ export async function queryInterviews(
 export async function listTemplates() {
   const rows = await db().select().from(emailTemplates).orderBy(asc(emailTemplates.name));
   return rows.map((t) => ({ id: t.id, name: t.name, subject: t.subject, folder_id: t.folderId, updated_at: iso(t.updatedAt) }));
+}
+
+/* ---------- Hires (#268) ---------- */
+
+export function serializeHire(row: HireListRow) {
+  const h = row.hire;
+  const at = (d: Date | null) => (d ? d.toISOString() : null);
+  return {
+    id: h.id,
+    application_id: h.applicationId,
+    candidate_id: h.candidateId,
+    job_id: h.jobId,
+    job_title: h.jobTitle,
+    offer_id: h.offerId,
+    status: h.status,
+    hire_type: h.hireType,
+    full_name: h.fullName,
+    preferred_name: h.preferredName,
+    contact_email: h.contactEmail,
+    department: h.department,
+    location: h.location,
+    work_arrangement: h.workArrangement,
+    time_zone: h.timeZone,
+    start_date: h.startDate,
+    manager_user_id: h.managerUserId,
+    manager_name: row.managerName,
+    work_email: h.workEmail,
+    external_ref: h.externalRef,
+    started_at: at(h.startedAt),
+    completed_at: at(h.completedAt),
+    cancelled_at: at(h.cancelledAt),
+    cancel_reason_code: h.cancelReasonCode,
+    cancel_note: h.cancelNote,
+    missing_fields: missingHireFields(h),
+    created_by: h.createdBy,
+    created_at: h.createdAt.toISOString(),
+    updated_at: h.updatedAt.toISOString(),
+  };
+}
+
+/** Hires on jobs the user can see and holds `onboarding.view` for, newest first. */
+export async function listHiresPage(
+  user: SessionUser,
+  filters: { job_id?: string; status?: HireRow["status"]; incomplete?: "true" | "false"; limit: number; cursor?: string },
+) {
+  const cursor = decodeCursor(filters.cursor);
+  const rows = await listHires(user, {
+    jobId: filters.job_id,
+    status: filters.status,
+    incomplete: filters.incomplete === "true" ? true : undefined,
+    limit: filters.limit + 1,
+    before: cursor ? { createdAt: cursor.at, id: cursor.id } : undefined,
+  });
+  const page = pageOf(rows, filters.limit, (r) => ({ at: r.hire.createdAt, id: r.hire.id }));
+  return { data: page.data.map(serializeHire), next_cursor: page.next_cursor };
+}
+
+export async function loadHire(user: SessionUser, id: string) {
+  const row = await getHire(user, id);
+  if (!row) throw notFound("Hire");
+  return serializeHire(row);
+}
+
+export async function loadHireEvents(user: SessionUser, id: string) {
+  const rows = await listHireEvents(user, id);
+  if (!rows) throw notFound("Hire");
+  return {
+    data: rows.map((e) => ({ id: e.id, type: e.type, actor_type: e.actorType, actor_user_id: e.actorUserId, data: e.data, created_at: e.createdAt.toISOString() })),
+  };
 }

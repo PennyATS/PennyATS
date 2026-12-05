@@ -12,6 +12,8 @@
 import { z } from "zod";
 import { PennyClient, seg } from "./client.js";
 
+const HIRE_TYPE = z.enum(["full_time", "part_time", "contract", "internship", "temporary"]);
+
 export type ToolKind = "read" | "write" | "destructive";
 
 export type ToolDef = {
@@ -214,6 +216,31 @@ export const TOOLS: ToolDef[] = [
     },
   },
 
+  {
+    name: "list_hires",
+    title: "List hires",
+    kind: "read",
+    description:
+      "List hire records (people whose application was hired), newest first, on jobs the connected user can see. Each has a status (pending, preboarding, active, completed, cancelled, no_show), start date, manager, and missing_fields: details still to fill in. Needs the hires:read scope.",
+    input: {
+      job_id: id("job").optional(),
+      status: z.enum(["pending", "preboarding", "active", "completed", "cancelled", "no_show"]).optional(),
+      incomplete: z.boolean().optional().describe("Only hires with details still missing"),
+      limit: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().max(500).optional().describe("next_cursor from the previous page"),
+    },
+    run: async (client, a) =>
+      client.get("/hires", { job_id: a.job_id, status: a.status, incomplete: a.incomplete === undefined ? undefined : String(a.incomplete), limit: a.limit, cursor: a.cursor }),
+  },
+  {
+    name: "get_hire",
+    title: "Get a hire",
+    kind: "read",
+    description: "One hire record: status, start date, manager, hire type, department, location, work arrangement, and missing_fields. Needs hires:read.",
+    input: { hire_id: id("hire") },
+    run: async (client, a) => client.get(`/hires/${seg(a.hire_id)}`),
+  },
+
   /* ---------- Writes (read-write mode only) ---------- */
 
   {
@@ -249,9 +276,42 @@ export const TOOLS: ToolDef[] = [
     input: { candidate_id: id("candidate"), body: z.string().min(1).max(10_000) },
     run: async (client, a) => client.post(`/candidates/${seg(a.candidate_id)}/notes`, { body: a.body }),
   },
-
-  /* ---------- Destructive (read-write mode and confirm: true) ---------- */
-
+  {
+    name: "create_hire",
+    title: "Create a hire record",
+    kind: "write",
+    description:
+      "Create the hire record for an application that is already hired and has none (hiring through the pipeline creates it automatically). Details left out are prefilled from the job. Emits the hire.created webhook; sends nothing to anyone. Needs hires:write.",
+    input: {
+      application_id: id("application"),
+      start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD"),
+      manager_user_id: id("manager (a user)").optional(),
+      hire_type: HIRE_TYPE.optional(),
+      department: z.string().max(200).optional(),
+      location: z.string().max(200).optional(),
+      work_arrangement: z.enum(["onsite", "hybrid", "remote"]).optional(),
+    },
+    run: async (client, a) => client.post("/hires", a),
+  },
+  {
+    name: "update_hire",
+    title: "Update a hire's details",
+    kind: "write",
+    description: "Fill in or correct a hire's start date, manager, hire type, department, location, or work arrangement. Send only what changes. Emits hire.updated. Needs hires:write.",
+    input: {
+      hire_id: id("hire"),
+      start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe("YYYY-MM-DD, or null to clear"),
+      manager_user_id: id("manager (a user)").nullable().optional(),
+      hire_type: HIRE_TYPE.nullable().optional(),
+      department: z.string().max(200).nullable().optional(),
+      location: z.string().max(200).nullable().optional(),
+      work_arrangement: z.enum(["onsite", "hybrid", "remote"]).nullable().optional(),
+    },
+    run: async (client, a) => {
+      const { hire_id, ...patch } = a;
+      return client.patch(`/hires/${seg(hire_id)}`, patch);
+    },
+  },
   {
     name: "reject_application",
     title: "Reject an application",
@@ -281,6 +341,54 @@ export const TOOLS: ToolDef[] = [
       const app = await client.post(`/applications/${seg(a.application_id)}/status`, { status: "rejected", reason: a.reason, note: a.note });
       return { rejected: true, application: app };
     },
+  },
+  {
+    name: "cancel_hire",
+    title: "Cancel a hire",
+    kind: "destructive",
+    description:
+      "Cancel a pending or preboarding hire with a reason code (for example the person withdrew before starting). This only changes the hire record: the application stays hired until someone changes it in the app, which is refused until the hire is cancelled. Emits the hire.cancelled webhook (code only), which downstream systems may act on.",
+    input: {
+      hire_id: id("hire"),
+      reason_code: z.enum(["offer_declined", "offer_rescinded", "withdrew", "no_show", "other"]).describe("Why the hire is cancelled"),
+      note: z.string().max(500).optional().describe("Free text for staff. Never sent in events."),
+      confirm,
+    },
+    preview: async (client, a) => {
+      const hire = await client.get(`/hires/${seg(a.hire_id)}`);
+      return {
+        would: "cancel this hire and send the hire.cancelled webhook to subscribed systems",
+        candidate: hire.full_name,
+        job: hire.job_title,
+        current_status: hire.status,
+        start_date: hire.start_date,
+        reason_code: a.reason_code,
+        application_unchanged: "The application stays hired.",
+      };
+    },
+    run: async (client, a) => {
+      const hire = await client.post(`/hires/${seg(a.hire_id)}/cancel`, { reason_code: a.reason_code, note: a.note });
+      return { cancelled: true, hire };
+    },
+  },
+  {
+    name: "start_hire",
+    title: "Confirm Day 1 for a hire",
+    kind: "destructive",
+    description:
+      "Confirm that a pending or preboarding hire started: the hire becomes active and the hire.started webhook is sent, which downstream systems (IT, payroll, chat) may act on. PennyATS itself emails no one. Needs hires:write.",
+    input: { hire_id: id("hire"), confirm },
+    preview: async (client, a) => {
+      const hire = await client.get(`/hires/${seg(a.hire_id)}`);
+      return {
+        would: "mark this hire active and send the hire.started webhook to subscribed systems",
+        candidate: hire.full_name,
+        job: hire.job_title,
+        current_status: hire.status,
+        start_date: hire.start_date,
+      };
+    },
+    run: async (client, a) => ({ started: true, hire: await client.post(`/hires/${seg(a.hire_id)}/start`, {}) }),
   },
   {
     name: "send_email",
