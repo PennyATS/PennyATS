@@ -147,6 +147,8 @@ Principles for this suite:
 
 Build order: Phases 0 and 1 are the foundation. Phase 4 follows Phase 1. Phases 2 and 3 can run in parallel once the Phase 1 schema has merged. Only one agent should add a database migration at a time, to avoid Drizzle migration numbering conflicts.
 
+The design for this suite (data model, permissions, event catalog, token design, security and privacy, open questions) is in [docs/onboarding/architecture.md](docs/onboarding/architecture.md). It is a proposal; nothing in it is built until its phase issue closes.
+
 Out of scope for this suite: payroll, benefits administration, tax forms, background-check provider integrations (a later provider-neutral issue, gated on legal research like [#220](https://github.com/PennyATS/PennyATS/issues/220)), learning management and IT device management.
 
 ## Already on the roadmap
