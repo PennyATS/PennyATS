@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { asc, eq, inArray } from "drizzle-orm";
 import { jobs } from "@pennyats/db";
 import { ProductTour } from "@/components/product-tour";
+import { AssistantWidget } from "@/components/assistant-widget";
 import { TopNav } from "@/components/top-nav";
 import { TimeZoneProvider } from "@/components/local-time";
 import { requireUser } from "@/lib/auth";
@@ -10,14 +11,16 @@ import { visibleJobIds } from "@/lib/hiring";
 import { getOnboarding } from "@/lib/onboarding";
 import { loadNotifications } from "@/lib/notifications";
 import { tourVariantForRole } from "@/lib/product-tour";
+import { isAiFeatureOn } from "@/lib/ai";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Pages and server actions also check auth themselves; a layout check alone isn't enough.
   const user = await requireUser();
-  const [inbox, onboarding, ids] = await Promise.all([
+  const [inbox, onboarding, ids, assistantOn] = await Promise.all([
     loadNotifications(user.id, 8),
     getOnboarding(user.id),
     visibleJobIds(user),
+    isAiFeatureOn("assistant"),
   ]);
 
   let sampleJobId: string | null = null;
@@ -54,6 +57,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           sampleJobId={sampleJobId}
         />
       </Suspense>
+      {assistantOn && <AssistantWidget />}
     </div>
   );
 }
