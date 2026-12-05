@@ -8,6 +8,7 @@ import { EMPLOYMENT_TYPES, WORKPLACE_TYPES } from "../job-fields";
 import { REJECTION_REASONS } from "../candidate-review";
 import { REPORT_TABLES } from "../reports";
 import { RECOMMENDATIONS } from "../scorecards";
+import { HIRE_STATUSES, HIRE_TYPES, WORK_ARRANGEMENTS } from "../hire-rules";
 import { WEBHOOK_EVENT_NAMES } from "../webhook-events";
 
 /** Named schemas become `#/components/schemas/<id>` in the OpenAPI document. */
@@ -255,6 +256,18 @@ export const CandidateIntegrity = named(
   }),
 );
 
+/* Hire details (#268), shared by the hire endpoints and `SetStatus`. */
+const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.").meta({ format: "date" });
+
+const hireDetailFields = {
+  start_date: DateOnly.nullable().optional(),
+  manager_id: Id.nullable().optional().describe("An active user."),
+  hire_type: z.enum(HIRE_TYPES).nullable().optional(),
+  department: optionalText(200),
+  location: optionalText(200),
+  work_arrangement: z.enum(WORK_ARRANGEMENTS).nullable().optional(),
+};
+
 /* ---------- Applications ---------- */
 
 export const ApplicationsQuery = PageQuery.extend({
@@ -269,6 +282,7 @@ export const MoveApplication = z.strictObject({ stage_id: Id.describe("A stage o
 export const SetStatus = named(
   "SetStatus",
   z.strictObject({
+    hire: z.strictObject(hireDetailFields).optional().describe("With `hired`: details for the hire record created with the hire (prefilled from the job). Leave out to skip them; the hire is created pending with its missing fields flagged."),
     status: ApplicationStatus.describe("`active` reopens a closed application."),
     reason: z
       .string()
@@ -412,6 +426,52 @@ export const EmailResult = named(
   }),
   "Every attempt is recorded on the candidate's timeline, including failed and skipped ones.",
 );
+
+/* ---------- Hires (#268) ---------- */
+
+export const Hire = named(
+  "Hire",
+  z.object({
+    id: Id,
+    application_id: Id,
+    candidate_id: Id,
+    candidate_name: z.string(),
+    job_id: Id,
+    job_title: z.string(),
+    status: z.enum(HIRE_STATUSES),
+    start_date: DateOnly.nullable(),
+    manager_id: Id.nullable(),
+    manager_name: z.string().nullable(),
+    hire_type: z.enum(HIRE_TYPES).nullable(),
+    department: z.string().nullable(),
+    location: z.string().nullable(),
+    work_arrangement: z.enum(WORK_ARRANGEMENTS).nullable(),
+    cancelled_reason: z.string().nullable(),
+    missing_fields: z.array(z.string()).describe("Details still to fill in (`start_date`, `manager_id`, `hire_type`, `department`, `location`). Empty when the hire is complete."),
+    created_by: Id.nullable(),
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    status_changed_at: Timestamp,
+  }),
+  "The record created when an application is hired. Logistics only: it never holds SSNs, bank details, government ID numbers, document images, or EEO answers.",
+);
+
+export const HiresQuery = PageQuery.extend({
+  job_id: Id.optional(),
+  status: z.enum(HIRE_STATUSES).optional(),
+  incomplete: z.enum(["true", "false"]).optional().describe("`true` keeps only hires with details still missing."),
+});
+export const HirePage = page(Hire);
+
+export const CreateHire = z.strictObject({
+  application_id: Id.describe("An application that is already `hired`. Hiring through the pipeline creates the hire for you; use this for one that has none."),
+  ...hireDetailFields,
+});
+export const UpdateHire = z.strictObject(hireDetailFields);
+export const SetHireStatus = z.strictObject({
+  status: z.enum(HIRE_STATUSES),
+  reason: z.string().max(500).optional().describe("Required when `status` is `cancelled`."),
+});
 
 /* ---------- Me ---------- */
 
