@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getRouteUser } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { exportCandidate, logAudit } from "@/lib/privacy";
 import { isUuid } from "@/lib/validation";
@@ -6,7 +6,7 @@ import { isUuid } from "@/lib/validation";
 /** Download everything stored about one candidate as JSON, for a data access request. Admin only. */
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const user = await getCurrentUser();
+  const user = await getRouteUser();
   if (!user || !can(user, "privacy.export") || !isUuid(id)) return new Response("Not found", { status: 404 });
 
   const data = await exportCandidate(id);

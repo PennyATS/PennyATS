@@ -1,12 +1,12 @@
 import { exportWorkspace } from "@pennyats/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { getRouteUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { logAudit } from "@/lib/privacy";
 
 /** Everything in the PennyATS open data format (docs/schema), for backups and moving data. Admin only. */
 export async function GET() {
-  const user = await getCurrentUser();
+  const user = await getRouteUser();
   if (!user || !can(user, "settings.manage")) return new Response("Not found", { status: 404 });
 
   const doc = await exportWorkspace(db());

@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getRouteUser } from "@/lib/auth";
 import { googleAuthorizationUrl, googleCalendarConfigured } from "@/lib/google-calendar";
 
 export async function GET() {
-  const user = await getCurrentUser();
+  const user = await getRouteUser();
   if (!user) return NextResponse.redirect(new URL("/login", process.env.APP_URL));
   if (!googleCalendarConfigured()) return NextResponse.redirect(new URL("/settings/calendar?status=unconfigured", process.env.APP_URL));
   const state = randomBytes(32).toString("base64url");

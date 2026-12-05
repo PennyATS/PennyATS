@@ -253,6 +253,13 @@
       "when": 1796269117975,
       "tag": "0035_dry_silver_surfer",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796349625856,
+      "tag": "0036_clumsy_tinkerer",
+      "breakpoints": true
     }
   ]
 }
