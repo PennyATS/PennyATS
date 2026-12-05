@@ -7,7 +7,7 @@
  * (`visibleJobIds`, so confidential jobs stay confidential) and only with `onboarding.view`
  * there (own role, or a hiring team role on that job). Nothing here emails or contacts anyone.
  */
-import { and, desc, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { applications, candidates, hires, jobs, users, type Db } from "@pennyats/db";
 import type { SessionUser } from "./auth";
 import { db } from "./db";
@@ -90,6 +90,13 @@ export async function ensureHire(
   for (const key of Object.keys(details ?? {}) as (keyof HireDetails)[]) {
     const value = details?.[key];
     if (value !== undefined) (merged as Record<string, unknown>)[key] = value;
+  }
+  // Hiring never blocks: a manager who is unknown or deactivated (from the form, the API, or the
+  // job's own hiring manager) is dropped instead of failing the foreign key, and the hire is
+  // created with the manager flagged as missing.
+  if (merged.managerId) {
+    const [manager] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, merged.managerId), eq(users.active, true)));
+    if (!manager) merged.managerId = null;
   }
   const [row] = await tx
     .insert(hires)
@@ -204,6 +211,7 @@ export async function updateHireDetails(user: SessionUser, id: string, raw: Reco
   const current = await getHire(user, id);
   if (!current) return fail("not_found", "Hire not found.");
   if (!can(user, "onboarding.manage_hires", { jobId: current.hire.jobId })) return fail("forbidden", "You do not have permission to change hires on this job.");
+  if (current.hire.status === "completed") return fail("conflict", "A completed hire can no longer be edited.");
   const parsed = parseHireDetails(raw);
   if (!parsed.ok) return fail("invalid", parsed.error);
   const patch = parsed.value;
@@ -211,12 +219,12 @@ export async function updateHireDetails(user: SessionUser, id: string, raw: Reco
   const changed = changedHireFields(detailsOf(current.hire), patch);
   if (changed.length === 0) return { ok: true, hire: current.hire };
   const updated = await db().transaction(async (tx) => {
-    const [row] = await tx.update(hires).set({ ...patch, updatedAt: new Date() }).where(eq(hires.id, id)).returning();
+    const [row] = await tx.update(hires).set({ ...patch, updatedAt: new Date() }).where(and(eq(hires.id, id), ne(hires.status, "completed"))).returning();
     if (!row) return null;
     await queueWebhookEvent(tx, "hire.updated", hireEventPayload(eventRow(row), { changed: changed.map(snake) }), row.candidateId);
     return row;
   });
-  if (!updated) return fail("not_found", "Hire not found.");
+  if (!updated) return fail("conflict", "The hire changed or was completed. Reload and try again.");
   await logAudit("hire_updated", user.id, { hire_id: id, job_id: updated.jobId, changed: changed.map(snake) }, via);
   void deliverDueWebhooks();
   return { ok: true, hire: updated };

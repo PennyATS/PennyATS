@@ -73,7 +73,7 @@ export default async function HirePage({ params }: { params: Promise<{ id: strin
       )}
 
       <h2 className="mt-8 text-lg font-semibold">Details</h2>
-      {canManage ? (
+      {canManage && hire.status !== "completed" ? (
         <ActionForm action={saveHireDetailsAction} resetKey={`${hire.updatedAt.toISOString()}`} className="card mt-3 grid max-w-2xl gap-3 sm:grid-cols-2">
           <input type="hidden" name="hireId" value={hire.id} />
           <label className="flex flex-col gap-1 text-sm">
@@ -129,6 +129,11 @@ export default async function HirePage({ params }: { params: Promise<{ id: strin
       )}
       <p className="muted mt-2 max-w-2xl text-xs">
         Hire records hold logistics only. Do not enter Social Security numbers, bank details, or government ID numbers here.
+        {hire.status === "completed" ? " A completed hire can no longer be edited." : ""}
+      </p>
+      <p className="muted mt-1 max-w-2xl text-xs">
+        If the application is later reopened, rejected, or withdrawn, this hire record stays. Hiring the same application again does not
+        create a new hire or send a new hire.created event; it keeps this one, whatever its status.
       </p>
 
       {canManage && next.length > 0 && (

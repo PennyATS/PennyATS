@@ -210,7 +210,7 @@ export type HireEventRow = {
 };
 
 /**
- * Webhook payload for hire events: ids, status, start date, and which details are missing.
+ * Webhook payload for hire events: ids, status, start date, manager id, and which details are missing.
  * No names, contact details, department or location text, or cancellation reasons: a receiver
  * that needs them fetches the hire through the API with its own scoped key.
  */

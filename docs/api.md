@@ -231,6 +231,10 @@ Hire events carry ids only: `hire_id`, `application_id`, `candidate_id`, `job_id
 }
 ```
 
+Un-hiring does not touch the hire. If the application is later reopened, rejected, or withdrawn, its hire record stays as it is, and hiring the same application again returns that same record (even a cancelled one) with no new hire and no new `hire.created` event. Change the hire's status explicitly if that is what you want. A `completed` hire can no longer be edited (`409`). A manager that is unknown or deactivated is ignored when hiring: the application is still hired and the hire lists `manager_id` in `missing_fields`.
+
+Like the `application.*` events, hire events are not filtered per job: a webhook endpoint receives them for every hire in the workspace, ids only. Fetching the hire through the API still applies the key's job visibility.
+
 Hires hired before this existed are not backfilled silently: an admin runs **Create missing hire records** on the Hires page, which creates `pending` hires, writes one audit entry with the count, and sends no webhook events.
 
 ### Headers and signature

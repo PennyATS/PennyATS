@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { activity, applications, auditLog, candidates, hires, jobTeam, jobs, notes, settings, stages, webhookDeliveries, webhooks } from "@pennyats/db";
+import { activity, applications, auditLog, candidates, hires, jobTeam, jobs, notes, settings, stages, users, webhookDeliveries, webhooks } from "@pennyats/db";
 import { newWebhookSecret, sealWebhookSecret } from "../../src/lib/webhooks";
 import { expect, test } from "./fixtures";
 import { exportCandidate } from "../../src/lib/privacy";
@@ -568,6 +568,31 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
       const actions = audit.filter((a) => a.data.hire_id === first.id).map((a) => a.action);
       expect(actions).toEqual(expect.arrayContaining(["hire_created", "hire_updated", "hire_status_changed", "hire_cancelled"]));
       expect(JSON.stringify(audit.filter((a) => a.action.startsWith("hire_")).map((a) => a.data))).not.toContain("@example.com");
+
+      // 5b. Hiring never blocks: an unknown or deactivated manager is dropped and flagged, not a 500.
+      const [recruiterRow] = await db.select({ roleId: users.roleId }).from(users).where(eq(users.id, people.recruiter.id));
+      const [gone] = await db.insert(users).values({ email: `hire-gone-${suffix}@example.com`, name: `Gone Manager ${suffix}`, roleId: recruiterRow.roleId, active: false }).returning({ id: users.id });
+      try {
+        for (const [label, managerId] of [["unknown", randomUUID()], ["inactive", gone.id]] as const) {
+          const applied = await apply(`mgr-${label}`);
+          const res = await call(admin, "setApplicationStatus", { params: { id: applied.applicationId }, body: { status: "hired", hire: { manager_id: managerId, start_date: "2031-05-05" } } });
+          expect(res.status, label).toBe(200);
+          const [row] = await db.select().from(hires).where(eq(hires.applicationId, applied.applicationId));
+          expect(row, label).toMatchObject({ managerId: null, startDate: "2031-05-05", status: "pending" });
+          const view = await call(admin, "getHire", { params: { id: row.id } });
+          expect(view.body.missing_fields, label).toContain("manager_id");
+        }
+      } finally {
+        await db.delete(users).where(eq(users.id, gone.id)).catch(() => undefined);
+      }
+
+      // 5c. A completed hire can no longer be edited.
+      const finished = await apply("completed");
+      await call(admin, "setApplicationStatus", { params: { id: finished.applicationId }, body: { status: "hired" } });
+      const [finishedHire] = await db.select().from(hires).where(eq(hires.applicationId, finished.applicationId));
+      for (const status of ["active", "completed"]) expect((await call(admin, "setHireStatus", { params: { id: finishedHire.id }, body: { status } })).status).toBe(200);
+      expect((await call(admin, "updateHire", { params: { id: finishedHire.id }, body: { department: "Late edit" } })).status).toBe(409);
+      expect((await db.select().from(hires).where(eq(hires.id, finishedHire.id)))[0].department).not.toBe("Late edit");
 
       // 6. Roles: an interviewer key (even with every scope) can't use hires, and the role limit holds.
       for (const name of ["listHires", "getHire", "setHireStatus", "updateHire", "createHire"] as const) {
