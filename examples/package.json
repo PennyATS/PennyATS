@@ -2,12 +2,16 @@
   "name": "@pennyats/examples",
   "version": "0.0.1",
   "private": true,
-  "description": "Reference integrations for PennyATS: a sourcing tool, a scheduler, and an AI assistant. See docs/integrations.md.",
+  "description": "Reference integrations for PennyATS: sourcing, scheduling, AI triage, and Hire-to-Day-1 handoffs (HRIS, Slack, IT tickets). See docs/integrations.md.",
   "type": "module",
   "scripts": {
     "sourcing": "tsx sourcing/push-prospects.ts",
     "scheduler": "tsx scheduler/scheduler.ts",
     "triage": "tsx ai-assistant/triage.ts",
+    "hris": "tsx hris/push-hires.ts",
+    "slack": "tsx slack/notify-hires.ts",
+    "it-ticket": "tsx it-ticket/create-ticket.ts",
+    "test": "tsx --test \"**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
