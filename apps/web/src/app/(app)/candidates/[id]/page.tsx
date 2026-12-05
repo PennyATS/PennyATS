@@ -13,6 +13,7 @@ import {
   emails,
   emailTemplateFolders,
   emailTemplates,
+  hires,
   interviewBookingLinks,
   interviewInterviewers,
   interviewTemplates,
@@ -26,6 +27,7 @@ import {
 } from "@pennyats/db";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { UNHIRE_OK_STATUSES } from "@/lib/hire-rules";
 import { canSeeCandidate, visibleJobIds } from "@/lib/hiring";
 import { ActionForm, SubmitButton } from "@/components/form";
 import { applicationActions } from "@/lib/action-hints";
@@ -152,6 +154,14 @@ export default async function CandidatePage({
   // Phone screen notes need their own read permission (#97), checked per job so team roles count.
   // Each control on an application follows the permission its action checks, on that job (#105).
   const acts = new Map(apps.map((a) => [a.id, applicationActions(user, a.jobId)]));
+  // Hired applications whose hire record is still open: they cannot be reopened, rejected, or withdrawn until the hire is cancelled (#268).
+  const openHireApps = new Set(
+    apps.length
+      ? (await db().select({ applicationId: hires.applicationId, status: hires.status }).from(hires).where(inArray(hires.applicationId, apps.map((a) => a.id))))
+          .filter((h) => !UNHIRE_OK_STATUSES.includes(h.status))
+          .map((h) => h.applicationId)
+      : [],
+  );
   const screenAppIds = apps.filter((a) => can(user, "notes.phone_screen.read", { jobId: a.jobId })).map((a) => a.id);
   const phoneScreens = screenAppIds.length
     ? await db()
@@ -474,7 +484,10 @@ export default async function CandidatePage({
                 <div>
                   Stage: {app.stageId ? stageName.get(app.stageId) : "-"}
                   {app.status === "active" && acts.get(app.id)!.hint && <p className="muted mt-1 text-xs">{acts.get(app.id)!.hint}</p>}
-                  {acts.get(app.id)!.move && app.status !== "active" && (
+                  {app.status === "hired" && openHireApps.has(app.id) && (
+                    <p className="muted mt-1 text-xs">This application has an open hire record. Cancel the hire first (Hires, then the person) before changing the application.</p>
+                  )}
+                  {acts.get(app.id)!.move && app.status !== "active" && !openHireApps.has(app.id) && (
                     <form action={setStatusAction.bind(null, app.id, "active")} className="ml-3 inline">
                       <button type="submit" className="link">
                         Reopen

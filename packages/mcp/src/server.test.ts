@@ -28,7 +28,7 @@ test("read-only mode offers only read tools", () => {
   const readOnly = toolsFor({ readOnly: true }).map((t) => t.name);
   assert.ok(readOnly.includes("search_candidates"));
   assert.ok(readOnly.includes("draft_email"));
-  for (const name of ["move_candidate_stage", "add_note", "reject_application", "send_email", "delete_candidate", "create_hire", "update_hire", "set_hire_status", "cancel_hire"]) {
+  for (const name of ["move_candidate_stage", "add_note", "reject_application", "send_email", "delete_candidate", "create_hire", "update_hire", "cancel_hire", "start_hire"]) {
     assert.ok(!readOnly.includes(name), `${name} must not be offered read-only`);
   }
   assert.ok(readOnly.includes("list_hires") && readOnly.includes("get_hire"), "hires can be read read-only");
@@ -40,7 +40,7 @@ test("the issue's tools all exist, and the destructive ones are marked", () => {
   for (const name of ["search_candidates", "get_candidate", "list_jobs", "move_candidate_stage", "add_note", "get_scorecards", "run_report", "draft_email"]) {
     assert.ok(names.includes(name), name);
   }
-  assert.deepEqual(TOOLS.filter((t) => t.kind === "destructive").map((t) => t.name).sort(), ["cancel_hire", "delete_candidate", "reject_application", "send_email"]);
+  assert.deepEqual(TOOLS.filter((t) => t.kind === "destructive").map((t) => t.name).sort(), ["cancel_hire", "delete_candidate", "reject_application", "send_email", "start_hire"]);
   for (const t of TOOLS.filter((t) => t.kind === "destructive")) assert.ok(t.input.confirm && t.preview, `${t.name} needs confirm and a preview`);
 });
 
@@ -136,21 +136,22 @@ test("plain JSON tool definitions are available for non-MCP agents", () => {
   assert.ok("query" in (search.input_schema as { properties: object }).properties);
 });
 
-test("cancel_hire previews first and only cancels with confirm: true; set_hire_status cannot cancel", async () => {
+test("cancel_hire and start_hire preview first and only act with confirm: true", async () => {
   const HIRE = "cccccccc-cccc-cccc-cccc-cccccccccccc";
   const { client, calls } = fakeApi({
-    [`GET /hires/${HIRE}`]: { id: HIRE, candidate_name: "Ada Lovelace", job_title: "Engineer", status: "pending", start_date: "2031-01-06" },
+    [`GET /hires/${HIRE}`]: { id: HIRE, full_name: "Ada Lovelace", job_title: "Engineer", status: "pending", start_date: "2031-01-06" },
   });
   const opts = { client, readOnly: false, redact: true };
-  const preview = JSON.parse((await callTool(tool("cancel_hire"), { hire_id: HIRE, reason: "Withdrew" }, opts)).content[0].text);
+  const preview = JSON.parse((await callTool(tool("cancel_hire"), { hire_id: HIRE, reason_code: "withdrew" }, opts)).content[0].text);
   assert.equal(preview.nothing_was_done, true);
   assert.equal(preview.preview.application_unchanged, "The application stays hired.");
+  const startPreview = JSON.parse((await callTool(tool("start_hire"), { hire_id: HIRE }, opts)).content[0].text);
+  assert.equal(startPreview.nothing_was_done, true);
   assert.ok(calls.every((c) => c.method === "GET"), "a preview must not write");
-  await callTool(tool("cancel_hire"), { hire_id: HIRE, reason: "Withdrew", confirm: true }, opts);
+  await callTool(tool("cancel_hire"), { hire_id: HIRE, reason_code: "withdrew", note: "Took another job", confirm: true }, opts);
   const write = calls.find((c) => c.method === "POST");
-  assert.equal(write?.path, `/hires/${HIRE}/status`);
-  assert.deepEqual(write?.body, { status: "cancelled", reason: "Withdrew" });
-  const refused = await callTool(tool("set_hire_status"), { hire_id: HIRE, status: "cancelled" }, opts);
-  assert.equal(refused.isError, true, "cancelling must go through cancel_hire");
-  assert.equal(calls.filter((c) => c.method === "POST").length, 1);
+  assert.equal(write?.path, `/hires/${HIRE}/cancel`);
+  assert.deepEqual(write?.body, { reason_code: "withdrew", note: "Took another job" });
+  await callTool(tool("start_hire"), { hire_id: HIRE, confirm: true }, opts);
+  assert.equal(calls.filter((c) => c.method === "POST").pop()?.path, `/hires/${HIRE}/start`);
 });

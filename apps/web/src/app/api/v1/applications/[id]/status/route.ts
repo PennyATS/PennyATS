@@ -7,7 +7,7 @@ import { getApplicationFor } from "@/lib/hiring";
 import { hireDetailsFromBody } from "@/lib/api/hire-body";
 import { parseHireDetails } from "@/lib/hire-rules";
 import { can, statusPermission } from "@/lib/permissions";
-import { setApplicationStatus } from "@/lib/pipeline";
+import { HireOpenError, setApplicationStatus } from "@/lib/pipeline";
 
 export const POST = apiHandler(routes.setApplicationStatus, async ({ user, key, actorType, params, body }) => {
   const app = await getApplicationFor(user, params.id);
@@ -34,8 +34,13 @@ export const POST = apiHandler(routes.setApplicationStatus, async ({ user, key, 
     if (!parsed.ok) throw new ApiError("invalid_request", parsed.error);
     hireDetails = parsed.value;
   }
-  if (!(await setApplicationStatus(user, app.id, body.status, reason, { hireDetails, via: { actorType, apiKeyId: key.id } }))) {
-    throw new ApiError("conflict", "The application changed. Try again.");
+  let changed;
+  try {
+    changed = await setApplicationStatus(user, app.id, body.status, reason, { hireDetails, via: { actorType, apiKeyId: key.id } });
+  } catch (err) {
+    if (err instanceof HireOpenError) throw new ApiError("conflict", err.message);
+    throw err;
   }
+  if (!changed) throw new ApiError("conflict", "The application changed. Try again.");
   return loadApplication(user, app.id);
 });

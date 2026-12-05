@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { auditLog, users } from "@pennyats/db";
+import { asc, eq } from "drizzle-orm";
+import { users } from "@pennyats/db";
 import { ActionForm, SubmitButton } from "@/components/form";
 import { LocalTime } from "@/components/local-time";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   canTransition,
+  CANCEL_REASON_CODES,
+  CANCEL_REASON_LABELS,
   HIRE_STATUSES,
   HIRE_STATUS_LABELS,
   HIRE_TYPES,
@@ -16,10 +18,10 @@ import {
   WORK_ARRANGEMENTS,
   WORK_ARRANGEMENT_LABELS,
 } from "@/lib/hire-rules";
-import { getHire } from "@/lib/hires";
+import { getHire, listHireEvents } from "@/lib/hires";
 import { can } from "@/lib/permissions";
 import { isUuid } from "@/lib/validation";
-import { saveHireDetailsAction, setHireStatusAction } from "../actions";
+import { cancelHireAction, saveHireDetailsAction, setHireStatusAction } from "../actions";
 
 const MISSING_LABELS: Record<string, string> = {
   start_date: "start date",
@@ -42,14 +44,9 @@ export default async function HirePage({ params }: { params: Promise<{ id: strin
   const people = canManage
     ? await db().select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true)).orderBy(asc(users.name))
     : [];
-  const activity = await db()
-    .select({ action: auditLog.action, data: auditLog.data, createdAt: auditLog.createdAt, actor: users.name })
-    .from(auditLog)
-    .leftJoin(users, eq(users.id, auditLog.actorId))
-    .where(and(inArray(auditLog.action, ["hire_created", "hire_updated", "hire_status_changed", "hire_cancelled"]), sql`${auditLog.data}->>'hire_id' = ${hire.id}`))
-    .orderBy(desc(auditLog.createdAt))
-    .limit(50);
-  const next = HIRE_STATUSES.filter((s) => canTransition(hire.status, s));
+  const activity = (await listHireEvents(user, hire.id)) ?? [];
+  const next = HIRE_STATUSES.filter((s) => s !== "cancelled" && s !== "preboarding" && canTransition(hire.status, s));
+  const canCancel = canTransition(hire.status, "cancelled");
 
   return (
     <>
@@ -67,7 +64,7 @@ export default async function HirePage({ params }: { params: Promise<{ id: strin
       )}
       {hire.status === "cancelled" && (
         <p className="card mt-3 max-w-2xl !p-3 text-sm">
-          Cancelled{hire.cancelledReason ? `: ${hire.cancelledReason}` : ""}. The application is still marked hired; change it from the
+          Cancelled{hire.cancelReasonCode ? `: ${CANCEL_REASON_LABELS[hire.cancelReasonCode]}` : ""}{hire.cancelNote ? ` (${hire.cancelNote})` : ""}. The application is still marked hired; change it from the
           candidate&apos;s profile if that is not right.
         </p>
       )}
@@ -82,7 +79,7 @@ export default async function HirePage({ params }: { params: Promise<{ id: strin
           </label>
           <label className="flex flex-col gap-1 text-sm">
             <span>Manager</span>
-            <select name="managerId" defaultValue={hire.managerId ?? ""} className="input">
+            <select name="managerUserId" defaultValue={hire.managerUserId ?? ""} className="input">
               <option value="">Not set</option>
               {people.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
@@ -136,26 +133,42 @@ export default async function HirePage({ params }: { params: Promise<{ id: strin
         create a new hire or send a new hire.created event; it keeps this one, whatever its status.
       </p>
 
-      {canManage && next.length > 0 && (
+      {canManage && (next.length > 0 || canCancel) && (
         <>
           <h2 className="mt-8 text-lg font-semibold">Status</h2>
-          <ActionForm action={setHireStatusAction} className="card mt-3 flex max-w-2xl flex-wrap items-end gap-3">
-            <input type="hidden" name="hireId" value={hire.id} />
-            <label className="flex flex-col gap-1 text-sm">
-              <span>Move to</span>
-              <select name="status" className="input" defaultValue={next[0]}>
-                {next.map((s) => (
-                  <option key={s} value={s}>{HIRE_STATUS_LABELS[s]}</option>
-                ))}
-              </select>
-            </label>
-            <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-sm">
-              <span>Reason (needed to cancel)</span>
-              <input name="reason" maxLength={500} className="input" />
-            </label>
-            <SubmitButton variant="secondary">Change status</SubmitButton>
-          </ActionForm>
-          <p className="muted mt-2 max-w-2xl text-xs">Changing a hire&apos;s status never changes the application, and nobody is emailed.</p>
+          {next.length > 0 && (
+            <ActionForm action={setHireStatusAction} className="card mt-3 flex max-w-2xl flex-wrap items-end gap-3">
+              <input type="hidden" name="hireId" value={hire.id} />
+              <label className="flex flex-col gap-1 text-sm">
+                <span>Move to</span>
+                <select name="status" className="input" defaultValue={next[0]}>
+                  {next.map((s) => (
+                    <option key={s} value={s}>{s === "active" ? "Active (confirm Day 1)" : s === "pending" ? "Pending (reopen)" : HIRE_STATUS_LABELS[s]}</option>
+                  ))}
+                </select>
+              </label>
+              <SubmitButton variant="secondary">Change status</SubmitButton>
+            </ActionForm>
+          )}
+          {canCancel && (
+            <ActionForm action={cancelHireAction} className="card mt-3 flex max-w-2xl flex-wrap items-end gap-3">
+              <input type="hidden" name="hireId" value={hire.id} />
+              <label className="flex flex-col gap-1 text-sm">
+                <span>Cancel the hire: reason</span>
+                <select name="reasonCode" className="input" defaultValue="withdrew">
+                  {CANCEL_REASON_CODES.map((c) => (
+                    <option key={c} value={c}>{CANCEL_REASON_LABELS[c]}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-sm">
+                <span>Note for staff (optional, never sent in events)</span>
+                <input name="note" maxLength={500} className="input" />
+              </label>
+              <SubmitButton variant="secondary">Cancel hire</SubmitButton>
+            </ActionForm>
+          )}
+          <p className="muted mt-2 max-w-2xl text-xs">Changing a hire&apos;s status never changes the application, and nobody is emailed by PennyATS. Confirming Day 1 or cancelling sends a webhook event that other systems may act on.</p>
         </>
       )}
 
@@ -167,10 +180,10 @@ export default async function HirePage({ params }: { params: Promise<{ id: strin
         <p className="muted mt-1 text-sm">No recorded changes yet.</p>
       ) : (
         <ul className="mt-2 max-w-2xl space-y-1 text-sm">
-          {activity.map((a, i) => (
-            <li key={i}>
-              <LocalTime iso={a.createdAt.toISOString()} /> {a.actor ?? "System"}:{" "}
-              {a.action === "hire_created" ? "created the hire" : a.action === "hire_updated" ? `updated ${(a.data.changed as string[] | undefined)?.join(", ") ?? "details"}` : a.action === "hire_cancelled" ? "cancelled the hire" : `changed status from ${String(a.data.from)} to ${String(a.data.to)}`}
+          {activity.map((a) => (
+            <li key={a.id}>
+              <LocalTime iso={a.createdAt.toISOString()} /> {a.type}
+              {Array.isArray(a.data.changed) ? ` (${(a.data.changed as string[]).join(", ")})` : ""}
             </li>
           ))}
         </ul>

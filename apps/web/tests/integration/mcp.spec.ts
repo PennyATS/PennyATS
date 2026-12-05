@@ -251,27 +251,31 @@ test("streamable HTTP: each request brings its own key; an admin agent can delet
   }
 });
 
-test("hires over MCP: read-only can list and get, writes need read-write, and cancelling waits for confirm (#268)", async ({ request }) => {
+test("hires over MCP: read-only can list and get, writes need read-write, and cancelling or starting waits for confirm (#268)", async ({ request }) => {
   const api = apiClient(request);
-  const hireName = `Mcp Hire ${suffix}`;
-  const created = await api(adminKey, "createCandidate", { body: { job_id: jobId, full_name: hireName, email: `mcp-hire-${suffix}@example.com` } });
-  const hiredApplication: string = created.body.application_id;
-  const hired = await api(adminKey, "setApplicationStatus", { params: { id: hiredApplication }, body: { status: "hired", hire: { start_date: "2031-04-07", department: "Platform" } } });
-  expect(hired.status).toBe(200);
-  const [hireRow] = await db.select().from(hires).where(eq(hires.applicationId, hiredApplication));
-  expect(hireRow).toBeTruthy();
+  const hire = async (label: string) => {
+    const created = await api(adminKey, "createCandidate", { body: { job_id: jobId, full_name: `Mcp Hire ${label} ${suffix}`, email: `mcp-hire-${label}-${suffix}@example.com` } });
+    const application: string = created.body.application_id;
+    const hired = await api(adminKey, "setApplicationStatus", { params: { id: application }, body: { status: "hired", hire: { start_date: "2031-04-07", department: "Platform" } } });
+    expect(hired.status).toBe(200);
+    const [row] = await db.select().from(hires).where(eq(hires.applicationId, application));
+    expect(row).toBeTruthy();
+    return { application, row };
+  };
+  const { row: hireRow } = await hire("a");
+  const { application: cancelApplication, row: cancelRow } = await hire("b");
 
   const readOnly = await stdioClient(recruiterKey);
   try {
     const tools = (await readOnly.listTools()).tools.map((t) => t.name);
     expect(tools).toEqual(expect.arrayContaining(["list_hires", "get_hire"]));
-    for (const write of ["create_hire", "update_hire", "set_hire_status", "cancel_hire"]) expect(tools).not.toContain(write);
+    for (const write of ["create_hire", "update_hire", "cancel_hire", "start_hire"]) expect(tools).not.toContain(write);
     const list = await call(readOnly, "list_hires", { job_id: jobId });
     expect(list.isError).toBe(false);
     expect(list.json.data.map((h: { id: string }) => h.id)).toContain(hireRow.id);
     const one = await call(readOnly, "get_hire", { hire_id: hireRow.id });
     expect(one.json).toMatchObject({ id: hireRow.id, status: "pending", start_date: "2031-04-07", department: "Platform" });
-    expect(one.json.missing_fields).toContain("manager_id");
+    expect(one.json.missing_fields).toContain("manager_user_id");
   } finally {
     await readOnly.close();
   }
@@ -281,26 +285,33 @@ test("hires over MCP: read-only can list and get, writes need read-write, and ca
     const updated = await call(readWrite, "update_hire", { hire_id: hireRow.id, location: "Austin" });
     expect(updated.isError).toBe(false);
     expect(updated.json.location).toBe("Austin");
-    expect((await call(readWrite, "set_hire_status", { hire_id: hireRow.id, status: "preboarding" })).json.status).toBe("preboarding");
+
+    // Confirming Day 1 can trigger downstream automation, so it previews first and changes nothing until confirm: true.
+    const startPreview = await call(readWrite, "start_hire", { hire_id: hireRow.id });
+    expect(startPreview.json.nothing_was_done).toBe(true);
+    expect((await db.select().from(hires).where(eq(hires.id, hireRow.id)))[0].status).toBe("pending");
+    const started = await call(readWrite, "start_hire", { hire_id: hireRow.id, confirm: true });
+    expect(started.isError).toBe(false);
+    expect((await db.select().from(hires).where(eq(hires.id, hireRow.id)))[0]).toMatchObject({ status: "active" });
 
     // Cancelling: a preview first, and nothing changes until confirm: true.
-    const reason = "Candidate withdrew before starting";
-    const preview = await call(readWrite, "cancel_hire", { hire_id: hireRow.id, reason });
+    const reason_code = "withdrew";
+    const preview = await call(readWrite, "cancel_hire", { hire_id: cancelRow.id, reason_code });
     expect(preview.json.nothing_was_done).toBe(true);
     expect(preview.json.preview.application_unchanged).toContain("stays hired");
-    expect((await db.select().from(hires).where(eq(hires.id, hireRow.id)))[0].status).toBe("preboarding");
-    const cancelled = await call(readWrite, "cancel_hire", { hire_id: hireRow.id, reason, confirm: true });
+    expect((await db.select().from(hires).where(eq(hires.id, cancelRow.id)))[0].status).toBe("pending");
+    const cancelled = await call(readWrite, "cancel_hire", { hire_id: cancelRow.id, reason_code, note: "Took another job", confirm: true });
     expect(cancelled.isError).toBe(false);
-    const [after] = await db.select().from(hires).where(eq(hires.id, hireRow.id));
-    expect(after).toMatchObject({ status: "cancelled", cancelledReason: reason });
+    const [after] = await db.select().from(hires).where(eq(hires.id, cancelRow.id));
+    expect(after).toMatchObject({ status: "cancelled", cancelReasonCode: reason_code, cancelNote: "Took another job" });
     // The application is untouched.
-    expect((await db.select().from(applications).where(eq(applications.id, hiredApplication)))[0].status).toBe("hired");
+    expect((await db.select().from(applications).where(eq(applications.id, cancelApplication)))[0].status).toBe("hired");
     // Agent activity is audited with the agent label.
     const [entry] = await db.select().from(auditLog).where(eq(auditLog.action, "hire_cancelled")).orderBy(desc(auditLog.createdAt)).limit(1);
-    expect(entry.data).toMatchObject({ hire_id: hireRow.id, to: "cancelled" });
+    expect(entry.data).toMatchObject({ hire_id: cancelRow.id, to: "cancelled", reason_code });
     expect(entry.actorType).toBe("agent");
-    // Cancelling through set_hire_status is refused: it must go through the confirmed tool.
-    expect((await call(readWrite, "set_hire_status", { hire_id: hireRow.id, status: "cancelled", reason })).isError).toBe(true);
+    // An active hire can no longer be cancelled.
+    expect((await call(readWrite, "cancel_hire", { hire_id: hireRow.id, reason_code, confirm: true })).isError).toBe(true);
   } finally {
     await readWrite.close();
   }

@@ -4260,7 +4260,7 @@
           "Hires"
         ],
         "summary": "Create a hire for a hired application",
-        "description": "Hiring an application through the pipeline already creates its hire. Use this for an application that is hired but has none. Answers 409 when one exists. Details left out are prefilled from the job. Emits `hire.created`; nothing is emailed.\n\nScope: `hires:write`. Permission: `onboarding.manage_hires`. Recorded in the audit log.",
+        "description": "Hiring an application through the pipeline already creates its hire (the same prefill, details, and event). Use this for an application that is hired but has none. Answers 409 when one exists. Details left out are prefilled from the job. Emits `hire.created`; nothing is emailed.\n\nScope: `hires:write`. Permission: `onboarding.manage_hires`. Recorded in the audit log.",
         "security": [
           {
             "apiKey": [
@@ -4294,7 +4294,7 @@
                       }
                     ]
                   },
-                  "manager_id": {
+                  "manager_user_id": {
                     "anyOf": [
                       {
                         "type": "string",
@@ -4304,7 +4304,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "An active user."
+                    "description": "An active user. An unknown or deactivated manager is ignored when hiring and flagged as missing."
                   },
                   "hire_type": {
                     "anyOf": [
@@ -4313,16 +4313,16 @@
                         "enum": [
                           "full_time",
                           "part_time",
-                          "contractor",
-                          "intern",
-                          "temporary",
-                          "other"
+                          "contract",
+                          "internship",
+                          "temporary"
                         ]
                       },
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "The same keys as a job's employment type."
                   },
                   "department": {
                     "anyOf": [
@@ -4360,6 +4360,69 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "preferred_name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "contact_email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where welcome emails would go. Defaults to the candidate's email."
+                  },
+                  "job_title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "time_zone": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "IANA name."
+                  },
+                  "work_email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "external_ref": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "An id in an HRIS, set through the API."
                   }
                 },
                 "required": [
@@ -4590,7 +4653,7 @@
                       }
                     ]
                   },
-                  "manager_id": {
+                  "manager_user_id": {
                     "anyOf": [
                       {
                         "type": "string",
@@ -4600,7 +4663,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "An active user."
+                    "description": "An active user. An unknown or deactivated manager is ignored when hiring and flagged as missing."
                   },
                   "hire_type": {
                     "anyOf": [
@@ -4609,16 +4672,16 @@
                         "enum": [
                           "full_time",
                           "part_time",
-                          "contractor",
-                          "intern",
-                          "temporary",
-                          "other"
+                          "contract",
+                          "internship",
+                          "temporary"
                         ]
                       },
                       {
                         "type": "null"
                       }
-                    ]
+                    ],
+                    "description": "The same keys as a job's employment type."
                   },
                   "department": {
                     "anyOf": [
@@ -4656,6 +4719,69 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "preferred_name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "contact_email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where welcome emails would go. Defaults to the candidate's email."
+                  },
+                  "job_title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "time_zone": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "IANA name."
+                  },
+                  "work_email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "external_ref": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "An id in an HRIS, set through the API."
                   }
                 },
                 "additionalProperties": false
@@ -4747,14 +4873,126 @@
         }
       }
     },
-    "/hires/{id}/status": {
+    "/hires/{id}/start": {
       "post": {
-        "operationId": "setHireStatus",
+        "operationId": "startHire",
         "tags": [
           "Hires"
         ],
-        "summary": "Change a hire's status",
-        "description": "pending, preboarding, active, completed, cancelled, or no_show, along the allowed transitions (a wrong move answers 409). Cancelling needs a `reason` and emits `hire.cancelled`; other changes emit `hire.updated`. Never changes the application: a cancelled hire stays hired until someone changes the application.\n\nScope: `hires:write`. Permission: `onboarding.manage_hires`. Recorded in the audit log.",
+        "summary": "Confirm Day 1",
+        "description": "Moves a pending or preboarding hire to `active`, records when, and emits `hire.started`. Downstream systems may act on that event, and nothing is emailed by PennyATS. Answers 409 from any other status.\n\nScope: `hires:write`. Permission: `onboarding.manage_hires`. Recorded in the audit log.",
+        "security": [
+          {
+            "apiKey": [
+              "hires:write"
+            ]
+          }
+        ],
+        "x-required-scope": "hires:write",
+        "x-required-permission": "onboarding.manage_hires",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hire"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request didn't match the schema. `details` lists the problems.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, unknown, expired, or revoked key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks the scope (`missing_scope`), or its user lacks the permission (`forbidden`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the key's user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Valid request that the app's rules don't allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests for this key. Wait for `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hires/{id}/cancel": {
+      "post": {
+        "operationId": "cancelHire",
+        "tags": [
+          "Hires"
+        ],
+        "summary": "Cancel a hire",
+        "description": "Cancels a pending or preboarding hire with a reason code and emits `hire.cancelled` (code only, the note stays with staff). Never changes the application: it stays hired, and moving it out of hired is refused until the hire is cancelled or marked no show.\n\nScope: `hires:write`. Permission: `onboarding.manage_hires`. Recorded in the audit log.",
         "security": [
           {
             "apiKey": [
@@ -4782,25 +5020,25 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "status": {
+                  "reason_code": {
                     "type": "string",
                     "enum": [
-                      "pending",
-                      "preboarding",
-                      "active",
-                      "completed",
-                      "cancelled",
-                      "no_show"
-                    ]
+                      "offer_declined",
+                      "offer_rescinded",
+                      "withdrew",
+                      "no_show",
+                      "other"
+                    ],
+                    "description": "Goes in the `hire.cancelled` event."
                   },
-                  "reason": {
+                  "note": {
                     "type": "string",
                     "maxLength": 500,
-                    "description": "Required when `status` is `cancelled`."
+                    "description": "Free text for staff. Never sent in events."
                   }
                 },
                 "required": [
-                  "status"
+                  "reason_code"
                 ],
                 "additionalProperties": false
               }
@@ -4870,6 +5108,110 @@
           },
           "422": {
             "description": "Valid request that the app's rules don't allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests for this key. Wait for `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hires/{id}/events": {
+      "get": {
+        "operationId": "listHireEvents",
+        "tags": [
+          "Hires"
+        ],
+        "summary": "A hire's timeline",
+        "description": "Newest first, up to 100 entries. Ids, enums, and dates only.\n\nScope: `hires:read`. Permission: `onboarding.view`.",
+        "security": [
+          {
+            "apiKey": [
+              "hires:read"
+            ]
+          }
+        ],
+        "x-required-scope": "hires:read",
+        "x-required-permission": "onboarding.view",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HireEvent"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request didn't match the schema. `details` lists the problems.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, unknown, expired, or revoked key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks the scope (`missing_scope`), or its user lacks the permission (`forbidden`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the key's user.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5644,15 +5986,23 @@
             "type": "string",
             "format": "uuid"
           },
-          "candidate_name": {
-            "type": "string"
-          },
           "job_id": {
             "type": "string",
             "format": "uuid"
           },
           "job_title": {
             "type": "string"
+          },
+          "offer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "type": "string",
@@ -5665,34 +6015,6 @@
               "no_show"
             ]
           },
-          "start_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "manager_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "manager_name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "hire_type": {
             "anyOf": [
               {
@@ -5700,15 +6022,30 @@
                 "enum": [
                   "full_time",
                   "part_time",
-                  "contractor",
-                  "intern",
-                  "temporary",
-                  "other"
+                  "contract",
+                  "internship",
+                  "temporary"
                 ]
               },
               {
                 "type": "null"
               }
+            ]
+          },
+          "full_name": {
+            "type": "string",
+            "description": "A snapshot of the candidate's name when the hire was created."
+          },
+          "preferred_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_email": {
+            "type": [
+              "string",
+              "null"
             ]
           },
           "department": {
@@ -5738,7 +6075,107 @@
               }
             ]
           },
-          "cancelled_reason": {
+          "time_zone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manager_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manager_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "work_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "external_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 timestamp in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 timestamp in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "ISO 8601 timestamp in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancel_reason_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "offer_declined",
+                  "offer_rescinded",
+                  "withdrew",
+                  "no_show",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancel_note": {
+            "description": "Free text for staff. Never sent in webhook events.",
             "type": [
               "string",
               "null"
@@ -5749,7 +6186,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Details still to fill in (`start_date`, `manager_id`, `hire_type`, `department`, `location`). Empty when the hire is complete."
+            "description": "Details still to fill in (`start_date`, `manager_user_id`, `hire_type`, `department`, `location`). Empty when the hire is complete."
           },
           "created_by": {
             "anyOf": [
@@ -5771,8 +6208,76 @@
             "type": "string",
             "format": "date-time",
             "description": "ISO 8601 timestamp in UTC."
+          }
+        },
+        "required": [
+          "id",
+          "application_id",
+          "candidate_id",
+          "job_id",
+          "job_title",
+          "offer_id",
+          "status",
+          "hire_type",
+          "full_name",
+          "preferred_name",
+          "contact_email",
+          "department",
+          "location",
+          "work_arrangement",
+          "time_zone",
+          "start_date",
+          "manager_user_id",
+          "manager_name",
+          "work_email",
+          "external_ref",
+          "started_at",
+          "completed_at",
+          "cancelled_at",
+          "cancel_reason_code",
+          "cancel_note",
+          "missing_fields",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "additionalProperties": false,
+        "description": "The record created when an application is hired. Logistics only: it never holds SSNs, bank details, government ID numbers, document images, or EEO answers."
+      },
+      "HireEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
           },
-          "status_changed_at": {
+          "type": {
+            "type": "string",
+            "description": "For example `hire.created` or `hire.started`."
+          },
+          "actor_type": {
+            "type": "string"
+          },
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "Ids, enums, and dates only."
+          },
+          "created_at": {
             "type": "string",
             "format": "date-time",
             "description": "ISO 8601 timestamp in UTC."
@@ -5780,28 +6285,14 @@
         },
         "required": [
           "id",
-          "application_id",
-          "candidate_id",
-          "candidate_name",
-          "job_id",
-          "job_title",
-          "status",
-          "start_date",
-          "manager_id",
-          "manager_name",
-          "hire_type",
-          "department",
-          "location",
-          "work_arrangement",
-          "cancelled_reason",
-          "missing_fields",
-          "created_by",
-          "created_at",
-          "updated_at",
-          "status_changed_at"
+          "type",
+          "actor_type",
+          "actor_user_id",
+          "data",
+          "created_at"
         ],
         "additionalProperties": false,
-        "description": "The record created when an application is hired. Logistics only: it never holds SSNs, bank details, government ID numbers, document images, or EEO answers."
+        "description": "One entry on a hire's timeline."
       },
       "IntegrityFinding": {
         "type": "object",
@@ -6252,6 +6743,9 @@
                 "scorecard.submitted",
                 "hire.created",
                 "hire.updated",
+                "hire.started",
+                "hire.completed",
+                "hire.no_show",
                 "hire.cancelled"
               ]
             }
@@ -6447,7 +6941,7 @@
                   }
                 ]
               },
-              "manager_id": {
+              "manager_user_id": {
                 "anyOf": [
                   {
                     "type": "string",
@@ -6457,7 +6951,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "An active user."
+                "description": "An active user. An unknown or deactivated manager is ignored when hiring and flagged as missing."
               },
               "hire_type": {
                 "anyOf": [
@@ -6466,16 +6960,16 @@
                     "enum": [
                       "full_time",
                       "part_time",
-                      "contractor",
-                      "intern",
-                      "temporary",
-                      "other"
+                      "contract",
+                      "internship",
+                      "temporary"
                     ]
                   },
                   {
                     "type": "null"
                   }
-                ]
+                ],
+                "description": "The same keys as a job's employment type."
               },
               "department": {
                 "anyOf": [
@@ -6990,7 +7484,19 @@
     },
     {
       "event": "hire.updated",
-      "description": "A hire's details or status changed (not a cancellation)."
+      "description": "A hire's details changed, or it was reopened."
+    },
+    {
+      "event": "hire.started",
+      "description": "Day 1 was confirmed for a hire."
+    },
+    {
+      "event": "hire.completed",
+      "description": "A hire was marked completed."
+    },
+    {
+      "event": "hire.no_show",
+      "description": "A hire did not show up."
     },
     {
       "event": "hire.cancelled",

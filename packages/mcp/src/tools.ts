@@ -12,6 +12,8 @@
 import { z } from "zod";
 import { PennyClient, seg } from "./client.js";
 
+const HIRE_TYPE = z.enum(["full_time", "part_time", "contract", "internship", "temporary"]);
+
 export type ToolKind = "read" | "write" | "destructive";
 
 export type ToolDef = {
@@ -283,8 +285,8 @@ export const TOOLS: ToolDef[] = [
     input: {
       application_id: id("application"),
       start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD"),
-      manager_id: id("manager (a user)").optional(),
-      hire_type: z.enum(["full_time", "part_time", "contractor", "intern", "temporary", "other"]).optional(),
+      manager_user_id: id("manager (a user)").optional(),
+      hire_type: HIRE_TYPE.optional(),
       department: z.string().max(200).optional(),
       location: z.string().max(200).optional(),
       work_arrangement: z.enum(["onsite", "hybrid", "remote"]).optional(),
@@ -299,8 +301,8 @@ export const TOOLS: ToolDef[] = [
     input: {
       hire_id: id("hire"),
       start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe("YYYY-MM-DD, or null to clear"),
-      manager_id: id("manager (a user)").nullable().optional(),
-      hire_type: z.enum(["full_time", "part_time", "contractor", "intern", "temporary", "other"]).nullable().optional(),
+      manager_user_id: id("manager (a user)").nullable().optional(),
+      hire_type: HIRE_TYPE.nullable().optional(),
       department: z.string().max(200).nullable().optional(),
       location: z.string().max(200).nullable().optional(),
       work_arrangement: z.enum(["onsite", "hybrid", "remote"]).nullable().optional(),
@@ -310,25 +312,6 @@ export const TOOLS: ToolDef[] = [
       return client.patch(`/hires/${seg(hire_id)}`, patch);
     },
   },
-  {
-    name: "set_hire_status",
-    title: "Change a hire's status",
-    kind: "write",
-    description:
-      "Move a hire to pending, preboarding, active, completed, or no_show along the allowed transitions. To cancel a hire use cancel_hire, which asks for confirmation. Never changes the application. Emits hire.updated. Needs hires:write.",
-    input: {
-      hire_id: id("hire"),
-      status: z.enum(["pending", "preboarding", "active", "completed", "no_show"]),
-      reason: z.string().max(500).optional(),
-    },
-    run: async (client, a) => {
-      if (a.status === "cancelled") throw new Error("Use cancel_hire to cancel a hire: it asks for confirmation first.");
-      return client.post(`/hires/${seg(a.hire_id)}/status`, { status: a.status, reason: a.reason });
-    },
-  },
-
-  /* ---------- Destructive (read-write mode and confirm: true) ---------- */
-
   {
     name: "reject_application",
     title: "Reject an application",
@@ -364,24 +347,48 @@ export const TOOLS: ToolDef[] = [
     title: "Cancel a hire",
     kind: "destructive",
     description:
-      "Cancel a hire with a reason (for example the person withdrew before starting). This only changes the hire record: the application stays hired until someone changes it in the app. Emits the hire.cancelled webhook, which downstream systems may act on. A cancelled hire can be reinstated to pending with set_hire_status.",
-    input: { hire_id: id("hire"), reason: z.string().min(1).max(500).describe("Why the hire is cancelled"), confirm },
+      "Cancel a pending or preboarding hire with a reason code (for example the person withdrew before starting). This only changes the hire record: the application stays hired until someone changes it in the app, which is refused until the hire is cancelled. Emits the hire.cancelled webhook (code only), which downstream systems may act on.",
+    input: {
+      hire_id: id("hire"),
+      reason_code: z.enum(["offer_declined", "offer_rescinded", "withdrew", "no_show", "other"]).describe("Why the hire is cancelled"),
+      note: z.string().max(500).optional().describe("Free text for staff. Never sent in events."),
+      confirm,
+    },
     preview: async (client, a) => {
       const hire = await client.get(`/hires/${seg(a.hire_id)}`);
       return {
         would: "cancel this hire and send the hire.cancelled webhook to subscribed systems",
-        candidate: hire.candidate_name,
+        candidate: hire.full_name,
         job: hire.job_title,
         current_status: hire.status,
         start_date: hire.start_date,
-        reason: a.reason,
+        reason_code: a.reason_code,
         application_unchanged: "The application stays hired.",
       };
     },
     run: async (client, a) => {
-      const hire = await client.post(`/hires/${seg(a.hire_id)}/status`, { status: "cancelled", reason: a.reason });
+      const hire = await client.post(`/hires/${seg(a.hire_id)}/cancel`, { reason_code: a.reason_code, note: a.note });
       return { cancelled: true, hire };
     },
+  },
+  {
+    name: "start_hire",
+    title: "Confirm Day 1 for a hire",
+    kind: "destructive",
+    description:
+      "Confirm that a pending or preboarding hire started: the hire becomes active and the hire.started webhook is sent, which downstream systems (IT, payroll, chat) may act on. PennyATS itself emails no one. Needs hires:write.",
+    input: { hire_id: id("hire"), confirm },
+    preview: async (client, a) => {
+      const hire = await client.get(`/hires/${seg(a.hire_id)}`);
+      return {
+        would: "mark this hire active and send the hire.started webhook to subscribed systems",
+        candidate: hire.full_name,
+        job: hire.job_title,
+        current_status: hire.status,
+        start_date: hire.start_date,
+      };
+    },
+    run: async (client, a) => ({ started: true, hire: await client.post(`/hires/${seg(a.hire_id)}/start`, {}) }),
   },
   {
     name: "send_email",

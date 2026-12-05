@@ -57,7 +57,7 @@ curl -H "Authorization: Bearer $PENNYATS_API_KEY" https://ats.example.com/api/v1
 | `emails:send` | Send template emails to candidates | `email.send` |
 | `integrity:read` | Read integrity observations and email confirmation status. Not ticked by default on the new-key form | `integrity.view` |
 | `hires:read` | List and view hire records ([#268](https://github.com/PennyATS/PennyATS/issues/268)) | `onboarding.view` |
-| `hires:write` | Create and update hire records, change their status, cancel them | `onboarding.manage_hires` |
+| `hires:write` | Create and update hire records, confirm Day 1, cancel them | `onboarding.manage_hires` |
 
 The permission names come from the app's permission model ([#94](https://github.com/PennyATS/PennyATS/issues/94), `apps/web/src/lib/permissions.ts`). The API runs the same `can(user, permission)` check as the app, so a key can never do more than its user can in the UI. For the API's permissions, the default roles get:
 
@@ -131,7 +131,9 @@ Each key may make 300 requests a minute by default (`API_RATE_LIMIT_PER_MINUTE`)
 | GET | `/reports/{table}` | `reports:read` |
 | GET, POST | `/hires` | `hires:read`, `hires:write` |
 | GET, PATCH | `/hires/{id}` | `hires:read`, `hires:write` |
-| POST | `/hires/{id}/status` | `hires:write` |
+| POST | `/hires/{id}/start` | `hires:write` |
+| POST | `/hires/{id}/cancel` | `hires:write` |
+| GET | `/hires/{id}/events` | `hires:read` |
 
 The endpoints run the same code as the app. Moving an application through the API logs stage history, creates the stage's planned interviews, sends the stage's automatic email if one is set, notifies the hiring team, and fires a webhook, exactly like dragging a card on the pipeline board. Adding a candidate or an application through the API runs the same integrity check as the add-candidate form ([docs/integrity/checks.md](integrity/checks.md)). `GET /candidates/{id}/integrity` returns observations for a person to review: there is no score, and related records the key's user cannot see are counted, never identified.
 
@@ -185,8 +187,11 @@ An admin adds webhook endpoints in **Settings > API and webhooks** and picks the
 | `application.stage_changed` | An application moved to another stage |
 | `scorecard.submitted` | A scorecard was submitted or edited |
 | `hire.created` | An application was hired and its hire record was created (once per application) |
-| `hire.updated` | A hire's details or status changed, other than a cancellation |
-| `hire.cancelled` | A hire was cancelled |
+| `hire.updated` | A hire's details changed, or a cancelled or no-show hire was reopened |
+| `hire.started` | Day 1 was confirmed (the hire became `active`) |
+| `hire.completed` | A hire was marked completed |
+| `hire.no_show` | A hire did not show up |
+| `hire.cancelled` | A hire was cancelled (reason code only) |
 
 Events fire whether the change came from the app, the careers page, or the API.
 
@@ -212,26 +217,26 @@ Payloads hold ids and stage names only. Names, emails, phone numbers, and scorec
 
 ### Hires
 
-Hiring an application (in the app or with `POST /applications/{id}/status`) also creates its **hire record**: one per application, so hiring again, or reopening and hiring again, changes nothing. The hire starts `pending` and is prefilled from the job (department, location, hire type, work arrangement, hiring manager as manager, target start date). `POST /applications/{id}/status` accepts an optional `hire` object with `start_date`, `manager_id`, `hire_type`, `department`, `location`, and `work_arrangement`; leave it out to skip the details and the hire lists them in `missing_fields`. Hiring through the API now also needs `applications.hire` for the key's user, like the app.
+Hiring an application (in the app or with `POST /applications/{id}/status`) also creates its **hire record** ([design](onboarding/architecture.md)): one per application, so hiring again changes nothing. The hire starts `pending` and is prefilled from the job (department, location, `hire_type` from the job's employment type, work arrangement, the hiring manager as `manager_user_id`, the target start date), with `full_name`, `contact_email`, and `job_title` copied from the candidate and job. `POST /applications/{id}/status` accepts an optional `hire` object with `start_date`, `manager_user_id`, `hire_type`, `department`, `location`, and `work_arrangement`; leave it out to skip the details and the hire lists what is missing in `missing_fields`. A manager who is unknown or deactivated is ignored (the application is still hired and `manager_user_id` is listed as missing). Hiring through the API now also needs `applications.hire` for the key's user, like the app.
 
-`status` moves along `pending`, `preboarding`, `active`, `completed`, plus `cancelled` (needs a `reason`) and `no_show`. A cancelled or no-show hire can be reinstated to `pending`; `completed` is final. Cancelling a hire never changes the application: it stays hired until someone changes it on purpose, and reports count it the same.
+`hire_type` uses a job's employment type keys: `full_time`, `part_time`, `contract`, `internship`, `temporary`. `status` is `pending`, `preboarding`, `active`, `completed`, `cancelled`, or `no_show`. There is no generic status endpoint: `POST /hires/{id}/start` confirms Day 1 (pending or preboarding to `active`, emits `hire.started`), and `POST /hires/{id}/cancel` cancels a pending or preboarding hire with a `reason_code` (`offer_declined`, `offer_rescinded`, `withdrew`, `no_show`, `other`) and an optional staff `note`. Completing, marking no show, and reopening a cancelled or no-show hire to `pending` are done in the app for now. `preboarding` is set when an onboarding plan starts (a later phase). A `completed` hire can no longer be edited (`409`).
 
-A hire is visible only on a job the key's user can see (confidential jobs stay confidential) and only to users with `onboarding.view`: Admin, Head of Talent, TA Manager, Recruiter, Recruiting Coordinator (read only), and Hiring Manager (their own jobs). Executives and interviewers get none. Changing a hire needs `onboarding.manage_hires` (not the Coordinator). Hire records never hold SSNs, bank details, government ID numbers, document images, or EEO answers, and creating one emails nobody.
+Cancelling a hire never changes the application, which stays hired. Moving an application out of hired (reopen, reject, withdraw) is refused with `409` while its hire is open: cancel the hire first (or mark it no show). If the application is hired again later, it returns the same hire record (even a cancelled one) with no new hire and no new `hire.created` event.
 
-Hire events carry ids only: `hire_id`, `application_id`, `candidate_id`, `job_id`, `status`, `start_date`, `manager_id`, `missing_fields`, and for updates `changed` (field names) and `previous_status`.
+A hire is visible only on a job the key's user can see (confidential jobs stay confidential) and only to users with `onboarding.view`: Admin, Head of Talent, TA Manager, Recruiter, Recruiting Coordinator (read only), and anyone on the job's hiring team as hiring manager, recruiter, or coordinator. Executives and interviewers get none. Changing a hire needs `onboarding.manage_hires` (not the Coordinator, and a job's hiring manager only sees). Hire records never hold SSNs, bank details, government ID numbers, document images, or EEO answers, and creating one emails nobody. `cancel_note` is free text for staff and is never sent in events.
 
-```json
-{
-  "type": "hire.created",
-  "data": {
-    "hire_id": "…", "application_id": "…", "candidate_id": "…", "job_id": "…",
-    "status": "pending", "start_date": null, "manager_id": null,
-    "missing_fields": ["start_date", "manager_id", "hire_type"], "source": "hired"
-  }
-}
-```
+Hire events carry ids, enums, dates, and the department label only, exactly:
 
-Un-hiring does not touch the hire. If the application is later reopened, rejected, or withdrawn, its hire record stays as it is, and hiring the same application again returns that same record (even a cancelled one) with no new hire and no new `hire.created` event. Change the hire's status explicitly if that is what you want. A `completed` hire can no longer be edited (`409`). A manager that is unknown or deactivated is ignored when hiring: the application is still hired and the hire lists `manager_id` in `missing_fields`.
+| Event | `data` |
+| --- | --- |
+| `hire.created` | `hire_id`, `application_id`, `candidate_id`, `job_id`, `status`, `hire_type`, `start_date`, `manager_user_id`, `department`, `work_arrangement` |
+| `hire.updated` | `hire_id`, `changed` (field names), `start_date`, `manager_user_id`, and `previous_start_date` when the date changed |
+| `hire.started` | `hire_id`, `application_id`, `job_id`, `start_date`, `started_at`, `via` (`user` or `api`) |
+| `hire.completed` | `hire_id`, `application_id`, `job_id`, `completed_at` |
+| `hire.no_show` | `hire_id`, `application_id`, `job_id`, `start_date` |
+| `hire.cancelled` | `hire_id`, `application_id`, `candidate_id`, `job_id`, `reason_code` |
+
+`GET /hires/{id}/events` returns the hire's timeline, the same events with who did it. Webhooks for `hire.started` and `hire.cancelled` can trigger automation in other systems, so connect them deliberately; PennyATS itself emails and contacts nobody.
 
 Like the `application.*` events, hire events are not filtered per job: a webhook endpoint receives them for every hire in the workspace, ids only. Fetching the hire through the API still applies the key's job visibility.
 

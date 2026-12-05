@@ -4,7 +4,7 @@
  * Callers check the role and, for the API, the key's scopes; these check job access.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { applications, candidates, interviewInterviewers, interviews, jobTeam, notes, scorecards, users } from "@pennyats/db";
+import { applications, candidates, interviewInterviewers, interviews, jobTeam, hires, notes, scorecards, users } from "@pennyats/db";
 import type { SessionUser } from "./auth";
 import { sendStageEntryEmail } from "./candidate-email";
 import { mergeTags, normalizeTag } from "./candidate-review";
@@ -16,7 +16,7 @@ import type { loadScorecardContext } from "./scorecard-context";
 import type { ScorecardInput } from "./scorecards";
 import { deliverDueWebhooks, queueWebhookEvent } from "./webhooks";
 import { afterHireCreated, ensureHire, type AuditVia, type HireRow } from "./hires";
-import type { HireDetailsInput } from "./hire-rules";
+import { CANCEL_HIRE_FIRST, UNHIRE_OK_STATUSES, type HireDetailsInput } from "./hire-rules";
 
 export type ApplicationStatus = "active" | "hired" | "rejected" | "withdrawn";
 
@@ -29,6 +29,14 @@ export async function moveStage(user: SessionUser, applicationId: string, stageI
   await sendStageEntryEmail(applicationId, stageId, user.id);
   void deliverDueWebhooks();
   return moved;
+}
+
+/** Thrown when an application is moved out of hired while its hire record is still open. */
+export class HireOpenError extends Error {
+  constructor() {
+    super(CANCEL_HIRE_FIRST);
+    this.name = "HireOpenError";
+  }
 }
 
 /**
@@ -53,6 +61,12 @@ export async function setApplicationStatus(
   const stored = status === "active" ? null : reason;
 
   const hire = await db().transaction(async (tx) => {
+    // Moving an application out of hired is refused while its hire is still going: cancel the hire
+    // first (docs/onboarding/architecture.md). No automatic cancel.
+    if (app.status === "hired") {
+      const [open] = await tx.select({ status: hires.status }).from(hires).where(eq(hires.applicationId, app.id));
+      if (open && !UNHIRE_OK_STATUSES.includes(open.status)) throw new HireOpenError();
+    }
     await tx
       .update(applications)
       .set({ status, rejectionReason: status === "rejected" ? stored : null })

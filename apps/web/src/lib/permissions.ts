@@ -48,7 +48,7 @@ export const PERMISSION_GROUPS = {
   /** Candidate integrity observations (#215). Never granted through a hiring team role. */
   Integrity: ["integrity.view", "integrity.review", "integrity.configure"],
   /** Hired people on the way to Day 1 (#265, #268). Job-scoped like hiring, so confidential jobs stay confidential. */
-  Onboarding: ["onboarding.view", "onboarding.manage_hires"],
+  Onboarding: ["onboarding.view", "onboarding.manage_hires", "onboarding.complete_own_tasks"],
   Administration: ["users.invite", "users.manage", "roles.manage", "settings.manage", "audit.view"],
 } as const;
 
@@ -105,7 +105,7 @@ export const TEAM_ROLE_PRESETS: Record<TeamRole, { name: string; description: st
   hiring_manager: {
     name: "Hiring manager",
     description: "Moves, rejects, and hires; sees all scorecards and the job's reports; edits the job but not its pay.",
-    permissions: [...TEAM_MEMBER, "jobs.edit", "jobs.view_compensation", "applications.move", "applications.reject", "applications.hire", "notes.phone_screen.read", "scorecards.view_all", "reports.view", "onboarding.view", "onboarding.manage_hires"],
+    permissions: [...TEAM_MEMBER, "jobs.edit", "jobs.view_compensation", "applications.move", "applications.reject", "applications.hire", "notes.phone_screen.read", "scorecards.view_all", "reports.view", "onboarding.view"],
   },
   recruiter: {
     name: "Recruiter",
@@ -166,6 +166,7 @@ const MEMBER: readonly Permission[] = [
   "scorecards.view",
   "scorecards.submit",
   "interviews.view",
+  "onboarding.complete_own_tasks",
 ];
 
 /** The full hiring workflow on every job. */
@@ -191,9 +192,10 @@ const HIRING: readonly Permission[] = [
   "templates.view",
   "templates.manage",
   "reports.view",
-  "onboarding.view",
-  "onboarding.manage_hires",
 ];
+
+/** Hires (#268): who sees hire records and who manages them, per docs/onboarding/architecture.md. Not part of HIRING, which also feeds other lists. */
+const ONBOARDING_MANAGER: readonly Permission[] = ["onboarding.view", "onboarding.manage_hires"];
 
 const INSTANCE_ADMIN: readonly Permission[] = ["users.manage", "roles.manage", "settings.manage"];
 
@@ -225,12 +227,12 @@ export const ROLE_PRESETS: Record<Role, RolePreset> = {
   ta_manager: {
     name: "Talent Acquisition Manager",
     description: "Runs the recruiting team: every job and candidate, all reports and exports, and inviting people to roles with no more access than their own.",
-    permissions: pick([...HIRING, ...INTEGRITY_REVIEWER, "reports.view_all", "reports.export", "dashboards.executive", "users.invite"]),
+    permissions: pick([...HIRING, ...INTEGRITY_REVIEWER, "reports.view_all", "reports.export", "dashboards.executive", "users.invite", ...ONBOARDING_MANAGER]),
   },
   recruiter: {
     name: "Recruiter",
     description: "The full hiring workflow on every job, including reviewing integrity observations. Reports cover the jobs they are on the hiring team for.",
-    permissions: pick([...HIRING, ...INTEGRITY_REVIEWER]),
+    permissions: pick([...HIRING, ...INTEGRITY_REVIEWER, ...ONBOARDING_MANAGER]),
   },
   coordinator: {
     name: "Recruiting Coordinator",
@@ -265,8 +267,6 @@ export const ROLE_PRESETS: Record<Role, RolePreset> = {
       "scorecards.view_all",
       "reports.view",
       "integrity.view",
-      "onboarding.view",
-      "onboarding.manage_hires",
     ]),
   },
   interviewer: {
@@ -285,6 +285,7 @@ export const ROLE_PRESETS: Record<Role, RolePreset> = {
       "reports.view_all",
       "reports.export",
       "dashboards.executive",
+      "onboarding.complete_own_tasks",
     ]),
   },
 };

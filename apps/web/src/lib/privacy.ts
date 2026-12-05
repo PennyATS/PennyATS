@@ -9,6 +9,7 @@ import {
   candidateEeoResponses,
   emails,
   hires,
+  onboardingEvents,
   interviewInterviewers,
   interviews,
   jobs,
@@ -287,12 +288,20 @@ export async function exportCandidate(candidateId: string) {
       .from(applicationNotes).where(inArray(applicationNotes.applicationId, appIds)) : [],
   ]);
 
-  // Hires (#268): logistics only (status, start date, department, location), no manager identity.
-  const hireRows = await asSystem(() =>
-    db().select({ applicationId: hires.applicationId, status: hires.status, startDate: hires.startDate,
-      hireType: hires.hireType, department: hires.department, location: hires.location,
-      workArrangement: hires.workArrangement, cancelledReason: hires.cancelledReason, createdAt: hires.createdAt })
-      .from(hires).where(eq(hires.candidateId, candidateId)));
+  // Hires (#268): the record's own details and its timeline (event types and dates only), no manager identity
+  // and no staff notes. EEO answers are never read.
+  const hireRows = await asSystem(async () => {
+    const rows = await db().select({ id: hires.id, applicationId: hires.applicationId, status: hires.status, startDate: hires.startDate,
+      hireType: hires.hireType, fullName: hires.fullName, preferredName: hires.preferredName, contactEmail: hires.contactEmail, jobTitle: hires.jobTitle,
+      department: hires.department, location: hires.location, workArrangement: hires.workArrangement, timeZone: hires.timeZone,
+      cancelReasonCode: hires.cancelReasonCode, createdAt: hires.createdAt })
+      .from(hires).where(eq(hires.candidateId, candidateId));
+    const events = rows.length
+      ? await db().select({ hireId: onboardingEvents.hireId, type: onboardingEvents.type, createdAt: onboardingEvents.createdAt })
+          .from(onboardingEvents).where(inArray(onboardingEvents.hireId, rows.map((r) => r.id)))
+      : [];
+    return rows.map(({ id, ...row }) => ({ ...row, events: events.filter((e) => e.hireId === id).map((e) => ({ type: e.type, createdAt: e.createdAt })) }));
+  });
 
   const { resumeKey, ...profile } = candidate;
   return {

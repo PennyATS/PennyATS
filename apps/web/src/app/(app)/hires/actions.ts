@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/form";
 import { requireUser } from "@/lib/auth";
 import { isHireStatus } from "@/lib/hire-rules";
-import { backfillHires, changeHireStatus, updateHireDetails } from "@/lib/hires";
+import { backfillHires, cancelHire, setHireStatus, startHire, updateHireDetails } from "@/lib/hires";
 
 const text = (form: FormData, name: string) => form.get(name)?.toString() ?? "";
 
@@ -13,7 +13,7 @@ export async function saveHireDetailsAction(_: FormState, form: FormData): Promi
   const user = await requireUser("onboarding.view");
   const result = await updateHireDetails(user, text(form, "hireId"), {
     startDate: text(form, "startDate"),
-    managerId: text(form, "managerId"),
+    managerUserId: text(form, "managerUserId"),
     hireType: text(form, "hireType"),
     department: text(form, "department"),
     location: text(form, "location"),
@@ -25,16 +25,30 @@ export async function saveHireDetailsAction(_: FormState, form: FormData): Promi
   return { message: "Saved." };
 }
 
-/** Change the hire's status. Cancelling needs a reason and never changes the application. */
+/**
+ * Change the hire's status: confirm Day 1, complete, mark no show, or reopen a cancelled or no-show
+ * hire to pending. Cancelling has its own action because it needs a reason code. Never changes the application.
+ */
 export async function setHireStatusAction(_: FormState, form: FormData): Promise<FormState> {
   const user = await requireUser("onboarding.view");
   const status = text(form, "status");
-  if (!isHireStatus(status)) return { error: "Pick a status." };
-  const result = await changeHireStatus(user, text(form, "hireId"), status, text(form, "reason"));
+  const id = text(form, "hireId");
+  if (!isHireStatus(status) || status === "cancelled" || status === "preboarding") return { error: "Pick a status." };
+  const result = status === "active" ? await startHire(user, id) : await setHireStatus(user, id, status);
   if (!result.ok) return { error: result.message };
   revalidatePath("/hires");
   revalidatePath(`/hires/${result.hire.id}`);
   return { message: "Status updated." };
+}
+
+/** Cancel a pending or preboarding hire with a reason code. The application stays hired. */
+export async function cancelHireAction(_: FormState, form: FormData): Promise<FormState> {
+  const user = await requireUser("onboarding.view");
+  const result = await cancelHire(user, text(form, "hireId"), text(form, "reasonCode"), text(form, "note"));
+  if (!result.ok) return { error: result.message };
+  revalidatePath("/hires");
+  revalidatePath(`/hires/${result.hire.id}`);
+  return { message: "Hire cancelled. The application is still marked hired." };
 }
 
 /** Explicit admin action: create pending hire records for applications hired earlier. */

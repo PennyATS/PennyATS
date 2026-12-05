@@ -30,7 +30,7 @@ export async function HireStep({ applicationId, jobId }: { applicationId: string
         </label>
         <label htmlFor={id("manager")} className="flex flex-col gap-1 text-sm">
           <span>Manager</span>
-          <select id={id("manager")} name="managerId" defaultValue={d?.managerId ?? ""} className="input">
+          <select id={id("manager")} name="managerUserId" defaultValue={d?.managerUserId ?? ""} className="input">
             <option value="">Not set</option>
             {people.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>

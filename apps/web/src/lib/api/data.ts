@@ -21,7 +21,7 @@ import type { SessionUser } from "../auth";
 import { db } from "../db";
 import { canSeeCandidate, canSeeJob, visibleJobIds } from "../hiring";
 import { interviewStatus } from "../interviews";
-import { getHire, listHires, type HireListRow, type HireRow } from "../hires";
+import { getHire, listHireEvents, listHires, type HireListRow, type HireRow } from "../hires";
 import { missingHireFields } from "../hire-rules";
 import { can } from "../permissions";
 import { canSeeOthersScorecards } from "../scorecards";
@@ -399,29 +399,39 @@ export async function listTemplates() {
 
 /* ---------- Hires (#268) ---------- */
 
-export function serializeHire(row: HireListRow | { hire: HireRow; candidateName: string; jobTitle: string; managerName: string | null }) {
+export function serializeHire(row: HireListRow) {
   const h = row.hire;
+  const at = (d: Date | null) => (d ? d.toISOString() : null);
   return {
     id: h.id,
     application_id: h.applicationId,
     candidate_id: h.candidateId,
-    candidate_name: row.candidateName,
     job_id: h.jobId,
-    job_title: row.jobTitle,
+    job_title: h.jobTitle,
+    offer_id: h.offerId,
     status: h.status,
-    start_date: h.startDate,
-    manager_id: h.managerId,
-    manager_name: row.managerName,
     hire_type: h.hireType,
+    full_name: h.fullName,
+    preferred_name: h.preferredName,
+    contact_email: h.contactEmail,
     department: h.department,
     location: h.location,
     work_arrangement: h.workArrangement,
-    cancelled_reason: h.cancelledReason,
+    time_zone: h.timeZone,
+    start_date: h.startDate,
+    manager_user_id: h.managerUserId,
+    manager_name: row.managerName,
+    work_email: h.workEmail,
+    external_ref: h.externalRef,
+    started_at: at(h.startedAt),
+    completed_at: at(h.completedAt),
+    cancelled_at: at(h.cancelledAt),
+    cancel_reason_code: h.cancelReasonCode,
+    cancel_note: h.cancelNote,
     missing_fields: missingHireFields(h),
     created_by: h.createdBy,
     created_at: h.createdAt.toISOString(),
     updated_at: h.updatedAt.toISOString(),
-    status_changed_at: h.statusChangedAt.toISOString(),
   };
 }
 
@@ -446,4 +456,12 @@ export async function loadHire(user: SessionUser, id: string) {
   const row = await getHire(user, id);
   if (!row) throw notFound("Hire");
   return serializeHire(row);
+}
+
+export async function loadHireEvents(user: SessionUser, id: string) {
+  const rows = await listHireEvents(user, id);
+  if (!rows) throw notFound("Hire");
+  return {
+    data: rows.map((e) => ({ id: e.id, type: e.type, actor_type: e.actorType, actor_user_id: e.actorUserId, data: e.data, created_at: e.createdAt.toISOString() })),
+  };
 }

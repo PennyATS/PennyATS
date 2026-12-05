@@ -13,7 +13,7 @@ import { prepareTemplateEmail, retryEmail, sendStageEntryEmail } from "@/lib/can
 import { addApplication, getApplicationFor } from "@/lib/hiring";
 import { parseHireDetails } from "@/lib/hire-rules";
 import { recordResumeFingerprint, runIntegrityCheck, scheduleIntegrityCheck } from "@/lib/integrity";
-import { addNote, addTags, moveStage, removeTag, setApplicationStatus } from "@/lib/pipeline";
+import { addNote, addTags, HireOpenError, moveStage, removeTag, setApplicationStatus } from "@/lib/pipeline";
 import { deliverDueWebhooks } from "@/lib/webhooks";
 import { statusPermission } from "@/lib/permissions";
 import { deleteCandidates } from "@/lib/privacy";
@@ -137,8 +137,12 @@ export async function setStatusAction(
       : status === "active"
         ? null
         : field(form, "reason", 500);
-  const app = await setApplicationStatus(user, applicationId, status, reason);
-  if (app) refresh(app.candidateId, app.jobId);
+  try {
+    const app = await setApplicationStatus(user, applicationId, status, reason);
+    if (app) refresh(app.candidateId, app.jobId);
+  } catch (err) {
+    if (!(err instanceof HireOpenError)) throw err; // the page explains: cancel the hire first
+  }
 }
 
 /**
@@ -151,7 +155,7 @@ export async function hireApplicationAction(applicationId: string, form: FormDat
   let hireDetails = null;
   if (!form.get("skipDetails")) {
     const raw: Record<string, unknown> = {};
-    for (const key of ["startDate", "managerId", "hireType", "department", "location", "workArrangement"]) raw[key] = form.get(key)?.toString() ?? "";
+    for (const key of ["startDate", "managerUserId", "hireType", "department", "location", "workArrangement"]) raw[key] = form.get(key)?.toString() ?? "";
     const parsed = parseHireDetails(raw);
     if (parsed.ok) hireDetails = parsed.value;
   }

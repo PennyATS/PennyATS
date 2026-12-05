@@ -157,9 +157,10 @@ if (!anyFolder) {
 // No emails, no webhook events: these are plain rows, and demo mode switches outbound delivery off.
 {
   const picked = await db
-    .select({ id: applications.id, candidateId: applications.candidateId, jobId: applications.jobId, department: jobs.department, location: jobs.location, managerId: jobs.hiringManagerId })
+    .select({ id: applications.id, candidateId: applications.candidateId, jobId: applications.jobId, jobTitle: jobs.title, department: jobs.department, location: jobs.location, managerId: jobs.hiringManagerId, fullName: candidates.fullName, email: candidates.email })
     .from(applications)
     .innerJoin(jobs, eq(jobs.id, applications.jobId))
+    .innerJoin(candidates, eq(candidates.id, applications.candidateId))
     .where(and(eq(applications.status, "hired"), eq(jobs.confidential, false)))
     .orderBy(asc(applications.id))
     .limit(6);
@@ -182,14 +183,21 @@ if (!anyFolder) {
         applicationId: app.id,
         candidateId: app.candidateId,
         jobId: app.jobId,
+        fullName: app.fullName,
+        contactEmail: app.email,
+        jobTitle: app.jobTitle,
         status: p.status,
         startDate: p.start,
-        managerId: p.full ? app.managerId : null,
+        managerUserId: p.full ? app.managerId : null,
         hireType: p.full ? "full_time" : null,
         department: app.department,
         location: p.full ? app.location : null,
         workArrangement: p.full ? "hybrid" : null,
-        cancelledReason: p.status === "cancelled" ? "Candidate accepted another offer (demo data)" : null,
+        startedAt: p.status === "active" || p.status === "completed" ? new Date(Date.now() + (p.status === "active" ? -12 : -120) * day) : null,
+        completedAt: p.status === "completed" ? new Date(Date.now() - 30 * day) : null,
+        cancelledAt: p.status === "cancelled" ? new Date() : null,
+        cancelReasonCode: p.status === "cancelled" ? "withdrew" : null,
+        cancelNote: p.status === "cancelled" ? "Candidate accepted another offer (demo data)" : null,
         createdBy: admin.id,
       })
       .onConflictDoNothing({ target: hires.applicationId })

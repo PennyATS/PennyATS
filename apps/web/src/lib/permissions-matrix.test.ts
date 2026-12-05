@@ -54,8 +54,9 @@ const MATRIX: Row[] = [
   ["integrity.view",            Y, Y, Y, Y, N, Y, N, N], // #215, #216: HM sees them on their jobs; adjustable in Settings > Integrity
   ["integrity.review",          Y, Y, Y, Y, N, N, N, N],
   ["integrity.configure",       Y, Y, N, N, N, N, N, N], // rule settings
-  ["onboarding.view",           Y, Y, Y, Y, Y, Y, N, N], // #268: HM own jobs; Executive and Interviewer: none
-  ["onboarding.manage_hires",   Y, Y, Y, Y, N, Y, N, N], // Coordinator: read only
+  ["onboarding.view",           Y, Y, Y, Y, Y, N, N, N], // #268: Hiring Manager only through the job team (architecture.md matrix says Job)
+  ["onboarding.manage_hires",   Y, Y, Y, Y, N, N, N, N], // Coordinator: read only
+  ["onboarding.complete_own_tasks", Y, Y, Y, Y, Y, Y, Y, Y], // everyone signed in
   ["users.invite",              Y, Y, Y, N, N, N, N, N],
   ["users.manage",              Y, N, N, N, N, N, N, N],
   ["roles.manage",              Y, N, N, N, N, N, N, N],
@@ -78,7 +79,7 @@ test("each role preset matches the epic matrix", () => {
 });
 
 test("migrated roles keep the access they had where the epic agrees", () => {
-  // Admin keeps everything. Interviewer is unchanged. Recruiter keeps the hiring workflow;
+  // Admin keeps everything. Interviewer is unchanged apart from completing their own onboarding tasks. Recruiter keeps the hiring workflow;
   // per the epic it no longer gets the executive dashboard, CSV export, or all-jobs reports.
   assert.deepEqual(PERMISSIONS.filter((p) => can({ role: "admin" }, p)), [...PERMISSIONS]);
   assert.deepEqual(PERMISSIONS.filter((p) => can({ role: "interviewer" }, p)), [
@@ -90,6 +91,7 @@ test("migrated roles keep the access they had where the epic agrees", () => {
     "scorecards.view",
     "scorecards.submit",
     "interviews.view",
+    "onboarding.complete_own_tasks", // everyone signed in (#268, docs/onboarding/architecture.md)
   ]);
   const apiPermissions = [...new Set(SCOPES.flatMap((s) => SCOPE_PERMISSIONS[s]))];
   for (const p of apiPermissions) assert.equal(can({ role: "recruiter" }, p), p !== "privacy.delete", p);

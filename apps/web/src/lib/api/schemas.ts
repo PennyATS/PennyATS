@@ -8,7 +8,7 @@ import { EMPLOYMENT_TYPES, WORKPLACE_TYPES } from "../job-fields";
 import { REJECTION_REASONS } from "../candidate-review";
 import { REPORT_TABLES } from "../reports";
 import { RECOMMENDATIONS } from "../scorecards";
-import { HIRE_STATUSES, HIRE_TYPES, WORK_ARRANGEMENTS } from "../hire-rules";
+import { CANCEL_REASON_CODES, HIRE_STATUSES, HIRE_TYPES, WORK_ARRANGEMENTS } from "../hire-rules";
 import { WEBHOOK_EVENT_NAMES } from "../webhook-events";
 
 /** Named schemas become `#/components/schemas/<id>` in the OpenAPI document. */
@@ -261,11 +261,22 @@ const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.").meta
 
 const hireDetailFields = {
   start_date: DateOnly.nullable().optional(),
-  manager_id: Id.nullable().optional().describe("An active user."),
-  hire_type: z.enum(HIRE_TYPES).nullable().optional(),
+  manager_user_id: Id.nullable().optional().describe("An active user. An unknown or deactivated manager is ignored when hiring and flagged as missing."),
+  hire_type: z.enum(HIRE_TYPES).nullable().optional().describe("The same keys as a job's employment type."),
   department: optionalText(200),
   location: optionalText(200),
   work_arrangement: z.enum(WORK_ARRANGEMENTS).nullable().optional(),
+};
+
+/** Everything a hire can be changed to after it exists (the hire details above plus contact and reference fields). */
+const hireEditFields = {
+  ...hireDetailFields,
+  preferred_name: optionalText(200),
+  contact_email: optionalText(254).describe("Where welcome emails would go. Defaults to the candidate's email."),
+  job_title: z.string().min(1).max(200).optional(),
+  time_zone: optionalText(200).describe("IANA name."),
+  work_email: optionalText(254),
+  external_ref: optionalText(200).describe("An id in an HRIS, set through the API."),
 };
 
 /* ---------- Applications ---------- */
@@ -435,23 +446,32 @@ export const Hire = named(
     id: Id,
     application_id: Id,
     candidate_id: Id,
-    candidate_name: z.string(),
     job_id: Id,
     job_title: z.string(),
+    offer_id: Id.nullable(),
     status: z.enum(HIRE_STATUSES),
-    start_date: DateOnly.nullable(),
-    manager_id: Id.nullable(),
-    manager_name: z.string().nullable(),
     hire_type: z.enum(HIRE_TYPES).nullable(),
+    full_name: z.string().describe("A snapshot of the candidate's name when the hire was created."),
+    preferred_name: z.string().nullable(),
+    contact_email: z.string().nullable(),
     department: z.string().nullable(),
     location: z.string().nullable(),
     work_arrangement: z.enum(WORK_ARRANGEMENTS).nullable(),
-    cancelled_reason: z.string().nullable(),
-    missing_fields: z.array(z.string()).describe("Details still to fill in (`start_date`, `manager_id`, `hire_type`, `department`, `location`). Empty when the hire is complete."),
+    time_zone: z.string().nullable(),
+    start_date: DateOnly.nullable(),
+    manager_user_id: Id.nullable(),
+    manager_name: z.string().nullable(),
+    work_email: z.string().nullable(),
+    external_ref: z.string().nullable(),
+    started_at: Timestamp.nullable(),
+    completed_at: Timestamp.nullable(),
+    cancelled_at: Timestamp.nullable(),
+    cancel_reason_code: z.enum(CANCEL_REASON_CODES).nullable(),
+    cancel_note: z.string().nullable().describe("Free text for staff. Never sent in webhook events."),
+    missing_fields: z.array(z.string()).describe("Details still to fill in (`start_date`, `manager_user_id`, `hire_type`, `department`, `location`). Empty when the hire is complete."),
     created_by: Id.nullable(),
     created_at: Timestamp,
     updated_at: Timestamp,
-    status_changed_at: Timestamp,
   }),
   "The record created when an application is hired. Logistics only: it never holds SSNs, bank details, government ID numbers, document images, or EEO answers.",
 );
@@ -465,13 +485,26 @@ export const HirePage = page(Hire);
 
 export const CreateHire = z.strictObject({
   application_id: Id.describe("An application that is already `hired`. Hiring through the pipeline creates the hire for you; use this for one that has none."),
-  ...hireDetailFields,
+  ...hireEditFields,
 });
-export const UpdateHire = z.strictObject(hireDetailFields);
-export const SetHireStatus = z.strictObject({
-  status: z.enum(HIRE_STATUSES),
-  reason: z.string().max(500).optional().describe("Required when `status` is `cancelled`."),
+export const UpdateHire = z.strictObject(hireEditFields);
+export const CancelHire = z.strictObject({
+  reason_code: z.enum(CANCEL_REASON_CODES).describe("Goes in the `hire.cancelled` event."),
+  note: z.string().max(500).optional().describe("Free text for staff. Never sent in events."),
 });
+export const HireEvent = named(
+  "HireEvent",
+  z.object({
+    id: Id,
+    type: z.string().describe("For example `hire.created` or `hire.started`."),
+    actor_type: z.string(),
+    actor_user_id: Id.nullable(),
+    data: z.record(z.string(), z.unknown()).describe("Ids, enums, and dates only."),
+    created_at: Timestamp,
+  }),
+  "One entry on a hire's timeline.",
+);
+export const HireEventList = z.object({ data: z.array(HireEvent) });
 
 /* ---------- Me ---------- */
 

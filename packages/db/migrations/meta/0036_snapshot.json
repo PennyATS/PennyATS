@@ -1,5 +1,5 @@
 {
-  "id": "1855bf6f-1e9f-4c5c-b33c-d42f13356044",
+  "id": "ba82dbac-0e8b-4bec-b6a8-912a322aac69",
   "prevId": "75c73f3c-81fc-4770-97a2-2d2dd93d4d38",
   "version": "7",
   "dialect": "postgresql",
@@ -1883,32 +1883,48 @@
           "primaryKey": false,
           "notNull": true
         },
-        "status": {
-          "name": "status",
-          "type": "hire_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "start_date": {
-          "name": "start_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "manager_id": {
-          "name": "manager_id",
+        "offer_id": {
+          "name": "offer_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
         "hire_type": {
           "name": "hire_type",
-          "type": "hire_type",
-          "typeSchema": "public",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "full_name": {
+          "name": "full_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "preferred_name": {
+          "name": "preferred_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "contact_email": {
+          "name": "contact_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job_title": {
+          "name": "job_title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         },
         "department": {
           "name": "department",
@@ -1924,13 +1940,66 @@
         },
         "work_arrangement": {
           "name": "work_arrangement",
-          "type": "work_arrangement",
-          "typeSchema": "public",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "cancelled_reason": {
-          "name": "cancelled_reason",
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_date": {
+          "name": "start_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "manager_user_id": {
+          "name": "manager_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "work_email": {
+          "name": "work_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "external_ref": {
+          "name": "external_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancel_reason_code": {
+          "name": "cancel_reason_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancel_note": {
+          "name": "cancel_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1954,13 +2023,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "status_changed_at": {
-          "name": "status_changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {
@@ -1979,32 +2041,17 @@
           "method": "btree",
           "with": {}
         },
-        "hires_job_idx": {
-          "name": "hires_job_idx",
+        "hires_status_start_idx": {
+          "name": "hires_status_start_idx",
           "columns": [
             {
-              "expression": "job_id",
+              "expression": "status",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "hires_candidate_idx": {
-          "name": "hires_candidate_idx",
-          "columns": [
-            {
-              "expression": "candidate_id",
+              "expression": "start_date",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -2019,7 +2066,22 @@
           "name": "hires_manager_idx",
           "columns": [
             {
-              "expression": "manager_id",
+              "expression": "manager_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "hires_job_idx": {
+          "name": "hires_job_idx",
+          "columns": [
+            {
+              "expression": "job_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -2071,12 +2133,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "hires_manager_id_users_id_fk": {
-          "name": "hires_manager_id_users_id_fk",
+        "hires_manager_user_id_users_id_fk": {
+          "name": "hires_manager_user_id_users_id_fk",
           "tableFrom": "hires",
           "tableTo": "users",
           "columnsFrom": [
-            "manager_id"
+            "manager_user_id"
           ],
           "columnsTo": [
             "id"
@@ -2101,7 +2163,28 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "hires_status_check": {
+          "name": "hires_status_check",
+          "value": "\"hires\".\"status\" in ('pending', 'preboarding', 'active', 'completed', 'cancelled', 'no_show')"
+        },
+        "hires_hire_type_check": {
+          "name": "hires_hire_type_check",
+          "value": "\"hires\".\"hire_type\" is null or \"hires\".\"hire_type\" in ('full_time', 'part_time', 'contract', 'internship', 'temporary')"
+        },
+        "hires_work_arrangement_check": {
+          "name": "hires_work_arrangement_check",
+          "value": "\"hires\".\"work_arrangement\" is null or \"hires\".\"work_arrangement\" in ('onsite', 'hybrid', 'remote')"
+        },
+        "hires_cancel_reason_check": {
+          "name": "hires_cancel_reason_check",
+          "value": "\"hires\".\"cancel_reason_code\" is null or \"hires\".\"cancel_reason_code\" in ('offer_declined', 'offer_rescinded', 'withdrew', 'no_show', 'other')"
+        },
+        "hires_preboarding_needs_start_check": {
+          "name": "hires_preboarding_needs_start_check",
+          "value": "\"hires\".\"status\" <> 'preboarding' or \"hires\".\"start_date\" is not null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.instance": {
@@ -4098,6 +4181,143 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.onboarding_events": {
+      "name": "onboarding_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "hire_id": {
+          "name": "hire_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_type": {
+          "name": "actor_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "api_key_id": {
+          "name": "api_key_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "data": {
+          "name": "data",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "onboarding_events_hire_idx": {
+          "name": "onboarding_events_hire_idx",
+          "columns": [
+            {
+              "expression": "hire_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "onboarding_events_hire_id_hires_id_fk": {
+          "name": "onboarding_events_hire_id_hires_id_fk",
+          "tableFrom": "onboarding_events",
+          "tableTo": "hires",
+          "columnsFrom": [
+            "hire_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "onboarding_events_actor_user_id_users_id_fk": {
+          "name": "onboarding_events_actor_user_id_users_id_fk",
+          "tableFrom": "onboarding_events",
+          "tableTo": "users",
+          "columnsFrom": [
+            "actor_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "onboarding_events_api_key_id_api_keys_id_fk": {
+          "name": "onboarding_events_api_key_id_api_keys_id_fk",
+          "tableFrom": "onboarding_events",
+          "tableTo": "api_keys",
+          "columnsFrom": [
+            "api_key_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "onboarding_events_actor_type_check": {
+          "name": "onboarding_events_actor_type_check",
+          "value": "\"onboarding_events\".\"actor_type\" in ('user', 'new_hire', 'external', 'api_key', 'agent', 'system')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.password_resets": {
       "name": "password_resets",
       "schema": "",
@@ -5582,30 +5802,6 @@
         "withdrawn"
       ]
     },
-    "public.hire_status": {
-      "name": "hire_status",
-      "schema": "public",
-      "values": [
-        "pending",
-        "preboarding",
-        "active",
-        "completed",
-        "cancelled",
-        "no_show"
-      ]
-    },
-    "public.hire_type": {
-      "name": "hire_type",
-      "schema": "public",
-      "values": [
-        "full_time",
-        "part_time",
-        "contractor",
-        "intern",
-        "temporary",
-        "other"
-      ]
-    },
     "public.job_status": {
       "name": "job_status",
       "schema": "public",
@@ -5634,15 +5830,6 @@
         "coordinator",
         "interviewer",
         "viewer"
-      ]
-    },
-    "public.work_arrangement": {
-      "name": "work_arrangement",
-      "schema": "public",
-      "values": [
-        "onsite",
-        "hybrid",
-        "remote"
       ]
     }
   },
