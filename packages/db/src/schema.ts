@@ -1012,3 +1012,50 @@ export const instance = pgTable(
   // Single-row table: the only allowed id is true.
   () => [check("instance_singleton", sql`"id" = true`)],
 );
+
+/* ---------- Hires (#268, Hire to Day 1 epic #265) ---------- */
+
+/** Where a hire is on the way to Day 1. `cancelled` and `no_show` never change the application. */
+export const hireStatus = pgEnum("hire_status", ["pending", "preboarding", "active", "completed", "cancelled", "no_show"]);
+export const hireType = pgEnum("hire_type", ["full_time", "part_time", "contractor", "intern", "temporary", "other"]);
+export const workArrangement = pgEnum("work_arrangement", ["onsite", "hybrid", "remote"]);
+
+/**
+ * One row per hired application: the record that offers, plans, and handoffs read from. It holds
+ * logistics only (start date, manager, department, location). Never store SSNs, bank details,
+ * government ID numbers, document images, or EEO answers here. It cascades with the application
+ * and candidate, and is included in the candidate data export.
+ */
+export const hires = pgTable(
+  "hires",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    status: hireStatus("status").notNull().default("pending"),
+    startDate: date("start_date", { mode: "string" }),
+    managerId: uuid("manager_id").references(() => users.id, { onDelete: "set null" }),
+    hireType: hireType("hire_type"),
+    department: text("department"),
+    location: text("location"),
+    workArrangement: workArrangement("work_arrangement"),
+    cancelledReason: text("cancelled_reason"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("hires_application_idx").on(t.applicationId),
+    index("hires_job_idx").on(t.jobId, t.createdAt),
+    index("hires_candidate_idx").on(t.candidateId),
+    index("hires_manager_idx").on(t.managerId),
+  ],
+);
