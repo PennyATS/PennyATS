@@ -8,6 +8,7 @@ import {
   candidateAvailabilityWindows,
   candidateEeoResponses,
   emails,
+  hires,
   interviewInterviewers,
   interviews,
   jobs,
@@ -286,6 +287,13 @@ export async function exportCandidate(candidateId: string) {
       .from(applicationNotes).where(inArray(applicationNotes.applicationId, appIds)) : [],
   ]);
 
+  // Hires (#268): logistics only (status, start date, department, location), no manager identity.
+  const hireRows = await asSystem(() =>
+    db().select({ applicationId: hires.applicationId, status: hires.status, startDate: hires.startDate,
+      hireType: hires.hireType, department: hires.department, location: hires.location,
+      workArrangement: hires.workArrangement, cancelledReason: hires.cancelledReason, createdAt: hires.createdAt })
+      .from(hires).where(eq(hires.candidateId, candidateId)));
+
   const { resumeKey, ...profile } = candidate;
   return {
     exportedAt: new Date().toISOString(),
@@ -299,6 +307,7 @@ export async function exportCandidate(candidateId: string) {
     } : null,
     applications: apps.map(({ id, ...a }) => ({
       ...a,
+      hire: hireRows.filter((h) => h.applicationId === id).map(({ applicationId, ...h }) => h)[0] ?? null,
       scorecards: cards.filter((c) => c.applicationId === id).map(({ applicationId, ...c }) => c),
       history: history.filter((h) => h.applicationId === id).map(({ applicationId, ...h }) => h),
       notes: appNotes.filter((n) => n.applicationId === id).map(({ applicationId, ...n }) => n),
