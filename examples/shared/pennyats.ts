@@ -3,31 +3,46 @@
  *
  * Uses only PennyATS's public REST API and HMAC-SHA256 webhook signature header, with zero SDK
  * dependencies beyond Node's standard library. Never requests or forwards compensation, SSNs,
- * tax identifiers, bank details, government IDs, or EEO data.
+ * tax identifiers, bank details, government IDs, internal cancellation notes, or EEO data.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+export type HireTypeValue =
+  | "full_time"
+  | "part_time"
+  | "contract"
+  | "contractor"
+  | "internship"
+  | "intern"
+  | "temporary"
+  | "other";
 
 export type HireRecord = {
   id: string;
   application_id: string;
   candidate_id: string;
-  candidate_name: string;
+  /** Present on `/api/v1/hires` responses (#268); `full_name` is also accepted per `docs/onboarding/architecture.md`. */
+  candidate_name?: string;
+  full_name?: string;
+  contact_email?: string | null;
   job_id: string;
   job_title: string;
   status: "pending" | "preboarding" | "active" | "completed" | "cancelled" | "no_show";
   start_date: string | null;
-  manager_id: string | null;
-  manager_name: string | null;
-  hire_type: "full_time" | "part_time" | "contractor" | "intern" | "temporary" | "other" | null;
+  manager_id?: string | null;
+  manager_user_id?: string | null;
+  manager_name?: string | null;
+  hire_type: HireTypeValue | null;
   department: string | null;
   location: string | null;
   work_arrangement: "onsite" | "hybrid" | "remote" | null;
-  cancelled_reason: string | null;
-  missing_fields: string[];
+  cancelled_reason?: string | null;
+  missing_fields?: string[];
   created_by: string | null;
   created_at: string;
   updated_at: string;
-  status_changed_at: string;
+  status_changed_at?: string;
 };
 
 export type WebhookEnvelope = {
@@ -37,11 +52,24 @@ export type WebhookEnvelope = {
   data: Record<string, unknown>;
 };
 
-const FORBIDDEN_OUTBOUND_KEYS = /ssn|social_security|tax_id|ein|routing_number|account_number|bank_account|iban|passport|license_number|national_id|i9|comp_amount|base_pay|salary|bonus|equity|eeo/i;
+export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
+
+const FORBIDDEN_OUTBOUND_KEYS =
+  /ssn|social_security|tax_id|ein|routing_number|account_number|bank_account|iban|passport|license_number|national_id|i9|comp_amount|base_pay|salary|bonus|equity|eeo|cancelled_reason|cancel_note|decline_note/i;
+
+export function hireDisplayName(hire: Pick<HireRecord, "full_name" | "candidate_name">): string {
+  const raw = (hire.full_name ?? hire.candidate_name ?? "").trim();
+  return raw || "New Hire";
+}
+
+export function hireContactEmail(hire: Pick<HireRecord, "contact_email">): string | null {
+  return typeof hire.contact_email === "string" && hire.contact_email.trim() ? hire.contact_email.trim() : null;
+}
 
 /**
- * Guardrail against accidental forwarding of restricted personal or compensation fields.
- * Throws before any outbound HTTP call if a forbidden key appears anywhere in a payload.
+ * Guardrail against accidental forwarding of restricted personal, internal-note, or compensation
+ * fields. Throws before any outbound HTTP call if a forbidden key appears anywhere in a payload.
  */
 export function assertSafeOutboundPayload(value: unknown, path = "payload"): void {
   if (!value || typeof value !== "object") return;
@@ -156,19 +184,100 @@ export function createPennyAtsClient(opts: {
   };
 }
 
-/** Bounded in-memory set of recently processed webhook event IDs so retries stay idempotent. */
+/**
+ * Bounded event deduplicator that separates `inFlight` from `completed`, so a failed downstream
+ * provider call can be retried via "Send again" (`redeliver`) without being dropped.
+ */
 export function createEventDeduper(maxEntries = 1000) {
-  const seen = new Set<string>();
+  const completed = new Set<string>();
+  const inFlight = new Set<string>();
   return {
     has(id: string): boolean {
-      return seen.has(id);
+      return completed.has(id) || inFlight.has(id);
+    },
+    begin(id: string): boolean {
+      if (completed.has(id) || inFlight.has(id)) return false;
+      inFlight.add(id);
+      return true;
     },
     mark(id: string): void {
-      if (seen.size >= maxEntries) {
-        const oldest = seen.values().next().value;
-        if (oldest !== undefined) seen.delete(oldest);
+      inFlight.delete(id);
+      if (completed.size >= maxEntries) {
+        const oldest = completed.values().next().value;
+        if (oldest !== undefined) completed.delete(oldest);
       }
-      seen.add(id);
+      completed.add(id);
+    },
+    release(id: string): void {
+      inFlight.delete(id);
     },
   };
+}
+
+/**
+ * Read a bounded UTF-8 HTTP POST body, verify `PennyATS-Signature`, parse the JSON envelope,
+ * and answer `200 ok` before running the async `onEvent` callback.
+ */
+export function handleSignedWebhookRequest(opts: {
+  req: IncomingMessage;
+  res: ServerResponse;
+  signingSecret: string;
+  maxBytes?: number;
+  onEvent: (event: WebhookEnvelope) => void;
+}): void {
+  const { req, res, signingSecret, maxBytes = MAX_WEBHOOK_BODY_BYTES, onEvent } = opts;
+  if (req.method !== "POST") {
+    res.writeHead(405).end();
+    return;
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let aborted = false;
+
+  req.on("data", (chunk: Buffer | string) => {
+    if (aborted) return;
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
+    total += buf.length;
+    if (total > maxBytes) {
+      aborted = true;
+      res.writeHead(413).end("payload too large");
+      req.destroy();
+      return;
+    }
+    chunks.push(buf);
+  });
+
+  req.on("end", () => {
+    if (aborted) return;
+    const body = Buffer.concat(chunks).toString("utf8");
+    if (!verifyWebhookSignature(signingSecret, body, String(req.headers["pennyats-signature"] ?? ""))) {
+      res.writeHead(401).end();
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      res.writeHead(400).end("invalid json");
+      return;
+    }
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof (parsed as Record<string, unknown>).id !== "string" ||
+      typeof (parsed as Record<string, unknown>).type !== "string"
+    ) {
+      res.writeHead(400).end("invalid envelope");
+      return;
+    }
+    res.writeHead(200).end("ok");
+    const raw = parsed as Record<string, unknown>;
+    const data = raw.data && typeof raw.data === "object" && !Array.isArray(raw.data) ? (raw.data as Record<string, unknown>) : {};
+    onEvent({
+      id: raw.id as string,
+      type: raw.type as string,
+      created_at: typeof raw.created_at === "string" ? raw.created_at : "",
+      data,
+    });
+  });
 }

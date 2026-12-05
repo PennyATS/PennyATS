@@ -17,17 +17,20 @@
  *     pnpm --filter @pennyats/examples hris --provider bamboohr --sweep [--job <id>]
  */
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   assertSafeOutboundPayload,
   createEventDeduper,
   createPennyAtsClient,
+  handleSignedWebhookRequest,
+  hireContactEmail,
+  hireDisplayName,
   splitFullName,
-  verifyWebhookSignature,
   type HireRecord,
+  type HireTypeValue,
   type PennyAtsClient,
-  type WebhookEnvelope,
 } from "../shared/pennyats.js";
 
 export type HrisProvider = "gusto" | "bamboohr";
@@ -55,10 +58,12 @@ export type HrisSyncOutcome =
   | { status: "skipped"; hireId: string; reason: string }
   | { status: "failed"; hireId: string; error: string };
 
-const BAMBOOHR_STATUS_MAP: Record<NonNullable<HireRecord["hire_type"]>, string> = {
+const BAMBOOHR_STATUS_MAP: Record<HireTypeValue, string> = {
   full_time: "Full-Time",
   part_time: "Part-Time",
+  contract: "Contractor",
   contractor: "Contractor",
+  internship: "Intern",
   intern: "Intern",
   temporary: "Temporary",
   other: "Other",
@@ -66,7 +71,7 @@ const BAMBOOHR_STATUS_MAP: Record<NonNullable<HireRecord["hire_type"]>, string> 
 
 /** Build the Gusto `POST /v1/companies/{company_id}/employees` body. Never includes SSN or pay. */
 export function buildGustoEmployeePayload(hire: HireRecord, email: string | null, selfOnboarding = true) {
-  const { firstName, lastName } = splitFullName(hire.candidate_name);
+  const { firstName, lastName } = splitFullName(hireDisplayName(hire));
   const payload = {
     first_name: firstName,
     last_name: lastName,
@@ -79,7 +84,7 @@ export function buildGustoEmployeePayload(hire: HireRecord, email: string | null
 
 /** Build the BambooHR `POST /api/gateway.php/{domain}/v1/employees/` body. Never includes SSN or pay. */
 export function buildBambooHrEmployeePayload(hire: HireRecord, email: string | null) {
-  const { firstName, lastName } = splitFullName(hire.candidate_name);
+  const { firstName, lastName } = splitFullName(hireDisplayName(hire));
   const employmentStatus = hire.hire_type ? BAMBOOHR_STATUS_MAP[hire.hire_type] : undefined;
   const payload = {
     firstName,
@@ -200,7 +205,7 @@ export async function syncHireToHris(opts: {
   if (hire.status === "cancelled" || hire.status === "no_show") {
     return { status: "skipped", hireId: hire.id, reason: `status_${hire.status}` };
   }
-  const email = await opts.pennyats.getCandidateEmail(hire.candidate_id);
+  const email = hireContactEmail(hire) ?? (await opts.pennyats.getCandidateEmail(hire.candidate_id));
   const fetchFn = opts.fetchImpl ?? fetch;
   const outcome =
     opts.hris.provider === "gusto"
@@ -302,27 +307,39 @@ if (isMain) {
     const port = Number(arg("port") ?? process.env.PORT ?? 4020);
     const deduper = createEventDeduper();
     const syncedHireIds = new Set<string>();
-    createServer((req, res) => {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-      req.on("end", () => {
-        if (req.method !== "POST" || !verifyWebhookSignature(signingSecret, body, String(req.headers["pennyats-signature"] ?? ""))) {
-          res.writeHead(401).end();
-          return;
-        }
-        res.writeHead(200).end("ok");
-        const event = JSON.parse(body) as WebhookEnvelope;
-        if (deduper.has(event.id)) return;
-        deduper.mark(event.id);
-        if (event.type === "hire.created" && typeof event.data?.hire_id === "string") {
+    const server = createServer((req, res) => {
+      handleSignedWebhookRequest({
+        req,
+        res,
+        signingSecret,
+        onEvent: (event) => {
+          if (!deduper.begin(event.id)) return;
+          if (event.data?.test === true) {
+            deduper.mark(event.id);
+            console.error(`hris (${hris.provider}): verified synthetic test event ${event.id}`);
+            return;
+          }
+          if (event.type !== "hire.created" || typeof event.data?.hire_id !== "string") {
+            deduper.mark(event.id);
+            return;
+          }
           void syncHireToHris({ pennyats, hris, hireId: event.data.hire_id, syncedHireIds }).then(
-            (out) => console.error(`hris (${hris.provider}): ${out.status} hire ${out.hireId}`),
-            (err) => console.error(`hris (${hris.provider}) failed:`, err),
+            (out) => {
+              if (out.status === "failed") deduper.release(event.id);
+              else deduper.mark(event.id);
+              console.error(`hris (${hris.provider}): ${out.status} hire ${out.hireId}`);
+            },
+            (err) => {
+              deduper.release(event.id);
+              console.error(`hris (${hris.provider}) failed:`, err);
+            },
           );
-        }
+        },
       });
-    }).listen(port, "127.0.0.1", () =>
-      console.error(`example hris (${hris.provider}) listening on http://127.0.0.1:${port}/webhooks`),
-    );
+    });
+    server.listen(port, "127.0.0.1", () => {
+      const boundPort = (server.address() as AddressInfo).port;
+      console.error(`example hris (${hris.provider}) listening on http://127.0.0.1:${boundPort}/webhooks`);
+    });
   }
 }

@@ -15,16 +15,17 @@
  *     pnpm --filter @pennyats/examples slack --hire <hire_id>
  */
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   assertSafeOutboundPayload,
   createEventDeduper,
   createPennyAtsClient,
-  verifyWebhookSignature,
+  handleSignedWebhookRequest,
+  hireDisplayName,
   type HireRecord,
   type PennyAtsClient,
-  type WebhookEnvelope,
 } from "../shared/pennyats.js";
 
 export type SlackConfig =
@@ -52,6 +53,7 @@ const ARRANGEMENT_TEXT: Record<NonNullable<HireRecord["work_arrangement"]>, stri
 
 /** Format the main Slack channel announcement and welcome-thread reply from safe hire fields. */
 export function buildSlackMessages(hire: HireRecord): { announcement: string; welcomeThread: string } {
+  const name = hireDisplayName(hire);
   const details = [
     `Role: *${hire.job_title}*`,
     hire.department ? `Department: ${hire.department}` : null,
@@ -62,12 +64,12 @@ export function buildSlackMessages(hire: HireRecord): { announcement: string; we
   ].filter(Boolean);
 
   const announcement = [
-    `New hire joining the team: *${hire.candidate_name}*`,
+    `New hire joining the team: *${name}*`,
     details.join(" · "),
   ].join("\n");
 
   const welcomeThread = [
-    `Welcome thread for *${hire.candidate_name}* (${hire.job_title}):`,
+    `Welcome thread for *${name}* (${hire.job_title}):`,
     `• Manager (${hire.manager_name ?? "unassigned"}): share Day 1 schedule and first-week intro meetings.`,
     "• Team: drop a welcome note here once their Slack account is active on Day 1.",
     "• Operations / IT: confirm workspace access and onboarding tasks in PennyATS.",
@@ -204,27 +206,39 @@ if (isMain) {
     const port = Number(arg("port") ?? process.env.PORT ?? 4021);
     const deduper = createEventDeduper();
     const postedHireIds = new Set<string>();
-    createServer((req, res) => {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-      req.on("end", () => {
-        if (req.method !== "POST" || !verifyWebhookSignature(signingSecret, body, String(req.headers["pennyats-signature"] ?? ""))) {
-          res.writeHead(401).end();
-          return;
-        }
-        res.writeHead(200).end("ok");
-        const event = JSON.parse(body) as WebhookEnvelope;
-        if (deduper.has(event.id)) return;
-        deduper.mark(event.id);
-        if (event.type === "hire.created" && typeof event.data?.hire_id === "string") {
+    const server = createServer((req, res) => {
+      handleSignedWebhookRequest({
+        req,
+        res,
+        signingSecret,
+        onEvent: (event) => {
+          if (!deduper.begin(event.id)) return;
+          if (event.data?.test === true) {
+            deduper.mark(event.id);
+            console.error(`slack: verified synthetic test event ${event.id}`);
+            return;
+          }
+          if (event.type !== "hire.created" || typeof event.data?.hire_id !== "string") {
+            deduper.mark(event.id);
+            return;
+          }
           void notifySlackForHire({ pennyats, slack, hireId: event.data.hire_id, postedHireIds }).then(
-            (out) => console.error(`slack: ${out.status} hire ${out.hireId}`),
-            (err) => console.error("slack notify failed:", err),
+            (out) => {
+              if (out.status === "failed") deduper.release(event.id);
+              else deduper.mark(event.id);
+              console.error(`slack: ${out.status} hire ${out.hireId}`);
+            },
+            (err) => {
+              deduper.release(event.id);
+              console.error("slack notify failed:", err);
+            },
           );
-        }
+        },
       });
-    }).listen(port, "127.0.0.1", () =>
-      console.error(`example slack notifier listening on http://127.0.0.1:${port}/webhooks`),
-    );
+    });
+    server.listen(port, "127.0.0.1", () => {
+      const boundPort = (server.address() as AddressInfo).port;
+      console.error(`example slack notifier listening on http://127.0.0.1:${boundPort}/webhooks`);
+    });
   }
 }

@@ -2,6 +2,8 @@
 
 Opens an IT onboarding ticket (email account, SSO group, hardware prep) when a hire is created in PennyATS, using **only `hires:read`**.
 
+> **Prerequisite:** Live `/api/v1/hires` endpoints, the `hires:read` scope, and `hire.*` webhook emissions come from Onboarding Phase 1 ([#268](https://github.com/PennyATS/PennyATS/issues/268), PR [#278](https://github.com/PennyATS/PennyATS/pull/278)). You can verify webhook signature handling right away using **Send test** in **Settings > API and webhooks**.
+
 ## Supported targets
 
 1. **Generic helpdesk webhook (`--provider webhook`, default):** Sends a clean JSON ticket payload with `Idempotency-Key: pennyats-hire-<hire_id>` to any ticketing system, internal helpdesk endpoint, Linear/ServiceNow relay, or automation webhook. Also sends a `cancel` notice on `hire.cancelled` (without internal staff notes) so IT does not ship hardware or leave pre-provisioned accounts active.

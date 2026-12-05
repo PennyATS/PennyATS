@@ -2,6 +2,8 @@
 
 Posts a new-hire announcement in a Slack channel when `hire.created` fires, then replies in a thread with Day 1 coordination items for the hiring manager and team.
 
+> **Prerequisite:** Live `/api/v1/hires` endpoints, the `hires:read` scope, and `hire.created` webhook emissions come from Onboarding Phase 1 ([#268](https://github.com/PennyATS/PennyATS/issues/268), PR [#278](https://github.com/PennyATS/PennyATS/pull/278)). You can test signature verification right away using **Send test** in **Settings > API and webhooks**.
+
 ## Privacy boundaries
 
 - Needs **only `hires:read`** on the PennyATS API key.

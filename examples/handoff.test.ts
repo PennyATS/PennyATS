@@ -123,6 +123,12 @@ test("shared helpers: verifies PennyATS-Signature, splits names, deduplicates ev
   assert.deepEqual(splitFullName("Cher"), { firstName: "Cher", lastName: "-" });
 
   const deduper = createEventDeduper(2);
+  assert.equal(deduper.begin("a"), true);
+  // Concurrent duplicate while in-flight is rejected.
+  assert.equal(deduper.begin("a"), false);
+  // Releasing after downstream failure allows manual "Send again" retry.
+  deduper.release("a");
+  assert.equal(deduper.begin("a"), true);
   deduper.mark("a");
   deduper.mark("b");
   assert.equal(deduper.has("a"), true);
@@ -134,6 +140,7 @@ test("shared helpers: verifies PennyATS-Signature, splits names, deduplicates ev
   assert.doesNotThrow(() => assertSafeOutboundPayload(buildBambooHrEmployeePayload(SAMPLE_HIRE, "maya@example.com")));
   assert.throws(() => assertSafeOutboundPayload({ firstName: "Maya", ssn: "123-45-6789" }), /restricted field/);
   assert.throws(() => assertSafeOutboundPayload({ nested: { base_pay: 180000 } }), /restricted field/);
+  assert.throws(() => assertSafeOutboundPayload({ cancelled_reason: "private staff note" }), /restricted field/);
 });
 
 test("HRIS Gusto: creates self-onboarding employee against mocked Gusto API and skips existing emails on re-run", async () => {
@@ -343,6 +350,7 @@ test("IT ticket handoff: supports generic webhook (provision + cancel without in
   const jiraIssues: Array<{ key: string; summary: string }> = [];
   const jiraMock = createMockFetch((call) => {
     if (call.method === "GET" && call.pathname === "/rest/api/3/search/jql") {
+      assert.match(call.search, /fields=key/);
       return jsonResponse(200, { issues: jiraIssues });
     }
     if (call.method === "POST" && call.pathname === "/rest/api/3/issue") {

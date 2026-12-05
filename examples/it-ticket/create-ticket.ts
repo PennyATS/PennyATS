@@ -11,17 +11,21 @@
  *    not open duplicate tickets.
  */
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   assertSafeOutboundPayload,
   createEventDeduper,
   createPennyAtsClient,
-  verifyWebhookSignature,
+  handleSignedWebhookRequest,
+  hireDisplayName,
+  UUID_REGEX,
   type HireRecord,
   type PennyAtsClient,
-  type WebhookEnvelope,
 } from "../shared/pennyats.js";
+
+const JIRA_PROJECT_KEY_REGEX = /^[A-Z][A-Z0-9_]{0,30}$/i;
 
 export type ItTicketConfig =
   | {
@@ -58,23 +62,24 @@ export function standardProvisioningChecklist(hire: HireRecord): string[] {
 
 /** Build the generic ticketing webhook payload for a hire creation or cancellation. */
 export function buildGenericItTicketPayload(hire: HireRecord, action: "provision" | "cancel" = "provision") {
+  const name = hireDisplayName(hire);
   const payload = {
     external_id: `pennyats-hire-${hire.id}`,
     action,
     summary:
       action === "provision"
-        ? `IT onboarding: ${hire.candidate_name} (${hire.job_title})`
-        : `Cancel IT onboarding: ${hire.candidate_name} (${hire.job_title})`,
+        ? `IT onboarding: ${name} (${hire.job_title})`
+        : `Cancel IT onboarding: ${name} (${hire.job_title})`,
     hire: {
       id: hire.id,
-      candidate_name: hire.candidate_name,
+      candidate_name: name,
       job_title: hire.job_title,
       department: hire.department,
       location: hire.location,
       work_arrangement: hire.work_arrangement,
       hire_type: hire.hire_type,
       start_date: hire.start_date,
-      manager_name: hire.manager_name,
+      manager_name: hire.manager_name ?? null,
       status: hire.status,
     },
     checklist: action === "provision" ? standardProvisioningChecklist(hire) : ["Cancel pending hardware shipment and disable pre-created accounts"],
@@ -85,8 +90,9 @@ export function buildGenericItTicketPayload(hire: HireRecord, action: "provision
 
 /** Build a Jira Cloud REST API v3 `POST /rest/api/3/issue` body using Atlassian Document Format. */
 export function buildJiraIssuePayload(hire: HireRecord, projectKey: string, issueTypeName = "Task") {
+  const name = hireDisplayName(hire);
   const metaLines = [
-    `New hire: ${hire.candidate_name}`,
+    `New hire: ${name}`,
     `Role: ${hire.job_title}`,
     `Start date: ${hire.start_date ?? "TBD"}`,
     `Department: ${hire.department ?? "Unassigned"}`,
@@ -99,7 +105,7 @@ export function buildJiraIssuePayload(hire: HireRecord, projectKey: string, issu
     fields: {
       project: { key: projectKey },
       issuetype: { name: issueTypeName },
-      summary: `IT onboarding: ${hire.candidate_name} — ${hire.job_title} [pennyats:${hire.id}]`,
+      summary: `IT onboarding: ${name} — ${hire.job_title} [pennyats:${hire.id}]`,
       ...(hire.start_date ? { duedate: hire.start_date } : {}),
       labels: ["pennyats-onboarding"],
       description: {
@@ -182,6 +188,13 @@ export async function syncItTicketForHire(opts: {
     return { status: "created", hireId: hire.id, ticketKey: json?.key ?? json?.id ?? null };
   }
 
+  if (!JIRA_PROJECT_KEY_REGEX.test(opts.ticket.projectKey)) {
+    return { status: "failed", hireId: hire.id, error: "Invalid Jira project key format." };
+  }
+  if (!UUID_REGEX.test(hire.id)) {
+    return { status: "failed", hireId: hire.id, error: "Invalid PennyATS hire UUID format." };
+  }
+
   const baseUrl = opts.ticket.baseUrl.replace(/\/+$/, "");
   const auth = Buffer.from(`${opts.ticket.email}:${opts.ticket.apiToken}`).toString("base64");
   const headers = {
@@ -191,10 +204,13 @@ export async function syncItTicketForHire(opts: {
   };
 
   const jql = `project = "${opts.ticket.projectKey}" AND summary ~ "pennyats:${hire.id}"`;
-  const searchRes = await fetchFn(`${baseUrl}/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&maxResults=1`, {
-    method: "GET",
-    headers,
-  });
+  const searchRes = await fetchFn(
+    `${baseUrl}/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}&fields=key&maxResults=1`,
+    {
+      method: "GET",
+      headers,
+    },
+  );
   if (searchRes.ok) {
     const found = (await searchRes.json().catch(() => null)) as { issues?: Array<{ key?: string }> } | null;
     if (found?.issues && found.issues.length > 0) {
@@ -307,19 +323,25 @@ if (isMain) {
     const port = Number(arg("port") ?? process.env.PORT ?? 4022);
     const deduper = createEventDeduper();
     const createdHireIds = new Set<string>();
-    createServer((req, res) => {
-      let body = "";
-      req.on("data", (chunk) => (body += chunk));
-      req.on("end", () => {
-        if (req.method !== "POST" || !verifyWebhookSignature(signingSecret, body, String(req.headers["pennyats-signature"] ?? ""))) {
-          res.writeHead(401).end();
-          return;
-        }
-        res.writeHead(200).end("ok");
-        const event = JSON.parse(body) as WebhookEnvelope;
-        if (deduper.has(event.id)) return;
-        deduper.mark(event.id);
-        if ((event.type === "hire.created" || event.type === "hire.cancelled") && typeof event.data?.hire_id === "string") {
+    const server = createServer((req, res) => {
+      handleSignedWebhookRequest({
+        req,
+        res,
+        signingSecret,
+        onEvent: (event) => {
+          if (!deduper.begin(event.id)) return;
+          if (event.data?.test === true) {
+            deduper.mark(event.id);
+            console.error(`it-ticket (${ticket.provider}): verified synthetic test event ${event.id}`);
+            return;
+          }
+          if (
+            (event.type !== "hire.created" && event.type !== "hire.cancelled") ||
+            typeof event.data?.hire_id !== "string"
+          ) {
+            deduper.mark(event.id);
+            return;
+          }
           void syncItTicketForHire({
             pennyats,
             ticket,
@@ -327,13 +349,22 @@ if (isMain) {
             eventType: event.type,
             createdHireIds,
           }).then(
-            (out) => console.error(`it-ticket (${ticket.provider}): ${out.status} hire ${out.hireId}`),
-            (err) => console.error(`it-ticket (${ticket.provider}) failed:`, err),
+            (out) => {
+              if (out.status === "failed") deduper.release(event.id);
+              else deduper.mark(event.id);
+              console.error(`it-ticket (${ticket.provider}): ${out.status} hire ${out.hireId}`);
+            },
+            (err) => {
+              deduper.release(event.id);
+              console.error(`it-ticket (${ticket.provider}) failed:`, err);
+            },
           );
-        }
+        },
       });
-    }).listen(port, "127.0.0.1", () =>
-      console.error(`example it-ticket (${ticket.provider}) listening on http://127.0.0.1:${port}/webhooks`),
-    );
+    });
+    server.listen(port, "127.0.0.1", () => {
+      const boundPort = (server.address() as AddressInfo).port;
+      console.error(`example it-ticket (${ticket.provider}) listening on http://127.0.0.1:${boundPort}/webhooks`);
+    });
   }
 }

@@ -11,6 +11,7 @@ export const AUDIT_ACTION_LABELS = {
   webhook_created: "Added a webhook",
   webhook_changed: "Turned a webhook on or off",
   webhook_deleted: "Deleted a webhook",
+  webhook_tested: "Sent a test webhook event",
   api_write: "Change through the API",
   workspace_exported: "Exported all hiring data",
   workspace_imported: "Imported hiring data",
@@ -262,6 +263,9 @@ export function formatAuditDetails(entry: { action: string; data: Record<string,
   }
   if (typeof safe.url === "string") {
     parts.push(safe.url);
+  }
+  if (entry.action === "webhook_tested" && typeof safe.event === "string") {
+    parts.push(`event: ${safe.event}`);
   }
   if (typeof safe.email === "string") {
     parts.push(safe.email);
