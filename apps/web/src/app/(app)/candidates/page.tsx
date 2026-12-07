@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { visibleJobIds } from "@/lib/hiring";
 import { filterOptions, filtersQuery, hasFilters, readFilters, searchCandidates } from "@/lib/candidate-search";
 import { can } from "@/lib/permissions";
+import { rankingPlan } from "@/lib/candidate-ranking";
 
 const PAGE_SIZE = 100;
 
@@ -18,6 +19,7 @@ export default async function CandidatesPage({
   const sp = await searchParams;
   const filters = readFilters(sp);
   const filtered = hasFilters(filters);
+  const ranked = rankingPlan(filters.q, filters.sort).sort === "relevance";
   const ids = await visibleJobIds(user);
 
   const [rows, options, jobList] = await Promise.all([
@@ -61,7 +63,7 @@ export default async function CandidatesPage({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Candidates</h1>
           <p className="muted mt-1 text-sm">
-            {rows.length === PAGE_SIZE ? `Newest ${PAGE_SIZE} matches` : `${rows.length} candidate${rows.length === 1 ? "" : "s"}`}
+            {rows.length === PAGE_SIZE ? `${ranked ? "Top" : "Newest"} ${PAGE_SIZE} matches` : `${rows.length} candidate${rows.length === 1 ? "" : "s"}`}
             {filtered && " · filtered"}
           </p>
         </div>
@@ -84,6 +86,11 @@ export default async function CandidatesPage({
             placeholder='Search resumes, notes, and activity: python AND (django OR flask) -intern "machine learning"'
             className="input min-w-0 flex-1"
           />
+          <label htmlFor="sort" className="sr-only">Sort by</label>
+          <select id="sort" name="sort" defaultValue={filters.sort ?? "relevance"} className="input w-auto">
+            <option value="relevance">Relevance</option>
+            <option value="newest">Newest</option>
+          </select>
           <button type="submit" className="btn">Search</button>
           {filtered && (
             <Link href="/candidates" className="btn btn-secondary">Clear</Link>
@@ -223,7 +230,7 @@ export default async function CandidatesPage({
         </div>
       </form>
       {rows.length === PAGE_SIZE && (
-        <p className="muted mt-3 text-sm">Showing the newest {PAGE_SIZE}. Narrow the search or filters to see others.</p>
+        <p className="muted mt-3 text-sm">Showing the {ranked ? "top" : "newest"} {PAGE_SIZE}. Narrow the search or filters to see others.</p>
       )}
     </>
   );
