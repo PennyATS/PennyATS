@@ -169,6 +169,7 @@ export const CandidateDetail = named(
 );
 
 export const CandidatesQuery = PageQuery.extend({
+  sort: z.enum(["relevance", "newest"]).optional().describe("Relevance for positive search terms by default; otherwise newest."),
   q: z.string().max(200).optional().describe("Boolean search over profile, tags, resume, notes, and history, as in the app (AND, OR, NOT, quotes)."),
   name: z.string().max(200).optional(),
   email: z.string().max(200).optional(),
@@ -180,7 +181,9 @@ export const CandidatesQuery = PageQuery.extend({
   created_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD, inclusive."),
   created_to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD, inclusive."),
 });
-export const CandidatePage = page(Candidate);
+export const CandidatePage = page(Candidate.extend({
+  match_reasons: z.array(z.object({ field: z.string(), snippet: z.string() })).optional().describe("Permission-scoped plain-text search evidence."),
+}));
 
 export const CreateCandidate = named(
   "CreateCandidate",
