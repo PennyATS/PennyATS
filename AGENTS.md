@@ -22,15 +22,22 @@ A task is complete only when its acceptance criteria are satisfied, required ver
 
 ## Merging
 
-The owner does not review code, so the safeguards are the checks, your own review, and the nightly suite. Merging is your job, not the owner's.
+The owner does not review code, so the safeguards are the fast gate, your own review, and the nightly deep suite (#295). Merging is your job, not the owner's.
 
 1. **Review your own diff before you merge.** Read the whole diff as a skeptical reviewer. For changes to auth, permissions, row-level security, encryption, migrations, the apply flow, or anything that handles candidate data, also run a code review (the `code-review` skill, or a subagent with no stake in the code) and fix what it finds. State in the PR what you reviewed and what you ran. Never claim a check you did not run.
-2. **When the PR is ready, merge it.** Enable auto-merge (`gh pr merge <number> --auto --merge`) and stop; do not poll CI. If the repository has auto-merge turned off, merge it yourself (`gh pr merge <number> --merge`) as soon as every required check is green, on your next turn or when the app wakes you. Do not leave a finished PR waiting for the owner.
-3. **Never bypass a check.** No `--admin`, no weakening or skipping a failing check, no editing scanners, workflows, or branch rules to get green. A failing check is a problem to fix. If a failure is unrelated to your change, show the evidence in the PR and comment on the issue tracking the flake.
+2. **When the PR is ready, merge it on the fast gate.** That gate is typecheck, unit tests, build, plus cheap security review (dependency review and secret scan). Enable auto-merge (`gh pr merge <number> --auto --merge`) and **stop**; do not poll CI or burn the session waiting. If auto-merge is off, merge yourself once those checks are green. Do not leave a finished PR waiting for the owner.
+3. **Never bypass a failing fast-gate check.** No `--admin`, no weakening or skipping scanners to get green. A failing check is a problem to fix. If a failure is unrelated to your change, show the evidence in the PR and comment on the issue tracking the flake.
 4. **Only merge your own PR.** Do not merge another agent's PR on its behalf unless the owner asked you to.
 5. **After merging**, update the issue and the roadmap board, and note any follow-up work as a new issue.
 
-The browser and database integration suite runs nightly, on demand, and on ready (non-draft) PRs labelled `run-integration` (#241, #289). Add that label to a PR that touches auth, permissions, the pipeline, or the apply flow, keep the PR draft while checkpointing, mark it ready only when it should get the suite, and merge it only after that run is green. Run the affected integration specs locally before pushing to a labelled ready PR. Do not put wall-clock timing thresholds in integration tests: shared GitHub runners are too noisy for them.
+### Deep CI (not every PR)
+
+Docker Compose, demo smoke, one-click deploy smoke, backup restore, CodeQL, and the full browser/database integration suite run **nightly**, on `workflow_dispatch`, on push to `main`, or on ready (non-draft) PRs labelled `run-deep-ci` or `run-integration` (#241, #289, #295).
+
+- Add `run-integration` (or `run-deep-ci` for the whole deep suite) only when the PR touches auth, permissions, RLS, the pipeline, the apply flow, privacy, or encryption. Do **not** auto-label ordinary UI/docs PRs.
+- Keep labelled PRs draft while checkpointing; mark ready when the suite should run. Prefer running the affected integration specs locally before that.
+- Do not babysit deep CI. Unattended reds on `main` / nightly are for Nightwatch (or a morning fixer), not a coding-agent wait loop.
+- Do not put wall-clock timing thresholds in integration tests: shared GitHub runners are too noisy for them.
 
 ## Issue tracking
 

@@ -1,9 +1,11 @@
 name: Backup restore drill
 
+# Deep suite (#295): not on ordinary PRs. Nightly-ish (weekly), main, manual, or labelled PRs.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
     - cron: "17 9 * * 1"
   workflow_dispatch:
@@ -13,6 +15,12 @@ permissions:
 
 jobs:
   synthetic-restore:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
+         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

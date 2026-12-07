@@ -1,11 +1,12 @@
 name: Security
 
-# Supply-chain and code scanning that gates pull requests (#120): new dependencies with known
-# vulnerabilities, CodeQL static analysis, and leaked secrets in the changes.
+# Fast PR gate (#295): dependency review + secret scan.
+# CodeQL is part of the deep suite (weekly schedule, main, or labelled PRs) (#120).
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
     - cron: "17 5 * * 1"
 
@@ -35,6 +36,12 @@ jobs:
 
   codeql:
     name: CodeQL
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
+         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

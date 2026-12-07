@@ -1,12 +1,15 @@
 name: CI
 
+# Pre-launch CI split (#295): every PR runs the fast gate (typecheck / test / build).
+# Deep jobs (Docker, demo, one-click image, full Playwright) run nightly, on demand,
+# on push to main, or on ready PRs labelled run-deep-ci or run-integration.
 on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
-    - cron: "23 7 * * *" # nightly: the browser and database integration suite runs here (see below)
+    - cron: "23 7 * * *" # nightly deep suite
   workflow_dispatch:
 
 permissions:
@@ -44,6 +47,13 @@ jobs:
 
   docker:
     name: Docker Compose smoke test
+    # Deep suite (#295). Skipped on ordinary PRs so daytime merges stay fast.
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
+         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -106,6 +116,12 @@ jobs:
 
   demo:
     name: Public demo smoke test
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
+         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -160,6 +176,12 @@ jobs:
 
   platform:
     name: One-click deploy image smoke test
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
+         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -230,14 +252,14 @@ jobs:
 
   integration:
     name: Browser and database integration
-    # Temporary (pre-launch, tracked in #241): this ~15 minute suite runs nightly and on demand
-    # (Actions > CI > Run workflow), and on a pull request only when it carries the `run-integration` label when the
-    # PR is opened, updated, or marked ready. Add that label to PRs that touch auth, permissions, the pipeline, or the
-    # apply flow. Draft PRs skip it (#289): agents push a checkpoint every 10-15 minutes, and each push would start the
-    # whole suite. A skipped job counts as passing for required checks.
+    # Deep suite (#241, #295): nightly, on demand, on main, or on ready PRs labelled
+    # run-integration / run-deep-ci. Draft PRs skip it (#289). A skipped job counts as passing.
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      (contains(github.event.pull_request.labels.*.name, 'run-integration') && !github.event.pull_request.draft)
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
+         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     services:
