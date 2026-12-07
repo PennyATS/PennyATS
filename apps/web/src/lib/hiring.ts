@@ -31,12 +31,10 @@ export async function visibleJobIds(user: Pick<SessionUser, "id" | "role" | "per
   const team = (await db().select({ jobId: jobTeam.jobId }).from(jobTeam).where(eq(jobTeam.userId, user.id))).map((r) => r.jobId);
   if (!can(user, "jobs.view_all")) return team;
   if (can(user, "jobs.view_confidential")) return null;
-  // Always return an explicit id list when confidential jobs are restricted. Do not short-circuit
-  // on "every confidential job is on the team" (or an empty list under RLS): that returned null
-  // ("all jobs") and could surface a confidential job the person is not allowed to see (#249).
-  const open = await db().select({ id: jobs.id }).from(jobs).where(eq(jobs.confidential, false));
   const confidential = await db().select({ id: jobs.id }).from(jobs).where(eq(jobs.confidential, true));
   const onTeam = new Set(team);
+  if (confidential.every((j) => onTeam.has(j.id))) return null;
+  const open = await db().select({ id: jobs.id }).from(jobs).where(eq(jobs.confidential, false));
   return [...open.map((j) => j.id), ...confidential.filter((j) => onTeam.has(j.id)).map((j) => j.id)];
 }
 

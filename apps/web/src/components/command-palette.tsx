@@ -476,7 +476,8 @@ function Palette({ user, onClose, onShortcuts }: { user: Pick<SessionUser, "role
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           stopEscape(e);
-          onClose();
+          if (mode === "pick-job") back();
+          else onClose();
         }
       }}
       className="palette-panel flex max-h-[calc(100dvh-1.5rem)] w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-[0_24px_64px_#0006] sm:max-h-[min(72vh,560px)]"

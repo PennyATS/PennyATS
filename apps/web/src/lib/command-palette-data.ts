@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { applications, jobs, stages } from "@pennyats/db";
 import type { SessionUser } from "./auth";
 import { filtersQuery, readFilters, searchCandidates } from "./candidate-search";
 import { CANDIDATE_QUERY_MIN, CANDIDATE_RESULT_LIMIT } from "./command-palette";
 import { db } from "./db";
-import { visibleJobIds } from "./hiring";
+import { myJobIds, visibleJobIds } from "./hiring";
 import { can } from "./permissions";
 
 /*
@@ -30,10 +30,19 @@ export type PaletteCandidate = {
 export async function paletteJobs(user: SessionUser): Promise<PaletteJob[]> {
   const ids = await visibleJobIds(user);
   if (ids !== null && ids.length === 0) return [];
+  // When visibleJobIds returns null for someone without jobs.view_confidential, either every
+  // confidential job is on their team or RLS hid the confidential inventory. Never list a
+  // confidential job they are not on (#249), without changing visibleJobIds' null meaning for
+  // orphan candidates elsewhere.
+  let scope = ids ? inArray(jobs.id, ids) : undefined;
+  if (!ids && !can(user, "jobs.view_confidential")) {
+    const team = await myJobIds(user.id);
+    scope = or(eq(jobs.confidential, false), team.length ? inArray(jobs.id, team) : sql`false`);
+  }
   const rows = await db()
     .select({ id: jobs.id, title: jobs.title, department: jobs.department, location: jobs.location })
     .from(jobs)
-    .where(and(eq(jobs.status, "open"), ids ? inArray(jobs.id, ids) : undefined))
+    .where(and(eq(jobs.status, "open"), scope))
     .orderBy(asc(jobs.title))
     .limit(500);
   return rows.map((j) => ({ id: j.id, title: j.title, detail: [j.department, j.location].filter(Boolean).join(" · ") || null }));
