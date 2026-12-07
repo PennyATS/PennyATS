@@ -32,8 +32,10 @@ export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }
   const where = await candidateWhere(user, filters);
   if (!where) return { data: [], next_cursor: null };
   const ranked = rankingPlan(filters.q, filters.sort).sort === "relevance";
-  const rank = await candidateRank(user, filters);
-  const reasons = await candidateMatchReasons(user, filters, key.scopes.includes("notes:read"));
+  const noteText = key.scopes.includes("notes:read");
+  const applicationText = key.scopes.includes("applications:read");
+  const rank = await candidateRank(user, filters, noteText, applicationText);
+  const reasons = await candidateMatchReasons(user, filters, noteText, applicationText);
   // Preserve existing newest-first cursors. Relevance cursors carry the score
   // as well as timestamp/id, and are not interchangeable with newest cursors.
   let cursor = null as ReturnType<typeof decodeCursor>;
