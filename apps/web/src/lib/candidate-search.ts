@@ -183,6 +183,7 @@ export type CandidateListRow = {
   source: string | null;
   tags: string[];
   createdAt: Date;
+  matchReasons: CandidateMatchReason[];
 };
 
 /**
@@ -224,6 +225,56 @@ export async function candidateRank(user: SessionUser, filters: CandidateFilters
   return sql<number>`(${sql.join(scores, sql` + `)})::real`.mapWith(Number);
 }
 
+export type CandidateMatchReason = { field: string; snippet: string };
+
+function matchSnippet(value: SQL, term: string): SQL {
+  // Plain text only. A caller must render this as text, never HTML.
+  return sql`case when coalesce(${value}, '') ilike ${likePattern(term)}
+    then substring(${value} from greatest(strpos(lower(${value}), lower(${term})) - 40, 1) for 180)
+    else null end`;
+}
+
+/** Reasons reuse the same visibility rules as Boolean search and ranking. */
+export async function candidateMatchReasons(user: SessionUser, filters: CandidateFilters): Promise<SQL<CandidateMatchReason[]>> {
+  const terms = rankingPlan(filters.q, filters.sort).terms;
+  if (!terms.length) return sql<CandidateMatchReason[]>`'[]'::jsonb`;
+  const ids = await visibleJobIds(user);
+  if (ids !== null && ids.length === 0) return sql<CandidateMatchReason[]>`'[]'::jsonb`;
+  const visible = ids === null ? sql`true` : inArray(applications.jobId, ids);
+  const phoneScreens = can(user, "notes.phone_screen.read");
+  const entries: SQL[] = [];
+  for (const term of terms) {
+    const add = (field: string, value: SQL) => entries.push(sql`jsonb_build_object('field', ${field}::text, 'snippet', ${value})`);
+    add("Name", matchSnippet(sql`${candidates.fullName}`, term));
+    add("Tags", matchSnippet(sql`array_to_string(${candidates.tags}, ' ')`, term));
+    add("Resume", matchSnippet(sql`${candidates.resumeText}`, term));
+    add("Note", sql`(select ${matchSnippet(sql`${notes.body}`, term)} from ${notes}
+      where ${notes.candidateId} = ${candidates.id} and ${notes.body} ilike ${likePattern(term)}
+      order by ${notes.id} limit 1)`);
+    add("Rejection reason", sql`(select ${matchSnippet(sql`${applications.rejectionReason}`, term)} from ${applications}
+      where ${applications.candidateId} = ${candidates.id} and ${visible}
+      and ${applications.rejectionReason} ilike ${likePattern(term)} order by ${applications.id} limit 1)`);
+    if (phoneScreens) add("Phone screen", sql`(select ${matchSnippet(sql`${applicationNotes.body}`, term)}
+      from ${applicationNotes} join ${applications} on ${applications.id} = ${applicationNotes.applicationId}
+      where ${applications.candidateId} = ${candidates.id} and ${visible}
+      and ${applicationNotes.body} ilike ${likePattern(term)} order by ${applicationNotes.id} limit 1)`);
+    // Other profile fields are searchable, but do not expose raw contact or activity values in reasons.
+    for (const [label, value] of [["Email", candidates.email], ["Phone", candidates.phone],
+      ["Location", candidates.location], ["Source", candidates.source]] as const) {
+      add(label, sql`case when ${value} ilike ${likePattern(term)} then 'Matched profile field' else null end`);
+    }
+    add("Application history", sql`case when exists (select 1 from ${activity}
+      join ${applications} on ${applications.id} = ${activity.applicationId}
+      where ${applications.candidateId} = ${candidates.id} and ${visible}
+      and ${activity.data}::text ilike ${likePattern(term)}) then 'Matched application history' else null end`);
+  }
+  return sql<CandidateMatchReason[]>`coalesce((select jsonb_agg(item order by position) from (
+    select item, min(position) as position
+    from jsonb_array_elements(jsonb_build_array(${sql.join(entries, sql`, `)})) with ordinality as evidence(item, position)
+    where item->>'snippet' is not null group by item order by min(position) limit 8
+  ) as matched), '[]'::jsonb)`;
+}
+
 /** Candidates matching the filters, relevance first when requested. */
 export async function searchCandidates(
   user: SessionUser,
@@ -233,6 +284,7 @@ export async function searchCandidates(
   const where = await candidateWhere(user, filters);
   if (!where) return [];
   const rank = await candidateRank(user, filters);
+  const reasons = await candidateMatchReasons(user, filters);
   return db()
     .select({
       id: candidates.id,
@@ -241,6 +293,7 @@ export async function searchCandidates(
       source: candidates.source,
       tags: candidates.tags,
       createdAt: candidates.createdAt,
+      matchReasons: reasons,
     })
     .from(candidates)
     .where(where)
