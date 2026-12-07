@@ -13,13 +13,15 @@ test("commas, quotes, and line breaks are quoted", () => {
 });
 
 test("cells that would run as spreadsheet formulas are neutralized", () => {
-  const out = body(toCsv(["Source"], [["=HYPERLINK(\"http://evil\")"], ["+1"], ["-2"], ["@SUM(A1)"], ["Referral"]]));
+  const out = body(toCsv(["Source"], [["=HYPERLINK(\"http://evil\")"], ["+1"], ["-2"], ["@SUM(A1)"], [" =CMD()"], ["\t=1+1"], ["Referral"]]));
   assert.deepEqual(out.trim().split("\r\n"), [
     "Source",
     '"\'=HYPERLINK(""http://evil"")"',
     "'+1",
     "'-2",
     "'@SUM(A1)",
+    "' =CMD()",
+    "'\t=1+1",
     "Referral",
   ]);
 });

@@ -295,6 +295,14 @@ export function formatAuditDetails(entry: { action: string; data: Record<string,
   if (entry.action === "workspace_exported" && typeof safe.candidates === "number") {
     parts.push(`${safe.candidates} candidates`);
   }
+  if (entry.action === "workspace_imported" && safe.via === "csv") {
+    if (typeof safe.preset === "string") parts.push(`preset: ${safe.preset}`);
+    if (typeof safe.file_name === "string") parts.push(safe.file_name);
+    if (typeof safe.batch_tag === "string") parts.push(`#${safe.batch_tag}`);
+    if (typeof safe.created_candidates === "number") parts.push(`${safe.created_candidates} new candidates`);
+    if (typeof safe.created_applications === "number") parts.push(`${safe.created_applications} applications`);
+    if (typeof safe.skipped_applications === "number") parts.push(`${safe.skipped_applications} skipped`);
+  }
   if (entry.action === "mfa_recovery_code_used" && typeof safe.remainingCodes === "number") {
     parts.push(`${safe.remainingCodes} recovery codes left`);
   }
