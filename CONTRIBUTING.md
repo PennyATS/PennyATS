@@ -42,7 +42,7 @@ Use a disposable local Postgres database whose name ends in `_test`. For example
 
 Run `pnpm --filter @pennyats/web exec playwright install chromium` once, then `pnpm test:integration`. The test command applies migrations, adds synthetic seed data, starts the app, and checks the sign-in, application, pipeline, and scorecard flow in Chromium. Never point it at a real instance.
 
-Pre-launch ([#241](https://github.com/PennyATS/PennyATS/issues/241), [#289](https://github.com/PennyATS/PennyATS/issues/289), [#295](https://github.com/PennyATS/PennyATS/issues/295)): Docker, demo, one-click deploy, backup restore, CodeQL, and the full Playwright suite run **nightly**, on demand (Actions → CI → Run workflow), on push to `main`, or on a ready (non-draft) PR labelled `run-deep-ci` or `run-integration`. Add a label only for auth, permissions, RLS, pipeline, apply, privacy, or encryption changes. Keep the PR draft while iterating; mark it ready when the suite should run. Ordinary UI PRs should not carry those labels.
+Pre-launch ([#241](https://github.com/PennyATS/PennyATS/issues/241), [#289](https://github.com/PennyATS/PennyATS/issues/289), [#295](https://github.com/PennyATS/PennyATS/issues/295)): Docker, demo, one-click deploy, backup restore, and the full Playwright suite run **nightly**, on demand (Actions → CI → Run workflow), on push to `main`, or on a ready (non-draft) PR labelled `run-deep-ci` or `run-integration`. CodeQL stays on every PR (required on `main`). Add a deep label only for auth, permissions, RLS, pipeline, apply, privacy, or encryption changes. Keep the PR draft while iterating; mark it ready when the suite should run. Ordinary UI PRs should not carry those labels.
 
 ## How the project works
 

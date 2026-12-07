@@ -1,7 +1,8 @@
 name: Security
 
-# Fast PR gate (#295): dependency review + secret scan.
-# CodeQL is part of the deep suite (weekly schedule, main, or labelled PRs) (#120).
+# Every-PR security gate (#120, #295): dependency review, CodeQL, and secret scan.
+# These are required status checks on main. Heavier Docker/demo/Playwright jobs live in ci.yml
+# and are deep-suite only.
 on:
   push:
     branches: [main]
@@ -36,12 +37,6 @@ jobs:
 
   codeql:
     name: CodeQL
-    if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
-        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
-         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
