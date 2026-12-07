@@ -163,7 +163,7 @@ Parent: [#249](https://github.com/PennyATS/PennyATS/issues/249), under the umbre
 
 ## CI velocity (pre-launch)
 
-[#295](https://github.com/PennyATS/PennyATS/issues/295): every PR runs the fast gate (typecheck, unit tests, build, dependency review, CodeQL, secret scan). Deep suites (Docker, demo, Playwright integration, restore) run nightly, on `main`, on demand, or on ready PRs labelled `run-deep-ci` / `run-integration`. Agents merge on the fast gate and do not babysit CI. See `AGENTS.md`.
+[#295](https://github.com/PennyATS/PennyATS/issues/295) / [#301](https://github.com/PennyATS/PennyATS/issues/301): every PR runs the fast gate (typecheck, unit tests, build, dependency review, CodeQL, secret scan). Deep suites (Docker, demo, Playwright integration, restore) run nightly, on demand, or on ready PRs labelled `run-deep-ci` / `run-integration` — not on every push to `main`. Agents merge on the fast gate, do not auto-label deep CI, and do not babysit CI. See `AGENTS.md`.
 
 ## Already on the roadmap
 

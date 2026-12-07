@@ -1,6 +1,7 @@
 name: Backup restore drill
 
-# Deep suite (#295): not on ordinary PRs. Nightly-ish (weekly), main, manual, or labelled PRs.
+# Deep suite (#295, #301): not on ordinary PRs or every main push.
+# Weekly schedule, manual dispatch, or labelled ready PRs.
 on:
   push:
     branches: [main]
@@ -17,7 +18,6 @@ jobs:
   synthetic-restore:
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
         (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
          contains(github.event.pull_request.labels.*.name, 'run-integration')))

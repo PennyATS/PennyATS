@@ -32,11 +32,12 @@ The owner does not review code, so the safeguards are the fast gate, your own re
 
 ### Deep CI (not every PR)
 
-Docker Compose, demo smoke, one-click deploy smoke, backup restore, and the full browser/database integration suite run **nightly**, on `workflow_dispatch`, on push to `main`, or on ready (non-draft) PRs labelled `run-deep-ci` or `run-integration` (#241, #289, #295). CodeQL stays on every PR because it is a required check on `main`.
+Docker Compose, demo smoke, one-click deploy smoke, backup restore, and the full browser/database integration suite run **nightly**, on `workflow_dispatch`, or on ready (non-draft) PRs labelled `run-deep-ci` or `run-integration` (#241, #289, #295, #301). They do **not** run on ordinary PRs and do **not** run on every push to `main`. CodeQL stays on every PR because it is a required check on `main`.
 
-- Add `run-integration` (or `run-deep-ci` for the whole deep suite) only when the PR touches auth, permissions, RLS, the pipeline, the apply flow, privacy, or encryption. Do **not** auto-label ordinary UI/docs PRs.
-- Keep labelled PRs draft while checkpointing; mark ready when the suite should run. Prefer running the affected integration specs locally before that.
-- Do not babysit deep CI. Unattended reds on `main` / nightly are for Nightwatch (or a morning fixer), not a coding-agent wait loop.
+- **Do not auto-add** `run-integration` or `run-deep-ci`. Default is the fast gate plus nightly. Labelling re-burns the deep suite and often fails for unrelated flakes (#298 on #253).
+- Add a deep label only when a human explicitly asks, or when Nightwatch / a fixer is deliberately re-running coverage. Topic alone (auth, pipeline, apply, etc.) is **not** enough to self-label.
+- Prefer running the affected integration specs locally when you care about coverage before merge.
+- Do not babysit deep CI. Unattended reds on nightly / labelled runs are for Nightwatch (or a morning fixer), not a coding-agent wait loop.
 - Do not put wall-clock timing thresholds in integration tests: shared GitHub runners are too noisy for them.
 
 ## Issue tracking
