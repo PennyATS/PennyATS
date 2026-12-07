@@ -85,22 +85,23 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
     ilike(candidates.source, p),
     sql`array_to_string(${candidates.tags}, ' ') ilike ${p}`,
     ilike(candidates.resumeText, p),
-    noteText ? inArray(candidates.id,
+    noteText ? exists(
       db()
-        .select({ candidateId: notes.candidateId })
+        .select({ x: sql`1` })
         .from(notes)
-        .where(or(
+        .where(and(eq(notes.candidateId, candidates.id), or(
           lexical ? sql`${notes.searchVector} @@ ${lexical}` : undefined,
           ilike(notes.body, p),
-        )),
+        ))),
     ) : undefined,
     // Rejection reasons and other application history, on jobs the user can see.
-    applicationText ? inArray(candidates.id,
+    applicationText ? exists(
       db()
-        .select({ candidateId: applications.candidateId })
+        .select({ x: sql`1` })
         .from(applications)
         .where(
           and(
+            eq(applications.candidateId, candidates.id),
             visibleApps,
             or(
               lexical ? sql`${applications.searchVector} @@ ${lexical}` : undefined,
@@ -108,21 +109,21 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
               // Phone screen notes, kept even after a rejection. Only for people who may read
               // them (#97), so a search can't reveal what they say.
               phoneScreens
-                ? inArray(applications.id,
+                ? exists(
                     db()
-                      .select({ applicationId: applicationNotes.applicationId })
+                      .select({ x: sql`1` })
                       .from(applicationNotes)
-                      .where(or(
+                      .where(and(eq(applicationNotes.applicationId, applications.id), or(
                         lexical ? sql`${applicationNotes.searchVector} @@ ${lexical}` : undefined,
                         ilike(applicationNotes.body, p),
-                      )),
+                      ))),
                   )
                 : undefined,
-              inArray(applications.id,
+              exists(
                 db()
-                  .select({ applicationId: activity.applicationId })
+                  .select({ x: sql`1` })
                   .from(activity)
-                  .where(sql`${activity.data}::text ilike ${p}`),
+                  .where(and(eq(activity.applicationId, applications.id), sql`${activity.data}::text ilike ${p}`)),
               ),
             ),
           ),
@@ -303,7 +304,9 @@ export async function pageMatchReasons(
   includeApplicationText = true,
 ): Promise<Map<string, CandidateMatchReason[]>> {
   if (!candidateIds.length || !rankingPlan(filters.q, filters.sort).terms.length) return new Map();
-  const where = await candidateWhere(user, filters, includeNoteText, includeApplicationText);
+  // The first page query already selected these IDs by q. Recheck current
+  // visibility here without running the full Boolean search a second time.
+  const where = await candidateWhere(user, { ...filters, q: undefined }, includeNoteText, includeApplicationText);
   if (!where) return new Map();
   const reasons = await candidateMatchReasons(user, filters, includeNoteText, includeApplicationText);
   const rows = await db().select({ id: candidates.id, matchReasons: reasons })
