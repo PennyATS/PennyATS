@@ -828,7 +828,7 @@
           "Candidates"
         ],
         "summary": "Search candidates",
-        "description": "Same filters and boolean search as the Candidates page. Newest first.\n\nScope: `candidates:read`. Permission: `candidates.view`.",
+        "description": "Same filters and Boolean search as the Candidates page. Relevance for positive search terms by default; otherwise newest.\n\nScope: `candidates:read`. Permission: `candidates.view`.",
         "security": [
           {
             "apiKey": [
@@ -859,6 +859,19 @@
             "schema": {
               "type": "string",
               "maxLength": 500
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "Relevance for positive search terms by default; otherwise newest.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relevance",
+                "newest"
+              ]
             }
           },
           {
@@ -972,7 +985,106 @@
                     "data": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Candidate"
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "full_name": {
+                            "type": "string"
+                          },
+                          "email": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "phone": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "linkedin_url": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "location": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "source": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "tags": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "has_resume": {
+                            "type": "boolean"
+                          },
+                          "consented_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "description": "ISO 8601 timestamp in UTC."
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "ISO 8601 timestamp in UTC."
+                          },
+                          "match_reasons": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "field": {
+                                  "type": "string"
+                                },
+                                "snippet": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "field",
+                                "snippet"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "Permission-scoped plain-text search evidence."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "full_name",
+                          "email",
+                          "phone",
+                          "linkedin_url",
+                          "location",
+                          "source",
+                          "tags",
+                          "has_resume",
+                          "consented_at",
+                          "created_at"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "next_cursor": {
@@ -5319,89 +5431,6 @@
         ],
         "additionalProperties": false,
         "description": "One candidate's application to one job."
-      },
-      "Candidate": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "full_name": {
-            "type": "string"
-          },
-          "email": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "phone": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "linkedin_url": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "location": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "has_resume": {
-            "type": "boolean"
-          },
-          "consented_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "description": "ISO 8601 timestamp in UTC."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "ISO 8601 timestamp in UTC."
-          }
-        },
-        "required": [
-          "id",
-          "full_name",
-          "email",
-          "phone",
-          "linkedin_url",
-          "location",
-          "source",
-          "tags",
-          "has_resume",
-          "consented_at",
-          "created_at"
-        ],
-        "additionalProperties": false,
-        "description": "A person. Emails are stored lowercased and are unique."
       },
       "CandidateDetail": {
         "type": "object",
