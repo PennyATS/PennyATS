@@ -235,7 +235,7 @@ function matchSnippet(value: SQL, term: string): SQL {
 }
 
 /** Reasons reuse the same visibility rules as Boolean search and ranking. */
-export async function candidateMatchReasons(user: SessionUser, filters: CandidateFilters): Promise<SQL<CandidateMatchReason[]>> {
+export async function candidateMatchReasons(user: SessionUser, filters: CandidateFilters, includeNoteText = true): Promise<SQL<CandidateMatchReason[]>> {
   const terms = rankingPlan(filters.q, filters.sort).terms;
   if (!terms.length) return sql<CandidateMatchReason[]>`'[]'::jsonb`;
   const ids = await visibleJobIds(user);
@@ -248,13 +248,13 @@ export async function candidateMatchReasons(user: SessionUser, filters: Candidat
     add("Name", matchSnippet(sql`${candidates.fullName}`, term));
     add("Tags", matchSnippet(sql`array_to_string(${candidates.tags}, ' ')`, term));
     add("Resume", matchSnippet(sql`${candidates.resumeText}`, term));
-    add("Note", sql`(select ${matchSnippet(sql`${notes.body}`, term)} from ${notes}
+    if (includeNoteText) add("Note", sql`(select ${matchSnippet(sql`${notes.body}`, term)} from ${notes}
       where ${notes.candidateId} = ${candidates.id} and ${notes.body} ilike ${likePattern(term)}
       order by ${notes.id} limit 1)`);
     add("Rejection reason", sql`(select ${matchSnippet(sql`${applications.rejectionReason}`, term)} from ${applications}
       where ${applications.candidateId} = ${candidates.id} and ${visible}
       and ${applications.rejectionReason} ilike ${likePattern(term)} order by ${applications.id} limit 1)`);
-    if (phoneScreens) add("Phone screen", sql`(select ${matchSnippet(sql`${applicationNotes.body}`, term)}
+    if (phoneScreens && includeNoteText) add("Phone screen", sql`(select ${matchSnippet(sql`${applicationNotes.body}`, term)}
       from ${applicationNotes} join ${applications} on ${applications.id} = ${applicationNotes.applicationId}
       where ${applications.candidateId} = ${candidates.id} and ${visible}
       and ${applicationNotes.body} ilike ${likePattern(term)} order by ${applicationNotes.id} limit 1)`);
