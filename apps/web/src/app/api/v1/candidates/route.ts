@@ -14,7 +14,7 @@ import { addTags } from "@/lib/pipeline";
 import { parseCandidate } from "@/lib/validation";
 import { deliverDueWebhooks } from "@/lib/webhooks";
 
-export const GET = apiHandler(routes.listCandidates, async ({ user, query }) => {
+export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }) => {
   // Same filters as the Candidates page, so the API and the app always agree.
   const filters = readFilters({
     q: query.q,
@@ -33,7 +33,7 @@ export const GET = apiHandler(routes.listCandidates, async ({ user, query }) => 
   if (!where) return { data: [], next_cursor: null };
   const ranked = rankingPlan(filters.q, filters.sort).sort === "relevance";
   const rank = await candidateRank(user, filters);
-  const reasons = await candidateMatchReasons(user, filters);
+  const reasons = await candidateMatchReasons(user, filters, key.scopes.includes("notes:read"));
   // Preserve existing newest-first cursors. Relevance cursors carry the score
   // as well as timestamp/id, and are not interchangeable with newest cursors.
   let cursor = null as ReturnType<typeof decodeCursor>;
