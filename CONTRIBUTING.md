@@ -26,7 +26,7 @@ pnpm dev
 
 ## Checks to run
 
-Every pull request must pass the same checks CI runs:
+Every pull request must pass the **fast gate** CI runs on every PR ([#295](https://github.com/PennyATS/PennyATS/issues/295)):
 
 ```bash
 pnpm typecheck
@@ -36,13 +36,13 @@ pnpm build
 
 If you change something users can see, also try it in the browser and say what you tested in the pull request.
 
-### Browser and database integration tests
+### Deep CI and browser/database integration tests
 
 Use a disposable local Postgres database whose name ends in `_test`. For example, start a temporary container with `docker run --rm -e POSTGRES_USER=pennyats -e POSTGRES_PASSWORD=pennyats -e POSTGRES_DB=pennyats_test -p 127.0.0.1:5432:5432 postgres:18`, then set `TEST_DATABASE_URL` to `postgres://pennyats:pennyats@127.0.0.1:5432/pennyats_test`.
 
-Run `pnpm --filter @pennyats/web exec playwright install chromium` once, then `pnpm test:integration`. The test command applies migrations, adds synthetic seed data, starts the app, and checks the sign-in, application, pipeline, and scorecard flow in Chromium. CI uses a temporary Postgres service for the same command. Never point it at a real instance.
+Run `pnpm --filter @pennyats/web exec playwright install chromium` once, then `pnpm test:integration`. The test command applies migrations, adds synthetic seed data, starts the app, and checks the sign-in, application, pipeline, and scorecard flow in Chromium. Never point it at a real instance.
 
-Temporary, before launch ([#241](https://github.com/PennyATS/PennyATS/issues/241), [#289](https://github.com/PennyATS/PennyATS/issues/289)): in CI this suite runs nightly, on demand (Actions, CI, Run workflow), and on a ready (non-draft) pull request that carries the `run-integration` label. Add the label to PRs that touch auth, permissions, the pipeline, or the apply flow, keep the PR draft while iterating, mark it ready when it should get the suite, and run the suite locally before opening them.
+Pre-launch ([#241](https://github.com/PennyATS/PennyATS/issues/241), [#289](https://github.com/PennyATS/PennyATS/issues/289), [#295](https://github.com/PennyATS/PennyATS/issues/295)): Docker, demo, one-click deploy, backup restore, CodeQL, and the full Playwright suite run **nightly**, on demand (Actions → CI → Run workflow), on push to `main`, or on a ready (non-draft) PR labelled `run-deep-ci` or `run-integration`. Add a label only for auth, permissions, RLS, pipeline, apply, privacy, or encryption changes. Keep the PR draft while iterating; mark it ready when the suite should run. Ordinary UI PRs should not carry those labels.
 
 ## How the project works
 
