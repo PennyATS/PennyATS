@@ -85,23 +85,22 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
     ilike(candidates.source, p),
     sql`array_to_string(${candidates.tags}, ' ') ilike ${p}`,
     ilike(candidates.resumeText, p),
-    noteText ? exists(
+    noteText ? inArray(candidates.id,
       db()
-        .select({ x: sql`1` })
+        .select({ candidateId: notes.candidateId })
         .from(notes)
-        .where(and(eq(notes.candidateId, candidates.id), or(
+        .where(or(
           lexical ? sql`${notes.searchVector} @@ ${lexical}` : undefined,
           ilike(notes.body, p),
-        ))),
+        )),
     ) : undefined,
     // Rejection reasons and other application history, on jobs the user can see.
-    applicationText ? exists(
+    applicationText ? inArray(candidates.id,
       db()
-        .select({ x: sql`1` })
+        .select({ candidateId: applications.candidateId })
         .from(applications)
         .where(
           and(
-            eq(applications.candidateId, candidates.id),
             visibleApps,
             or(
               lexical ? sql`${applications.searchVector} @@ ${lexical}` : undefined,
@@ -109,21 +108,21 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
               // Phone screen notes, kept even after a rejection. Only for people who may read
               // them (#97), so a search can't reveal what they say.
               phoneScreens
-                ? exists(
+                ? inArray(applications.id,
                     db()
-                      .select({ x: sql`1` })
+                      .select({ applicationId: applicationNotes.applicationId })
                       .from(applicationNotes)
-                      .where(and(eq(applicationNotes.applicationId, applications.id), or(
+                      .where(or(
                         lexical ? sql`${applicationNotes.searchVector} @@ ${lexical}` : undefined,
                         ilike(applicationNotes.body, p),
-                      ))),
+                      )),
                   )
                 : undefined,
-              exists(
+              inArray(applications.id,
                 db()
-                  .select({ x: sql`1` })
+                  .select({ applicationId: activity.applicationId })
                   .from(activity)
-                  .where(and(eq(activity.applicationId, applications.id), sql`${activity.data}::text ilike ${p}`)),
+                  .where(sql`${activity.data}::text ilike ${p}`),
               ),
             ),
           ),
