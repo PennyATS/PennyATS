@@ -7,6 +7,11 @@ export type WorkspaceDocumentImportOptions = {
   batchTag?: string | null;
   actorEmail?: string | null;
   actorName?: string | null;
+  /**
+   * Lowercased emails of users that already exist in the workspace. Scorecard authors
+   * outside this set (and not the actor) are saved as notes instead of provisioning accounts.
+   */
+  knownUserEmails?: ReadonlySet<string>;
 };
 
 /** Deterministic RFC 4122-shaped UUID so re-importing the same CSV never duplicates notes or scorecards. */
@@ -41,12 +46,15 @@ export function csvRowsToWorkspaceDocument(
   const actorEmail = options?.actorEmail ? options.actorEmail.trim().toLowerCase() : null;
   const emitLifecycleEvents = Boolean(options);
 
+  const knownUserEmails = options?.knownUserEmails;
   const peopleByEmail = new Map<string, ExportDocument["people"][number]>();
   const registerPerson = (email: string | null, preferredRole: "admin" | "interviewer" = "interviewer") => {
     if (!email) return null;
     const normalized = email.trim().toLowerCase();
+    const isActor = Boolean(actorEmail && normalized === actorEmail);
+    // Never invent accounts from CSV-controlled emails: only the actor and existing users.
+    if (knownUserEmails && !isActor && !knownUserEmails.has(normalized)) return null;
     if (!peopleByEmail.has(normalized)) {
-      const isActor = actorEmail && normalized === actorEmail;
       peopleByEmail.set(normalized, {
         email: normalized,
         name: isActor && options?.actorName ? options.actorName : displayNameFromEmail(normalized),
@@ -172,12 +180,41 @@ export function csvRowsToWorkspaceDocument(
       }
 
       for (const sc of row.scorecards ?? []) {
-        const scAuthor = registerPerson(sc.authorEmail, "interviewer")!;
+        const scAuthor = registerPerson(sc.authorEmail, "interviewer");
+        const scDate = clampAfter(sc.submittedAt ?? latestStageMoveDate, appliedDate);
+        const scIso = scDate.toISOString();
+        if (!scAuthor) {
+          // Unknown reviewer: preserve feedback as a note under the importer, never create a user.
+          if (actorEmail) {
+            const noteAuthor = registerPerson(actorEmail, "admin")!;
+            const ratingText = Object.entries(sc.ratings)
+              .map(([attr, score]) => `${attr}=${score}`)
+              .join("; ");
+            const parts = [
+              `Imported interview feedback (reviewer ${sc.authorEmail} is not a workspace user)`,
+              `Stage: ${sc.stageName}`,
+              `Recommendation: ${sc.recommendation}`,
+              ratingText ? `Ratings: ${ratingText}` : "",
+              sc.summary ?? "",
+            ].filter(Boolean);
+            const body = parts.join("\n");
+            const noteId = deterministicUuid("csv-scorecard-note", `${emailKey}\0${row.jobId}\0${sc.authorEmail}\0${sc.stageName}\0${body}`);
+            if (!seenNoteIds.has(noteId)) {
+              seenNoteIds.add(noteId);
+              notes.push({
+                id: noteId,
+                candidate_id: candidate.id,
+                author_email: noteAuthor,
+                body,
+                created_at: scIso,
+              });
+            }
+          }
+          continue;
+        }
         const scId = deterministicUuid("csv-scorecard", `${emailKey}\0${row.jobId}\0${scAuthor}\0${sc.stageName}`);
         if (seenScorecardIds.has(scId)) continue;
         seenScorecardIds.add(scId);
-        const scDate = clampAfter(sc.submittedAt ?? latestStageMoveDate, appliedDate);
-        const scIso = scDate.toISOString();
         scorecards.push({
           id: scId,
           application_id: appId,
