@@ -6,11 +6,13 @@ import { visibleJobIds } from "./hiring";
 import { can } from "./permissions";
 import { likePattern, parseQuery, type QueryNode } from "./search-query";
 import { isUuid } from "./validation";
+import { rankingPlan, SEARCH_FIELD_WEIGHTS, type CandidateSearchSort } from "./candidate-ranking";
 
 /** Candidate list filters. All optional; they combine with AND. Kept in the URL. */
 export type CandidateFilters = {
   /** Boolean search over profile, tags, resume, notes, and activity. */
   q?: string;
+  sort?: CandidateSearchSort;
   name?: string;
   email?: string;
   source?: string;
@@ -24,7 +26,7 @@ export type CandidateFilters = {
   to?: string;
 };
 
-const KEYS = ["q", "name", "email", "source", "job", "stage", "status", "tag", "from", "to"] as const;
+const KEYS = ["q", "name", "email", "source", "job", "stage", "status", "tag", "from", "to", "sort"] as const;
 const STATUSES = ["active", "hired", "rejected", "withdrawn"] as const;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -40,6 +42,7 @@ export function readFilters(params: Record<string, string | string[] | undefined
   const job = get("job");
   return {
     q: get("q"),
+    sort: get("sort") === "newest" ? "newest" : get("sort") === "relevance" ? "relevance" : undefined,
     name: get("name"),
     email: get("email"),
     source: get("source"),
@@ -63,7 +66,7 @@ export function filtersQuery(filters: CandidateFilters): string {
 }
 
 export function hasFilters(filters: CandidateFilters): boolean {
-  return KEYS.some((k) => Boolean(filters[k]));
+  return KEYS.some((k) => k !== "sort" && Boolean(filters[k]));
 }
 
 /** SQL for one search term: anywhere in the profile, resume, notes, or application history. */
@@ -182,7 +185,46 @@ export type CandidateListRow = {
   createdAt: Date;
 };
 
-/** Candidates matching the filters, newest first. */
+/**
+ * Rank only already-authorized candidates. The Boolean WHERE clause remains
+ * unchanged. Each positive term contributes separately, avoiding an AND
+ * requirement inside an individual field when terms occur across fields.
+ * Application evidence is scoped to visible jobs and phone-screen permission.
+ * No activity JSON, EEO, or hidden evidence contributes to this score.
+ */
+export async function candidateRank(user: SessionUser, filters: CandidateFilters): Promise<SQL<number>> {
+  const plan = rankingPlan(filters.q, filters.sort);
+  if (plan.sort === "newest") return sql<number>`0::real`;
+  const ids = await visibleJobIds(user);
+  if (ids !== null && ids.length === 0) return sql<number>`0::real`;
+  const visible = ids === null ? sql`true` : inArray(applications.jobId, ids);
+  const phoneScreens = can(user, "notes.phone_screen.read");
+  const field = (value: SQL, weight: string, term: string) => sql`(
+    ts_rank_cd(setweight(to_tsvector('simple', coalesce(${value}, '')), ${weight}::"char"),
+      phraseto_tsquery('simple', ${term}))
+    + case when coalesce(${value}, '') ilike ${likePattern(term)} then
+        case ${weight} when 'A' then 0.1 when 'B' then 0.04 else 0.02 end
+      else 0 end
+  )`;
+  const scores = plan.terms.map((term) => {
+    const name = field(sql`${candidates.fullName}`, SEARCH_FIELD_WEIGHTS.name, term);
+    const tags = field(sql`array_to_string(${candidates.tags}, ' ')`, SEARCH_FIELD_WEIGHTS.tags, term);
+    const resume = field(sql`${candidates.resumeText}`, SEARCH_FIELD_WEIGHTS.resume, term);
+    const note = field(sql`${notes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
+    const rejection = field(sql`${applications.rejectionReason}`, SEARCH_FIELD_WEIGHTS.rejection, term);
+    const screen = field(sql`${applicationNotes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
+    return sql`(${name} + ${tags} + ${resume}
+      + coalesce((select max(${note}) from ${notes} where ${notes.candidateId} = ${candidates.id}), 0)
+      + coalesce((select max(${rejection}) from ${applications}
+          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0)
+      + ${phoneScreens ? sql`coalesce((select max(${screen}) from ${applicationNotes}
+          join ${applications} on ${applications.id} = ${applicationNotes.applicationId}
+          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0)` : sql`0`})`;
+  });
+  return sql<number>`(${sql.join(scores, sql` + `)})::real`.mapWith(Number);
+}
+
+/** Candidates matching the filters, relevance first when requested. */
 export async function searchCandidates(
   user: SessionUser,
   filters: CandidateFilters,
@@ -190,6 +232,7 @@ export async function searchCandidates(
 ): Promise<CandidateListRow[]> {
   const where = await candidateWhere(user, filters);
   if (!where) return [];
+  const rank = await candidateRank(user, filters);
   return db()
     .select({
       id: candidates.id,
@@ -201,7 +244,7 @@ export async function searchCandidates(
     })
     .from(candidates)
     .where(where)
-    .orderBy(desc(candidates.createdAt), desc(candidates.id))
+    .orderBy(desc(rank), desc(candidates.createdAt), desc(candidates.id))
     .limit(limit);
 }
 
@@ -217,15 +260,21 @@ export async function reviewNeighbors(
 ): Promise<{ prev: string | null; next: string | null; position: number | null; total: number }> {
   const where = await candidateWhere(user, filters);
   if (!where) return { prev: null, next: null, position: null, total: 0 };
+  const rank = await candidateRank(user, filters);
   const rows = await db()
-    .select({ id: candidates.id, createdAt: candidates.createdAt })
+    .select({ id: candidates.id, createdAt: candidates.createdAt, rank })
     .from(candidates)
     .where(where)
-    .orderBy(desc(candidates.createdAt), desc(candidates.id))
+    .orderBy(desc(rank), desc(candidates.createdAt), desc(candidates.id))
     .limit(5000);
   const index = rows.findIndex((r) => r.id === current.id);
   if (index >= 0) {
     return { prev: rows[index - 1]?.id ?? null, next: rows[index + 1]?.id ?? null, position: index + 1, total: rows.length };
+  }
+  // If relevance is active, a dropped-out candidate has no reliable position.
+  // Do not invent a date-based position in a differently sorted list.
+  if (rankingPlan(filters.q, filters.sort).sort === "relevance") {
+    return { prev: null, next: null, position: null, total: rows.length };
   }
   // Sorted newest first, ties by id descending.
   const after = rows.findIndex(
