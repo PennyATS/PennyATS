@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { logoutAction } from "@/app/(auth)/actions";
 import { markAllReadAction, openNotificationAction } from "@/app/(app)/notifications/actions";
@@ -10,6 +10,7 @@ import { BRAND } from "@/lib/brand";
 import { homeRedirect } from "@/lib/home-layout";
 import { can } from "@/lib/permissions";
 import { settingsPagesFor } from "@/lib/settings-nav";
+import { CommandPalette, openCommandPalette, PaletteIconTrigger, PaletteTrigger } from "@/components/command-palette";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type IconName =
@@ -268,7 +269,6 @@ function NotificationsMenu({ inbox }: { inbox: Inbox }) {
 
 export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name" | "avatarColor" | "role" | "roleName" | "permissions">; notifications: Inbox }) {
   const pathname = usePathname();
-  const router = useRouter();
   const canAdmin = can(user, "settings.manage");
   // Executives see summaries, not individual candidates, so they get no candidate search.
   const canSearch = can(user, "candidates.view");
@@ -361,12 +361,6 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
     ...(can(user, "users.invite") ? [{ href: "/settings/users", label: "Teammate invite", icon: "candidates" as const }] : []),
   ];
 
-  function search(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const q = new FormData(e.currentTarget).get("q")?.toString().trim();
-    router.push(q ? `/candidates?q=${encodeURIComponent(q)}` : "/candidates");
-  }
-
   return (
     <header className="sticky top-0 z-40 border-b border-[#275343] bg-[#0d2e24] text-white shadow-[0_2px_12px_#08221920]">
       <div className="flex h-14 items-stretch gap-2 px-3 sm:px-5">
@@ -399,20 +393,9 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
           />
         </nav>
 
-        {/* Right: search, add, notifications, user. */}
+        {/* Right: search (command palette, #249), add, notifications, user. */}
         <div className="ml-auto hidden shrink-0 items-center gap-2 lg:flex">
-          <form role="search" onSubmit={search} className="relative" hidden={!canSearch}>
-            <label htmlFor="nav-search" className="sr-only">Search candidates</label>
-            <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-[#9fbcad]" />
-            <input
-              id="nav-search"
-              name="q"
-              key={pathname}
-              placeholder="Search candidates"
-              className="h-8 w-36 rounded-md border border-[#36614b] bg-white/10 pl-8 pr-2 text-xs text-white placeholder:text-[#9fbcad] focus:w-56 focus:bg-white/15 xl:w-48 xl:focus:w-64"
-              style={{ transition: "width 150ms" }}
-            />
-          </form>
+          <PaletteTrigger canSearch={canSearch} />
           {addItems.length > 0 && <Menu label="Add" icon="plus" variant="button" items={addItems} align="right" />}
           <NotificationsMenu inbox={notifications} />
           <Menu
@@ -438,11 +421,12 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
           </Menu>
         </div>
 
-        {/* Mobile: notifications and one menu with everything, on the right. */}
+        {/* Mobile: search, notifications, and one menu with everything, on the right. */}
+        <PaletteIconTrigger canSearch={canSearch} />
         <Link
           href="/notifications"
           aria-label={`Notifications${notifications.unread ? `, ${notifications.unread} unread` : ""}`}
-          className="ml-auto flex items-center gap-1 px-2 lg:hidden"
+          className="flex items-center gap-1 px-2 lg:hidden"
         >
           <Icon name="bell" className="size-5" />
           {notifications.unread > 0 && <span aria-hidden="true" className="rounded-full bg-[#f2b84b] px-1.5 text-[10px] font-bold text-[#0d2e24]">{notifications.unread}</span>}
@@ -453,10 +437,14 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
             <span aria-hidden="true" data-avatar-color={user.avatarColor} className="avatar-initials flex size-7 items-center justify-center rounded-full text-[10px] font-bold">{initials}</span>
           </summary>
           <nav aria-label="Mobile navigation" className="absolute left-0 right-0 top-full max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[#275343] bg-[#123a2e] p-3 shadow-xl">
-            <form role="search" onSubmit={search} className="mb-3" hidden={!canSearch}>
-              <label htmlFor="mobile-search" className="sr-only">Search candidates</label>
-              <input id="mobile-search" name="q" placeholder="Search candidates" className="h-9 w-full rounded-md border border-[#36614b] bg-white/10 px-3 text-sm text-white placeholder:text-[#9fbcad]" />
-            </form>
+            <button
+              type="button"
+              onClick={openCommandPalette}
+              className="mb-3 flex h-9 w-full items-center gap-2 rounded-md border border-[#36614b] bg-white/10 px-3 text-left text-sm text-[#c8ddd2] hover:bg-white/15 hover:text-white"
+            >
+              <Icon name="search" className="size-3.5 shrink-0" />
+              {canSearch ? "Search or jump to…" : "Jump to…"}
+            </button>
             <div className="grid gap-3 sm:grid-cols-2">
               {folders.map((folder) => (
                 <div key={folder.label}>
@@ -507,6 +495,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
           </ol>
         </nav>
       )}
+      <CommandPalette user={user} />
     </header>
   );
 }
