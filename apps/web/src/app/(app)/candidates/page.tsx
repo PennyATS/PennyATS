@@ -8,6 +8,31 @@ import { filterOptions, filtersQuery, hasFilters, readFilters, searchCandidates 
 import { can } from "@/lib/permissions";
 import { rankingPlan } from "@/lib/candidate-ranking";
 
+function HighlightMatch({ text, terms }: { text: string; terms: string[] }) {
+  const lower = text.toLowerCase();
+  const ranges: { start: number; end: number }[] = [];
+  for (const term of terms) {
+    const needle = term.toLowerCase();
+    if (!needle) continue;
+    for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, at + needle.length)) {
+      ranges.push({ start: at, end: at + needle.length });
+    }
+  }
+  ranges.sort((a, b) => a.start - b.start || b.end - a.end);
+  const merged: typeof ranges = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range.start <= last.end) last.end = Math.max(last.end, range.end);
+    else merged.push(range);
+  }
+  let offset = 0;
+  return <>{merged.map(({ start, end }) => {
+    const before = text.slice(offset, start);
+    offset = end;
+    return <span key={start}>{before}<mark>{text.slice(start, end)}</mark></span>;
+  })}{text.slice(offset)}</>;
+}
+
 const PAGE_SIZE = 100;
 
 export default async function CandidatesPage({
@@ -19,7 +44,8 @@ export default async function CandidatesPage({
   const sp = await searchParams;
   const filters = readFilters(sp);
   const filtered = hasFilters(filters);
-  const ranked = rankingPlan(filters.q, filters.sort).sort === "relevance";
+  const plan = rankingPlan(filters.q, filters.sort);
+  const ranked = plan.sort === "relevance";
   const ids = await visibleJobIds(user);
 
   const [rows, options, jobList] = await Promise.all([
@@ -189,6 +215,13 @@ export default async function CandidatesPage({
                     <tr key={c.id}>
                       <td>
                         <Link href={profileHref(c.id)} className="data-job-title">{c.name}</Link>
+                        {c.matchReasons.length > 0 && <details className="mt-1 text-xs">
+                          <summary className="link cursor-pointer">Why matched</summary>
+                          <ul className="mt-1 space-y-1 max-w-xs whitespace-normal">
+                            {c.matchReasons.map((reason, i) => <li key={i}><strong>{reason.field}:</strong> <HighlightMatch text={reason.snippet} terms={plan.terms} /></li>)}
+                          </ul>
+                        </details>}
+                        {filters.q && c.matchReasons.length === 0 && <p className="muted text-xs">Matches Boolean filters</p>}
                       </td>
                       <td><span className="data-primary">{c.email}</span></td>
                       <td>
