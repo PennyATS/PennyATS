@@ -221,19 +221,30 @@ export async function candidateRank(user: SessionUser, filters: CandidateFilters
       else 0 end
   )`;
   const scores = plan.terms.map((term) => {
+    const pattern = likePattern(term);
     const name = field(sql`${candidates.searchVector}`, sql`${candidates.fullName}`, SEARCH_FIELD_WEIGHTS.name, term);
-    const tags = sql`case when array_to_string(${candidates.tags}, ' ') ilike ${likePattern(term)} then 0.1 else 0 end`;
-    const resume = sql`case when ${candidates.resumeText} ilike ${likePattern(term)} then 0.04 else 0 end`;
+    const tags = sql`case when array_to_string(${candidates.tags}, ' ') ilike ${pattern} then 0.1 else 0 end`;
+    const resume = sql`case when ${candidates.resumeText} ilike ${pattern} then 0.04 else 0 end`;
     const note = field(sql`${notes.searchVector}`, sql`${notes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
     const rejection = field(sql`${applications.searchVector}`, sql`${applications.rejectionReason}`, SEARCH_FIELD_WEIGHTS.rejection, term);
     const screen = field(sql`${applicationNotes.searchVector}`, sql`${applicationNotes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
+    // These uncorrelated probes become one-time init plans. Most searches have
+    // no hit in at least one evidence table; skip its per-candidate score scan.
+    const noteExists = sql`exists(select 1 from ${notes} where
+      ${ids === null ? sql`true` : exists(db().select({ x: sql`1` }).from(applications).where(and(
+        eq(applications.candidateId, notes.candidateId), inArray(applications.jobId, ids),
+      )))} and (${notes.searchVector} @@ phraseto_tsquery('simple', ${term}) or ${notes.body} ilike ${pattern}))`;
+    const rejectionExists = sql`exists(select 1 from ${applications} where ${visible} and
+      (${applications.searchVector} @@ phraseto_tsquery('simple', ${term}) or ${applications.rejectionReason} ilike ${pattern}))`;
+    const screenExists = sql`exists(select 1 from ${applicationNotes} join ${applications} on ${applications.id} = ${applicationNotes.applicationId}
+      where ${visible} and (${applicationNotes.searchVector} @@ phraseto_tsquery('simple', ${term}) or ${applicationNotes.body} ilike ${pattern}))`;
     return sql`(${name} + ${tags} + ${resume}
-      + ${includeNoteText && can(user, "notes.view") ? sql`coalesce((select max(${note}) from ${notes} where ${notes.candidateId} = ${candidates.id}), 0)` : sql`0`}
-      + ${includeApplicationText && can(user, "applications.view") ? sql`coalesce((select max(${rejection}) from ${applications}
-          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0)` : sql`0`}
-      + ${phoneScreens ? sql`coalesce((select max(${screen}) from ${applicationNotes}
+      + ${includeNoteText && can(user, "notes.view") ? sql`case when ${noteExists} then coalesce((select max(${note}) from ${notes} where ${notes.candidateId} = ${candidates.id}), 0) else 0 end` : sql`0`}
+      + ${includeApplicationText && can(user, "applications.view") ? sql`case when ${rejectionExists} then coalesce((select max(${rejection}) from ${applications}
+          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0) else 0 end` : sql`0`}
+      + ${phoneScreens ? sql`case when ${screenExists} then coalesce((select max(${screen}) from ${applicationNotes}
           join ${applications} on ${applications.id} = ${applicationNotes.applicationId}
-          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0)` : sql`0`})`;
+          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0) else 0 end` : sql`0`})`;
   });
   return sql<number>`(${sql.join(scores, sql` + `)})::real`.mapWith(Number);
 }
