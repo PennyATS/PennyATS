@@ -622,35 +622,43 @@ function parseRecommendation(raw: string): ImportedStructuredScorecard["recommen
   return null;
 }
 
-function parseStructuredRatings(raw: string): Record<string, number> | null {
+/** Attribute names that would pollute Object.prototype if assigned as object keys. */
+const DANGEROUS_RATING_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+function isSafeRatingKey(name: string): boolean {
+  return Boolean(name) && !DANGEROUS_RATING_KEYS.has(name);
+}
+
+/** Parse vendor scorecard ratings JSON or `attr=1;attr=2` text into a plain map (no prototype keys). */
+export function parseStructuredRatings(raw: string): Record<string, number> | null {
   const trimmed = raw.trim();
   if (!trimmed) return {};
   if (trimmed.startsWith("{")) {
     try {
       const parsed = JSON.parse(trimmed) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-      const out: Record<string, number> = {};
+      const out = Object.create(null) as Record<string, number>;
       for (const [attr, score] of Object.entries(parsed as Record<string, unknown>)) {
         const name = attr.trim();
         const num = Number(score);
-        if (!name || !Number.isInteger(num) || num < 1 || num > 4) return null;
+        if (!isSafeRatingKey(name) || !Number.isInteger(num) || num < 1 || num > 4) return null;
         out[name] = num;
       }
-      return out;
+      return { ...out };
     } catch {
       return null;
     }
   }
-  const out: Record<string, number> = {};
+  const out = Object.create(null) as Record<string, number>;
   for (const entry of trimmed.split(/[;\n]+/)) {
     if (!entry.trim()) continue;
     const match = /^([^:=]+)[:=]\s*([1-4])$/.exec(entry.trim());
     if (!match) return null;
     const attr = match[1].trim();
-    if (!attr) return null;
+    if (!isSafeRatingKey(attr)) return null;
     out[attr] = Number(match[2]);
   }
-  return out;
+  return { ...out };
 }
 
 /**

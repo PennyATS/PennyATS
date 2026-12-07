@@ -14,8 +14,10 @@ import {
   validateImportFileMeta,
   type ImportMapping,
   type ImportPreset,
+  type ImportRow,
 } from "@/lib/candidate-import";
 import {
+  emailsHiddenFromViewer,
   loadExistingWorkspaceMatches,
   loadVisibleImportTargets,
   sanitizeAuditFileName,
@@ -26,6 +28,7 @@ import { csvRowsToWorkspaceDocument } from "@/lib/candidate-import-format";
 import { db } from "@/lib/db";
 import { asSystem } from "@/lib/db-context";
 import { isDemoMode } from "@/lib/demo";
+import { visibleJobIds } from "@/lib/hiring";
 import { scheduleIntegrityChecksForImport } from "@/lib/integrity";
 import { logAudit } from "@/lib/privacy";
 
@@ -69,7 +72,8 @@ export async function previewCandidatesImportAction(form: FormData): Promise<Dry
       stages: targets.stages,
       demoMode: isDemoMode(),
     });
-    const matches = await loadExistingWorkspaceMatches(initialPlan.rows);
+    const visible = await visibleJobIds(user);
+    const matches = await loadExistingWorkspaceMatches(initialPlan.rows, visible);
     const fullPlan = planCandidateImport({
       csv,
       mapping,
@@ -108,6 +112,7 @@ export async function importCandidatesAction(form: FormData): Promise<ImportResu
     const preset = readPresetFromForm(form, csv.headers);
     const batchTag = resolveImportBatchTag(rawBatchTag, preset);
     const targets = await loadVisibleImportTargets(user);
+    const visible = await visibleJobIds(user);
     const plan = planCandidateImport({
       csv,
       mapping,
@@ -118,7 +123,25 @@ export async function importCandidatesAction(form: FormData): Promise<ImportResu
       demoMode: isDemoMode(),
     });
     const errors = [...plan.errors];
-    if (!plan.rows.length) {
+
+    // Skip rows that would merge into a candidate the viewer cannot see (confidential jobs).
+    const hiddenEmails = await emailsHiddenFromViewer(
+      plan.rows.map((row) => row.email),
+      visible,
+    );
+    const importableRows: ImportRow[] = [];
+    for (const row of plan.rows) {
+      if (hiddenEmails.has(row.email)) {
+        errors.push({
+          number: row.number,
+          message: "This row could not be imported. Ask an admin if you need help with it.",
+        });
+      } else {
+        importableRows.push(row);
+      }
+    }
+
+    if (!importableRows.length) {
       return {
         created: 0,
         createdCandidates: 0,
@@ -133,7 +156,7 @@ export async function importCandidatesAction(form: FormData): Promise<ImportResu
       };
     }
 
-    const doc = csvRowsToWorkspaceDocument(plan.rows, new Date(), undefined, {
+    const doc = csvRowsToWorkspaceDocument(importableRows, new Date(), undefined, {
       batchTag,
       actorEmail: user.email,
       actorName: user.name,
@@ -164,11 +187,11 @@ export async function importCandidatesAction(form: FormData): Promise<ImportResu
     });
 
     // Integrity observations (#215): after the import commits; never throws, never changes an application.
-    await scheduleIntegrityChecksForImport(plan.rows.map((row) => row.email), { actorId: user.id });
+    await scheduleIntegrityChecksForImport(importableRows.map((row) => row.email), { actorId: user.id });
 
     if (created || summary.created.notes || summary.created.scorecards) {
       revalidatePath("/candidates");
-      for (const jobId of new Set(plan.rows.map((row) => row.jobId))) revalidatePath(`/jobs/${jobId}`);
+      for (const jobId of new Set(importableRows.map((row) => row.jobId))) revalidatePath(`/jobs/${jobId}`);
     }
 
     return {

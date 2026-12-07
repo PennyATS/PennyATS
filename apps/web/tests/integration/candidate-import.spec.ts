@@ -150,6 +150,8 @@ test("Ashby and Lever presets auto-detect, import stage history, rejection reaso
 
   if (process.env.CAPTURE_MIGRATION_SCREENSHOTS === "1") {
     mkdirSync(screenshotsDir, { recursive: true });
+    // Hide sticky chrome so full-page captures do not stamp the nav mid-scroll.
+    await page.addStyleTag({ content: "header.sticky { position: static !important; }" });
     await page.screenshot({ path: join(screenshotsDir, "01-ashby-dry-run-preview.png"), fullPage: true });
   }
 
@@ -159,6 +161,7 @@ test("Ashby and Lever presets auto-detect, import stage history, rejection reaso
 
   if (process.env.CAPTURE_MIGRATION_SCREENSHOTS === "1") {
     await page.evaluate(() => window.scrollTo(0, 0));
+    await page.addStyleTag({ content: "header.sticky { position: static !important; }" });
     await page.screenshot({ path: join(screenshotsDir, "02-ashby-import-summary.png"), fullPage: true });
   }
 

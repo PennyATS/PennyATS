@@ -7,6 +7,7 @@ import {
   detectImportPreset,
   guessImportMapping,
   parseImportCsv,
+  parseStructuredRatings,
   planCandidateImport,
   resolveImportBatchTag,
   validateImportFileMeta,
@@ -214,6 +215,16 @@ test("dry-run preview distinguishes new candidates, existing candidates, in-file
   assert.deepEqual(plan.duplicateRows, [3]);
   assert.deepEqual(plan.existingDuplicateRows, [5]);
   assert.deepEqual(plan.errors.map((error) => error.number), [6]);
+});
+
+test("scorecard ratings JSON rejects prototype-polluting keys and keeps a plain object", () => {
+  assert.equal(parseStructuredRatings('{"__proto__":1}'), null);
+  assert.equal(parseStructuredRatings('{"constructor":2}'), null);
+  assert.equal(parseStructuredRatings('{"prototype":3}'), null);
+  assert.equal(parseStructuredRatings("__proto__=4"), null);
+  const ratings = parseStructuredRatings('{"Communication":3,"Systems":4}');
+  assert.deepEqual(ratings, { Communication: 3, Systems: 4 });
+  assert.equal(Object.getPrototypeOf(ratings), Object.prototype);
 });
 
 test("structured scorecards parse when author email and 1-4 ratings are verified, and fall back to notes otherwise", () => {
