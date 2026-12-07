@@ -70,10 +70,14 @@ export function hasFilters(filters: CandidateFilters): boolean {
 }
 
 /** SQL for one search term: anywhere in the profile, resume, notes, or application history. */
-function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolean): SQL {
+function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolean, noteText: boolean, applicationText: boolean): SQL {
   const p = likePattern(term);
+  // The GIN path handles complete lexical terms. ILIKE remains authoritative for
+  // phrases, punctuation, and partial words, preserving the existing candidate set.
+  const lexical = /^[\p{L}\p{N}]+$/u.test(term) ? sql`plainto_tsquery('simple', ${term})` : null;
   const visibleApps = jobIds ? inArray(applications.jobId, jobIds) : undefined;
   return or(
+    lexical ? sql`${candidates.searchVector} @@ ${lexical}` : undefined,
     ilike(candidates.fullName, p),
     ilike(candidates.email, p),
     ilike(candidates.phone, p),
@@ -81,14 +85,17 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
     ilike(candidates.source, p),
     sql`array_to_string(${candidates.tags}, ' ') ilike ${p}`,
     ilike(candidates.resumeText, p),
-    exists(
+    noteText ? exists(
       db()
         .select({ x: sql`1` })
         .from(notes)
-        .where(and(eq(notes.candidateId, candidates.id), ilike(notes.body, p))),
-    ),
+        .where(and(eq(notes.candidateId, candidates.id), or(
+          lexical ? sql`${notes.searchVector} @@ ${lexical}` : undefined,
+          ilike(notes.body, p),
+        ))),
+    ) : undefined,
     // Rejection reasons and other application history, on jobs the user can see.
-    exists(
+    applicationText ? exists(
       db()
         .select({ x: sql`1` })
         .from(applications)
@@ -97,6 +104,7 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
             eq(applications.candidateId, candidates.id),
             visibleApps,
             or(
+              lexical ? sql`${applications.searchVector} @@ ${lexical}` : undefined,
               ilike(applications.rejectionReason, p),
               // Phone screen notes, kept even after a rejection. Only for people who may read
               // them (#97), so a search can't reveal what they say.
@@ -105,7 +113,10 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
                     db()
                       .select({ x: sql`1` })
                       .from(applicationNotes)
-                      .where(and(eq(applicationNotes.applicationId, applications.id), ilike(applicationNotes.body, p))),
+                      .where(and(eq(applicationNotes.applicationId, applications.id), or(
+                        lexical ? sql`${applicationNotes.searchVector} @@ ${lexical}` : undefined,
+                        ilike(applicationNotes.body, p),
+                      ))),
                   )
                 : undefined,
               exists(
@@ -117,20 +128,20 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
             ),
           ),
         ),
-    ),
+    ) : undefined,
   )!;
 }
 
-function compile(node: QueryNode, jobIds: string[] | null, phoneScreens: boolean): SQL {
+function compile(node: QueryNode, jobIds: string[] | null, phoneScreens: boolean, noteText: boolean, applicationText: boolean): SQL {
   switch (node.type) {
     case "term":
-      return termMatches(node.value, jobIds, phoneScreens);
+      return termMatches(node.value, jobIds, phoneScreens, noteText, applicationText);
     case "not":
-      return not(compile(node.node, jobIds, phoneScreens));
+      return not(compile(node.node, jobIds, phoneScreens, noteText, applicationText));
     case "and":
-      return and(...node.nodes.map((n) => compile(n, jobIds, phoneScreens)))!;
+      return and(...node.nodes.map((n) => compile(n, jobIds, phoneScreens, noteText, applicationText)))!;
     case "or":
-      return or(...node.nodes.map((n) => compile(n, jobIds, phoneScreens)))!;
+      return or(...node.nodes.map((n) => compile(n, jobIds, phoneScreens, noteText, applicationText)))!;
   }
 }
 
@@ -141,7 +152,7 @@ function addDays(date: string, days: number): string {
 }
 
 /** WHERE clause for the filters, limited to what the user may see. Null when they see nothing. Shared with the API. */
-export async function candidateWhere(user: SessionUser, filters: CandidateFilters): Promise<SQL | null> {
+export async function candidateWhere(user: SessionUser, filters: CandidateFilters, includeNoteText = true, includeApplicationText = true): Promise<SQL | null> {
   const ids = await visibleJobIds(user);
   if (ids !== null && ids.length === 0) return null;
   const query = filters.q ? parseQuery(filters.q) : null;
@@ -162,7 +173,10 @@ export async function candidateWhere(user: SessionUser, filters: CandidateFilter
     filters.tag ? sql`exists (select 1 from unnest(${candidates.tags}) as t(v) where lower(t.v) = ${filters.tag})` : undefined,
     filters.from ? gte(candidates.createdAt, sql`${addDays(filters.from, 0)}::timestamptz`) : undefined,
     filters.to ? lt(candidates.createdAt, sql`${addDays(filters.to, 1)}::timestamptz`) : undefined,
-    query ? compile(query, ids, can(user, "notes.phone_screen.read")) : undefined,
+    query ? compile(query, ids,
+      includeNoteText && includeApplicationText && can(user, "notes.phone_screen.read"),
+      includeNoteText && can(user, "notes.view"),
+      includeApplicationText && can(user, "applications.view")) : undefined,
     // Interviewers only see candidates with an application on one of their jobs.
     needsApp
       ? exists(
@@ -199,21 +213,20 @@ export async function candidateRank(user: SessionUser, filters: CandidateFilters
   const ids = await visibleJobIds(user);
   if (ids !== null && ids.length === 0) return sql<number>`0::real`;
   const visible = ids === null ? sql`true` : inArray(applications.jobId, ids);
-  const phoneScreens = includeNoteText && can(user, "notes.phone_screen.read");
-  const field = (value: SQL, weight: string, term: string) => sql`(
-    ts_rank_cd(setweight(to_tsvector('simple', coalesce(${value}, '')), ${weight}::"char"),
-      phraseto_tsquery('simple', ${term}))
+  const phoneScreens = includeNoteText && includeApplicationText && can(user, "notes.phone_screen.read");
+  const field = (vector: SQL, value: SQL, weight: string, term: string) => sql`(
+    ts_rank_cd(${vector}, phraseto_tsquery('simple', ${term}))
     + case when coalesce(${value}, '') ilike ${likePattern(term)} then
         case ${weight} when 'A' then 0.1 when 'B' then 0.04 else 0.02 end
       else 0 end
   )`;
   const scores = plan.terms.map((term) => {
-    const name = field(sql`${candidates.fullName}`, SEARCH_FIELD_WEIGHTS.name, term);
-    const tags = field(sql`array_to_string(${candidates.tags}, ' ')`, SEARCH_FIELD_WEIGHTS.tags, term);
-    const resume = field(sql`${candidates.resumeText}`, SEARCH_FIELD_WEIGHTS.resume, term);
-    const note = field(sql`${notes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
-    const rejection = field(sql`${applications.rejectionReason}`, SEARCH_FIELD_WEIGHTS.rejection, term);
-    const screen = field(sql`${applicationNotes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
+    const name = field(sql`${candidates.searchVector}`, sql`${candidates.fullName}`, SEARCH_FIELD_WEIGHTS.name, term);
+    const tags = sql`case when array_to_string(${candidates.tags}, ' ') ilike ${likePattern(term)} then 0.1 else 0 end`;
+    const resume = sql`case when ${candidates.resumeText} ilike ${likePattern(term)} then 0.04 else 0 end`;
+    const note = field(sql`${notes.searchVector}`, sql`${notes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
+    const rejection = field(sql`${applications.searchVector}`, sql`${applications.rejectionReason}`, SEARCH_FIELD_WEIGHTS.rejection, term);
+    const screen = field(sql`${applicationNotes.searchVector}`, sql`${applicationNotes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
     return sql`(${name} + ${tags} + ${resume}
       + ${includeNoteText && can(user, "notes.view") ? sql`coalesce((select max(${note}) from ${notes} where ${notes.candidateId} = ${candidates.id}), 0)` : sql`0`}
       + ${includeApplicationText && can(user, "applications.view") ? sql`coalesce((select max(${rejection}) from ${applications}
@@ -230,7 +243,10 @@ export type CandidateMatchReason = { field: string; snippet: string };
 function matchSnippet(value: SQL, term: string): SQL {
   // Plain text only. A caller must render this as text, never HTML.
   return sql`case when coalesce(${value}, '') ilike ${likePattern(term)}
-    then substring(${value} from greatest(strpos(lower(${value}), lower(${term})) - 40, 1) for 180)
+    then case when to_tsvector('simple', coalesce(${value}, '')) @@ phraseto_tsquery('simple', ${term})
+      then left(ts_headline('simple', ${value}, phraseto_tsquery('simple', ${term}),
+        'StartSel=, StopSel=, MaxWords=24, MinWords=6, MaxFragments=1'), 180)
+      else substring(${value} from greatest(strpos(lower(${value}), lower(${term})) - 40, 1) for 180) end
     else null end`;
 }
 
@@ -241,7 +257,7 @@ export async function candidateMatchReasons(user: SessionUser, filters: Candidat
   const ids = await visibleJobIds(user);
   if (ids !== null && ids.length === 0) return sql<CandidateMatchReason[]>`'[]'::jsonb`;
   const visible = ids === null ? sql`true` : inArray(applications.jobId, ids);
-  const phoneScreens = can(user, "notes.phone_screen.read");
+  const phoneScreens = includeNoteText && includeApplicationText && can(user, "notes.phone_screen.read");
   const entries: SQL[] = [];
   for (const term of terms) {
     const add = (field: string, value: SQL) => entries.push(sql`jsonb_build_object('field', ${field}::text, 'snippet', ${value})`);
@@ -322,8 +338,7 @@ export async function reviewNeighbors(
     .select({ id: candidates.id, createdAt: candidates.createdAt, rank })
     .from(candidates)
     .where(where)
-    .orderBy(desc(rank), desc(sql`date_trunc('milliseconds', ${candidates.createdAt})`), desc(candidates.id))
-    .limit(5000);
+    .orderBy(desc(rank), desc(sql`date_trunc('milliseconds', ${candidates.createdAt})`), desc(candidates.id));
   const index = rows.findIndex((r) => r.id === current.id);
   if (index >= 0) {
     return { prev: rows[index - 1]?.id ?? null, next: rows[index + 1]?.id ?? null, position: index + 1, total: rows.length };
