@@ -193,13 +193,13 @@ export type CandidateListRow = {
  * Application evidence is scoped to visible jobs and phone-screen permission.
  * No activity JSON, EEO, or hidden evidence contributes to this score.
  */
-export async function candidateRank(user: SessionUser, filters: CandidateFilters): Promise<SQL<number>> {
+export async function candidateRank(user: SessionUser, filters: CandidateFilters, includeNoteText = true, includeApplicationText = true): Promise<SQL<number>> {
   const plan = rankingPlan(filters.q, filters.sort);
   if (plan.sort === "newest") return sql<number>`0::real`;
   const ids = await visibleJobIds(user);
   if (ids !== null && ids.length === 0) return sql<number>`0::real`;
   const visible = ids === null ? sql`true` : inArray(applications.jobId, ids);
-  const phoneScreens = can(user, "notes.phone_screen.read");
+  const phoneScreens = includeNoteText && can(user, "notes.phone_screen.read");
   const field = (value: SQL, weight: string, term: string) => sql`(
     ts_rank_cd(setweight(to_tsvector('simple', coalesce(${value}, '')), ${weight}::"char"),
       phraseto_tsquery('simple', ${term}))
@@ -215,9 +215,9 @@ export async function candidateRank(user: SessionUser, filters: CandidateFilters
     const rejection = field(sql`${applications.rejectionReason}`, SEARCH_FIELD_WEIGHTS.rejection, term);
     const screen = field(sql`${applicationNotes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
     return sql`(${name} + ${tags} + ${resume}
-      + coalesce((select max(${note}) from ${notes} where ${notes.candidateId} = ${candidates.id}), 0)
-      + coalesce((select max(${rejection}) from ${applications}
-          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0)
+      + ${includeNoteText && can(user, "notes.view") ? sql`coalesce((select max(${note}) from ${notes} where ${notes.candidateId} = ${candidates.id}), 0)` : sql`0`}
+      + ${includeApplicationText && can(user, "applications.view") ? sql`coalesce((select max(${rejection}) from ${applications}
+          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0)` : sql`0`}
       + ${phoneScreens ? sql`coalesce((select max(${screen}) from ${applicationNotes}
           join ${applications} on ${applications.id} = ${applicationNotes.applicationId}
           where ${applications.candidateId} = ${candidates.id} and ${visible}), 0)` : sql`0`})`;
@@ -235,7 +235,7 @@ function matchSnippet(value: SQL, term: string): SQL {
 }
 
 /** Reasons reuse the same visibility rules as Boolean search and ranking. */
-export async function candidateMatchReasons(user: SessionUser, filters: CandidateFilters, includeNoteText = true): Promise<SQL<CandidateMatchReason[]>> {
+export async function candidateMatchReasons(user: SessionUser, filters: CandidateFilters, includeNoteText = true, includeApplicationText = true): Promise<SQL<CandidateMatchReason[]>> {
   const terms = rankingPlan(filters.q, filters.sort).terms;
   if (!terms.length) return sql<CandidateMatchReason[]>`'[]'::jsonb`;
   const ids = await visibleJobIds(user);
@@ -248,10 +248,10 @@ export async function candidateMatchReasons(user: SessionUser, filters: Candidat
     add("Name", matchSnippet(sql`${candidates.fullName}`, term));
     add("Tags", matchSnippet(sql`array_to_string(${candidates.tags}, ' ')`, term));
     add("Resume", matchSnippet(sql`${candidates.resumeText}`, term));
-    if (includeNoteText) add("Note", sql`(select ${matchSnippet(sql`${notes.body}`, term)} from ${notes}
+    if (includeNoteText && can(user, "notes.view")) add("Note", sql`(select ${matchSnippet(sql`${notes.body}`, term)} from ${notes}
       where ${notes.candidateId} = ${candidates.id} and ${notes.body} ilike ${likePattern(term)}
       order by ${notes.id} limit 1)`);
-    add("Rejection reason", sql`(select ${matchSnippet(sql`${applications.rejectionReason}`, term)} from ${applications}
+    if (includeApplicationText && can(user, "applications.view")) add("Rejection reason", sql`(select ${matchSnippet(sql`${applications.rejectionReason}`, term)} from ${applications}
       where ${applications.candidateId} = ${candidates.id} and ${visible}
       and ${applications.rejectionReason} ilike ${likePattern(term)} order by ${applications.id} limit 1)`);
     if (phoneScreens && includeNoteText) add("Phone screen", sql`(select ${matchSnippet(sql`${applicationNotes.body}`, term)}
@@ -263,7 +263,7 @@ export async function candidateMatchReasons(user: SessionUser, filters: Candidat
       ["Location", candidates.location], ["Source", candidates.source]] as const) {
       add(label, sql`case when ${value} ilike ${likePattern(term)} then 'Matched profile field' else null end`);
     }
-    add("Application history", sql`case when exists (select 1 from ${activity}
+    if (includeApplicationText && can(user, "applications.view")) add("Application history", sql`case when exists (select 1 from ${activity}
       join ${applications} on ${applications.id} = ${activity.applicationId}
       where ${applications.candidateId} = ${candidates.id} and ${visible}
       and ${activity.data}::text ilike ${likePattern(term)}) then 'Matched application history' else null end`);
@@ -301,7 +301,7 @@ export async function searchCandidates(
     })
     .from(candidates)
     .where(where)
-    .orderBy(desc(rank), desc(candidates.createdAt), desc(candidates.id))
+    .orderBy(desc(rank), desc(sql`date_trunc('milliseconds', ${candidates.createdAt})`), desc(candidates.id))
     .limit(limit);
 }
 
@@ -322,7 +322,7 @@ export async function reviewNeighbors(
     .select({ id: candidates.id, createdAt: candidates.createdAt, rank })
     .from(candidates)
     .where(where)
-    .orderBy(desc(rank), desc(candidates.createdAt), desc(candidates.id))
+    .orderBy(desc(rank), desc(sql`date_trunc('milliseconds', ${candidates.createdAt})`), desc(candidates.id))
     .limit(5000);
   const index = rows.findIndex((r) => r.id === current.id);
   if (index >= 0) {
