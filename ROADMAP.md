@@ -151,6 +151,15 @@ The design for this suite (data model, permissions, event catalog, token design,
 
 Out of scope for this suite: payroll, benefits administration, tax forms, background-check provider integrations (a later provider-neutral issue, gated on legal research like [#220](https://github.com/PennyATS/PennyATS/issues/220)), learning management and IT device management.
 
+## 10. Keyboard-first navigation
+
+Parent: [#249](https://github.com/PennyATS/PennyATS/issues/249), under the umbrella [#113](https://github.com/PennyATS/PennyATS/issues/113). Recruiters live in lists; a command palette and safe bulk actions make everyday hiring feel fast without copying another product's branding or code.
+
+| Phase | Issue | Status |
+|---|---|---|
+| 1. Command palette (Ctrl/Cmd+K, permission-aware destinations, jobs, candidate search, shortcut sheet) | [#249](https://github.com/PennyATS/PennyATS/issues/249) Phase 1 | **In progress** |
+| 2. Bulk candidate actions (multi-select, tag/stage/reject/export, API and MCP) | [#249](https://github.com/PennyATS/PennyATS/issues/249) Phase 2 | planned (separate PR after Phase 1) |
+
 ## Already on the roadmap
 
 - Access and administration: [#93](https://github.com/PennyATS/PennyATS/issues/93) to [#105](https://github.com/PennyATS/PennyATS/issues/105)

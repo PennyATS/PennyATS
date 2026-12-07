@@ -247,16 +247,31 @@ body {
     outline-offset: 2px;
   }
 
+  /* Keyboard keys in the command palette and shortcut sheet (#249). */
+  .kbd {
+    display: inline-flex; min-width: 1.25rem; height: 1.25rem; align-items: center; justify-content: center;
+    border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 0.3125rem;
+    padding: 0 0.3125rem; background: var(--surface); color: var(--text);
+    font-family: inherit; font-size: 0.6875rem; font-weight: 500; line-height: 1;
+  }
+  .palette-spinner { animation: palette-spin 700ms linear infinite; }
+  @keyframes palette-spin { to { transform: rotate(360deg); } }
+  @keyframes palette-fade { from { opacity: 0; } }
+  @keyframes palette-rise { from { opacity: 0; transform: translateY(-6px) scale(0.985); } }
+
   @media (prefers-reduced-motion: no-preference) {
     .chart-motion {
       transition: opacity 150ms ease-out, background-color 150ms ease-out;
     }
+    .palette-overlay { animation: palette-fade 120ms ease-out; }
+    .palette-panel { animation: palette-rise 140ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   }
   @media (prefers-reduced-motion: reduce) {
     .chart-motion {
       transition: none !important;
       animation: none !important;
     }
+    .palette-spinner { animation-duration: 2s; }
   }
 
   /* Public careers pages: mobile-first touch targets and readable inputs (WCAG 2.2). */
