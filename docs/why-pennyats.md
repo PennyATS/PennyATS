@@ -3,7 +3,7 @@
 Pick your starting point:
 
 - **Tracking hiring in a spreadsheet, inbox, or Notion?** Read [Starting from scratch](getting-started-hiring.md).
-- **Using Ashby, Greenhouse, or another ATS?** Read [Moving from another ATS](#moving-from-another-ats), and use the cost comparison below.
+- **Using Ashby, Greenhouse, Lever, or another ATS?** Read [Moving from another ATS](#moving-from-another-ats) and the full [step-by-step migration guide](migrating.md), and use the cost comparison below.
 
 PennyATS is an early-preview, open-source applicant tracking system you run with your own Postgres database. It has no per-seat software fee. You control the database and can [export a versioned copy of your workspace](schema/README.md). In return, your team operates the server and decides how to handle backups, updates, access, and support. If you want a managed service with a broad, mature recruiting suite, a hosted ATS may be the better purchase.
 
@@ -41,7 +41,9 @@ The total excludes a domain, transactional email, monitoring, any paid AI usage 
 
 ## Moving from another ATS
 
-The candidate CSV import in [#20](https://github.com/PennyATS/PennyATS/issues/20) is for **current candidate and application data**. It maps name, email, phone, LinkedIn URL, location, source, job title, current stage, status, and applied date. It matches candidates by email and skips an application already present for the same candidate and job, so a clean rerun does not duplicate it. It does **not** bring over resume files, notes, emails, interviews, scorecards, or the sequence of historical stage changes. Keep your source export for records you must retain.
+See [docs/migrating.md](migrating.md) for the complete step-by-step switching guide, verified column references for **Greenhouse**, **Ashby**, and **Lever** (checked December 7, 2026), batch-tag reconciliation, privacy consent and retention behavior, and full workspace export/import instructions.
+
+The candidate CSV importer ([#20](https://github.com/PennyATS/PennyATS/issues/20), [#253](https://github.com/PennyATS/PennyATS/issues/253)) auto-detects verified Greenhouse, Ashby, and Lever CSV layouts while keeping manual column mapping for generic spreadsheets. It imports candidate profiles, tags (plus a batch tag such as `#imported-ashby-2026-12`), applications, current stages, statuses, applied dates, rejection/archive reasons, stage transition history where exported, and mapped candidate notes. It matches candidates by email and skips existing applications and notes idempotently on rerun. Binary resume files, email threads, and unverified vendor scorecard layouts are not in vendor CSVs—keep an encrypted source archive for records you must retain.
 
 1. **Inventory and back up.** List active and closed jobs, pipeline stages, candidate counts, required history, attachments, integrations, and retention obligations. Export a complete source-system backup where your plan permits it. Keep it encrypted and access-limited.
 2. **Get a tabular candidate export.** Greenhouse's [Essential candidate report](https://support.greenhouse.io/hc/en-us/articles/360042740232-Essential-candidate-report) can email an XLS file, with one row per candidate application; choose filters that include closed jobs and rejected applications if needed, then save a working copy as UTF-8 CSV. Ashby's [candidate export guide](https://docs.ashbyhq.com/how-do-i-export-candidate-data) describes a custom-list CSV export for eligible plans; it says that route is unavailable on Foundations and bulk resume export is not available in-app. Ask the vendor about other export options for your plan. For another ATS, obtain a CSV with one row per application where possible.
