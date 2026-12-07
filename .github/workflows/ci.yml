@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "23 7 * * *" # nightly: the browser and database integration suite runs here (see below)
   workflow_dispatch:
@@ -231,9 +232,12 @@ jobs:
     name: Browser and database integration
     # Temporary (pre-launch, tracked in #241): this ~15 minute suite runs nightly and on demand
     # (Actions > CI > Run workflow), and on a pull request only when it carries the `run-integration` label when the
-    # PR is opened or updated. Add that label to PRs that touch auth, permissions, the pipeline, or the apply flow.
-    # A skipped job counts as passing for required checks.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    # PR is opened, updated, or marked ready. Add that label to PRs that touch auth, permissions, the pipeline, or the
+    # apply flow. Draft PRs skip it (#289): agents push a checkpoint every 10-15 minutes, and each push would start the
+    # whole suite. A skipped job counts as passing for required checks.
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'run-integration') && !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     services:

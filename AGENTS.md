@@ -30,7 +30,7 @@ The owner does not review code, so the safeguards are the checks, your own revie
 4. **Only merge your own PR.** Do not merge another agent's PR on its behalf unless the owner asked you to.
 5. **After merging**, update the issue and the roadmap board, and note any follow-up work as a new issue.
 
-The browser and database integration suite runs nightly, on demand, and on PRs labelled `run-integration` (#241). Add that label to a PR that touches auth, permissions, the pipeline, or the apply flow, and merge it only after that run is green.
+The browser and database integration suite runs nightly, on demand, and on ready (non-draft) PRs labelled `run-integration` (#241, #289). Add that label to a PR that touches auth, permissions, the pipeline, or the apply flow, keep the PR draft while checkpointing, mark it ready only when it should get the suite, and merge it only after that run is green. Run the affected integration specs locally before pushing to a labelled ready PR. Do not put wall-clock timing thresholds in integration tests: shared GitHub runners are too noisy for them.
 
 ## Issue tracking
 
