@@ -76,7 +76,7 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
   // phrases, punctuation, and partial words, preserving the existing candidate set.
   const lexical = /^[\p{L}\p{N}]+$/u.test(term) ? sql`plainto_tsquery('simple', ${term})` : null;
   const visibleApps = jobIds ? inArray(applications.jobId, jobIds) : undefined;
-  return or(
+  return sql`coalesce(${or(
     lexical ? sql`${candidates.searchVector} @@ ${lexical}` : undefined,
     ilike(candidates.fullName, p),
     ilike(candidates.email, p),
@@ -129,7 +129,7 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
           ),
         ),
     ) : undefined,
-  )!;
+  )!}, false)`;
 }
 
 function compile(node: QueryNode, jobIds: string[] | null, phoneScreens: boolean, noteText: boolean, applicationText: boolean): SQL {
@@ -295,6 +295,23 @@ export async function candidateMatchReasons(user: SessionUser, filters: Candidat
   ) as matched), '[]'::jsonb)`;
 }
 
+/** Evaluate expensive snippets only for candidates on the returned page. */
+export async function pageMatchReasons(
+  user: SessionUser,
+  filters: CandidateFilters,
+  candidateIds: string[],
+  includeNoteText = true,
+  includeApplicationText = true,
+): Promise<Map<string, CandidateMatchReason[]>> {
+  if (!candidateIds.length || !rankingPlan(filters.q, filters.sort).terms.length) return new Map();
+  const where = await candidateWhere(user, filters, includeNoteText, includeApplicationText);
+  if (!where) return new Map();
+  const reasons = await candidateMatchReasons(user, filters, includeNoteText, includeApplicationText);
+  const rows = await db().select({ id: candidates.id, matchReasons: reasons })
+    .from(candidates).where(and(inArray(candidates.id, candidateIds), where));
+  return new Map(rows.map((row) => [row.id, row.matchReasons]));
+}
+
 /** Candidates matching the filters, relevance first when requested. */
 export async function searchCandidates(
   user: SessionUser,
@@ -304,8 +321,7 @@ export async function searchCandidates(
   const where = await candidateWhere(user, filters);
   if (!where) return [];
   const rank = await candidateRank(user, filters);
-  const reasons = await candidateMatchReasons(user, filters);
-  return db()
+  const rows = await db()
     .select({
       id: candidates.id,
       name: candidates.fullName,
@@ -313,12 +329,13 @@ export async function searchCandidates(
       source: candidates.source,
       tags: candidates.tags,
       createdAt: candidates.createdAt,
-      matchReasons: reasons,
     })
     .from(candidates)
     .where(where)
     .orderBy(desc(rank), desc(sql`date_trunc('milliseconds', ${candidates.createdAt})`), desc(candidates.id))
     .limit(limit);
+  const reasons = await pageMatchReasons(user, filters, rows.map((row) => row.id));
+  return rows.map((row) => ({ ...row, matchReasons: reasons.get(row.id) ?? [] }));
 }
 
 /**

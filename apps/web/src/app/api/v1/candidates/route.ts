@@ -6,7 +6,7 @@ import { ApiError, apiHandler, notFound } from "@/lib/api/handler";
 import { apiAttribution } from "@/lib/api/keys";
 import { routes } from "@/lib/api/routes";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
-import { candidateWhere, candidateRank, candidateMatchReasons, readFilters } from "@/lib/candidate-search";
+import { candidateWhere, candidateRank, pageMatchReasons, readFilters } from "@/lib/candidate-search";
 import { rankingPlan } from "@/lib/candidate-ranking";
 import { addApplication, canSeeJob } from "@/lib/hiring";
 import { scheduleIntegrityCheck } from "@/lib/integrity";
@@ -37,7 +37,6 @@ export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }
   if (!where) return { data: [], next_cursor: null };
   const ranked = rankingPlan(filters.q, filters.sort).sort === "relevance";
   const rank = await candidateRank(user, filters, noteText, applicationText);
-  const reasons = await candidateMatchReasons(user, filters, noteText, applicationText);
   // Preserve existing newest-first cursors. Relevance cursors carry the score
   // as well as timestamp/id, and are not interchangeable with newest cursors.
   let cursor = null as ReturnType<typeof decodeCursor>;
@@ -60,17 +59,18 @@ export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }
         (${cursorRank}::real, ${cursor.at}::timestamptz, ${cursor.id}::uuid)`
     : before(sql`${candidates.createdAt}`, candidates.id, cursor);
   const rows = await db()
-    .select({ ...candidateColumns, rank, matchReasons: reasons })
+    .select({ ...candidateColumns, rank })
     .from(candidates)
     .where(and(where, boundary))
     .orderBy(...(ranked ? [desc(rank), ...newestFirst(candidates.createdAt, candidates.id)] : newestFirst(candidates.createdAt, candidates.id)))
     .limit(query.limit + 1);
   const page = pageOf(rows, query.limit, (r) => ({ at: r.createdAt, id: r.id }));
+  const reasons = await pageMatchReasons(user, filters, page.data.map((row) => row.id), noteText, applicationText);
   const last = page.data[page.data.length - 1];
   const next_cursor = ranked && page.next_cursor && last
     ? Buffer.from(JSON.stringify(["rank-v1", last.rank, page.next_cursor])).toString("base64url")
     : page.next_cursor;
-  return { data: page.data.map((r) => ({ ...serializeCandidate(r), match_reasons: r.matchReasons })), next_cursor };
+  return { data: page.data.map((r) => ({ ...serializeCandidate(r), match_reasons: reasons.get(r.id) ?? [] })), next_cursor };
 });
 
 export const POST = apiHandler(routes.createCandidate, async ({ user, key, body }) => {
