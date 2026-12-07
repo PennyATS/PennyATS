@@ -826,7 +826,7 @@ The epic's phases, with what each builds from this document. "Starts from" means
 
 Run one migration-adding agent at a time to avoid Drizzle numbering conflicts. Phase 1 must merge first.
 
-Every phase that adds a permission, table, route, or event updates, in the same PR: `permissions-matrix.test.ts`, `rls.spec.ts`, `api.spec.ts`, `packages/schema/src/coverage.ts`, `docs/api.md`, `docs/mcp.md`, `docs/rls.md`, `docs/api/openapi.json`, and this document where a decision was made or changed. PRs touching permissions, migrations, or candidate data carry the `run-integration` label.
+Every phase that adds a permission, table, route, or event updates, in the same PR: `permissions-matrix.test.ts`, `rls.spec.ts`, `api.spec.ts`, `packages/schema/src/coverage.ts`, `docs/api.md`, `docs/mcp.md`, `docs/rls.md`, `docs/api/openapi.json`, and this document where a decision was made or changed. Do not auto-add `run-integration`; prefer local integration specs plus nightly (#301).
 
 ## Testing plan
 
