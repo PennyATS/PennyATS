@@ -157,8 +157,12 @@ Parent: [#249](https://github.com/PennyATS/PennyATS/issues/249), under the umbre
 
 | Phase | Issue | Status |
 |---|---|---|
-| 1. Command palette (Ctrl/Cmd+K, permission-aware destinations, jobs, candidate search, shortcut sheet) | [#249](https://github.com/PennyATS/PennyATS/issues/249) Phase 1 | **In progress** |
+| 1. Command palette (Ctrl/Cmd+K, permission-aware destinations, jobs, candidate search, shortcut sheet) | [#249](https://github.com/PennyATS/PennyATS/issues/249) Phase 1 | **Merged** ([#290](https://github.com/PennyATS/PennyATS/pull/290)) |
 | 2. Bulk candidate actions (multi-select, tag/stage/reject/export, API and MCP) | [#249](https://github.com/PennyATS/PennyATS/issues/249) Phase 2 | planned (separate PR after Phase 1) |
+
+## CI velocity (pre-launch)
+
+[#295](https://github.com/PennyATS/PennyATS/issues/295): every PR runs the fast gate (typecheck, unit tests, build, dependency review, CodeQL, secret scan). Deep suites (Docker, demo, Playwright integration, restore) run nightly, on `main`, on demand, or on ready PRs labelled `run-deep-ci` / `run-integration`. Agents merge on the fast gate and do not babysit CI. See `AGENTS.md`.
 
 ## Already on the roadmap
 
