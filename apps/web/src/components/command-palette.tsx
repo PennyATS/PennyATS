@@ -502,6 +502,7 @@ function Palette({ user, onClose, onShortcuts }: { user: Pick<SessionUser, "role
           aria-activedescendant={active ? optionId(active) : undefined}
           aria-label={placeholder}
           aria-describedby={`${ids}-help`}
+          autoFocus
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
