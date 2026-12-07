@@ -96,11 +96,13 @@ test("full-history import adds batch tags, timeline events, rejection reasons, d
     },
   ];
 
+  const knownUserEmails = new Set(["admin@example.com", "dana.interviewer@example.com"]);
   const firstRun = parseExport(
     csvRowsToWorkspaceDocument(rows, new Date("2026-12-07T00:00:00.000Z"), undefined, {
       batchTag: "imported-ashby-2026-12",
       actorEmail: "admin@example.com",
       actorName: "Admin",
+      knownUserEmails,
     }),
   );
 
@@ -110,7 +112,7 @@ test("full-history import adds batch tags, timeline events, rejection reasons, d
   assert.equal(firstRun.candidates[0].consented_at, null);
   assert.equal(firstRun.candidates[0].created_at, "2024-11-01T09:00:00.000Z");
 
-  // Referenced people include both the importing admin and the scorecard interviewer.
+  // Referenced people include both the importing admin and the already-known scorecard interviewer.
   assert.deepEqual(
     firstRun.people.map((p) => p.email),
     ["admin@example.com", "dana.interviewer@example.com"],
@@ -138,8 +140,57 @@ test("full-history import adds batch tags, timeline events, rejection reasons, d
       batchTag: "imported-ashby-2026-12",
       actorEmail: "admin@example.com",
       actorName: "Admin",
+      knownUserEmails,
     }),
   );
   assert.equal(secondRun.notes[0].id, firstRun.notes[0].id);
   assert.equal(secondRun.scorecards[0].id, firstRun.scorecards[0].id);
+});
+
+test("unknown scorecard authors become notes under the importer and never provision people", () => {
+  const row: ImportRow = {
+    number: 2,
+    fullName: "Ada Lovelace",
+    email: "ada@example.com",
+    phone: null,
+    linkedinUrl: null,
+    location: null,
+    source: "CSV",
+    jobId: "00000000-0000-4000-8000-000000000001",
+    jobTitle: "Engineer",
+    firstStageId: "00000000-0000-4000-8000-000000000010",
+    stageId: "00000000-0000-4000-8000-000000000011",
+    stageName: "Onsite",
+    status: "active",
+    appliedAt: new Date("2025-01-10T10:00:00.000Z"),
+    scorecards: [
+      {
+        authorEmail: "stranger@example.com",
+        stageName: "Onsite",
+        recommendation: "yes",
+        ratings: { Communication: 3 },
+        summary: "Solid answers",
+        submittedAt: new Date("2025-01-11T12:00:00.000Z"),
+      },
+    ],
+  };
+
+  const doc = parseExport(
+    csvRowsToWorkspaceDocument([row], new Date("2026-12-07T00:00:00.000Z"), undefined, {
+      batchTag: "imported-csv-2026-12",
+      actorEmail: "admin@example.com",
+      actorName: "Admin",
+      knownUserEmails: new Set(["admin@example.com"]),
+    }),
+  );
+
+  assert.deepEqual(
+    doc.people.map((p) => p.email),
+    ["admin@example.com"],
+  );
+  assert.equal(doc.scorecards.length, 0);
+  assert.equal(doc.notes.length, 1);
+  assert.match(doc.notes[0].body, /stranger@example\.com is not a workspace user/);
+  assert.match(doc.notes[0].body, /Solid answers/);
+  assert.equal(doc.notes[0].author_email, "admin@example.com");
 });

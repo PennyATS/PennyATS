@@ -19,6 +19,7 @@ import {
 import {
   emailsHiddenFromViewer,
   loadExistingWorkspaceMatches,
+  loadKnownUserEmails,
   loadVisibleImportTargets,
   sanitizeAuditFileName,
   type DryRunWorkspacePreview,
@@ -124,23 +125,17 @@ export async function importCandidatesAction(form: FormData): Promise<ImportResu
     });
     const errors = [...plan.errors];
 
-    // Skip rows that would merge into a candidate the viewer cannot see (confidential jobs).
+    // If any ready row would merge into a candidate the viewer cannot see, fail the whole
+    // batch with one message so per-row outcomes cannot confirm confidential emails.
     const hiddenEmails = await emailsHiddenFromViewer(
       plan.rows.map((row) => row.email),
       visible,
     );
-    const importableRows: ImportRow[] = [];
-    for (const row of plan.rows) {
-      if (hiddenEmails.has(row.email)) {
-        errors.push({
-          number: row.number,
-          message: "This row could not be imported. Ask an admin if you need help with it.",
-        });
-      } else {
-        importableRows.push(row);
-      }
+    if (hiddenEmails.size > 0) {
+      return { error: "Import could not be completed. Ask an admin if you need help." };
     }
 
+    const importableRows: ImportRow[] = plan.rows;
     if (!importableRows.length) {
       return {
         created: 0,
@@ -156,10 +151,16 @@ export async function importCandidatesAction(form: FormData): Promise<ImportResu
       };
     }
 
+    const scorecardAuthors = importableRows.flatMap((row) =>
+      (row.scorecards ?? []).map((sc) => sc.authorEmail),
+    );
+    const knownUserEmails = await loadKnownUserEmails([user.email, ...scorecardAuthors]);
+
     const doc = csvRowsToWorkspaceDocument(importableRows, new Date(), undefined, {
       batchTag,
       actorEmail: user.email,
       actorName: user.name,
+      knownUserEmails,
     });
 
     // The open-format importer owns email matching, idempotency, and database writes.
