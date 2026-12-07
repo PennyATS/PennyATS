@@ -51,7 +51,7 @@ const labels: Record<ImportField, string> = {
   historyStageAt: "Stage history event date",
   notes: "Candidate notes",
   feedback: "Interview feedback / summary",
-  scorecardAuthorEmail: "Scorecard interviewer email",
+  scorecardAuthorEmail: "Scorecard reviewer",
   scorecardStage: "Scorecard stage / interview",
   scorecardRecommendation: "Scorecard recommendation (1–4)",
   scorecardRatings: "Scorecard attribute ratings",

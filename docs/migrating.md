@@ -186,5 +186,17 @@ pnpm data:import pennyats-export.json
 ### What round-trips in open format v1.1
 - **Included and verified by automated round-trip tests:** Teammates (`people`, created deactivated without passwords on a fresh server until an admin reactivates them), jobs, pipeline stages, hiring teams and team roles, candidates (contact details, tags, resume filename and extracted text, consent timestamp), applications, stage history and lifecycle `events`, phone screen notes, interviews and panels, structured scorecards (1–4 ratings, recommendation, summary), and candidate profile notes.
 - **Not in open format v1.1 (handle separately during server moves):**
-  - **Uploaded resume binary files on disk** (`STORAGE_DIR`) — copy the uploads volume or use [`pnpm backup:capture`](backup-recovery.md) for full database + attachment disaster-recovery sets.
-  - **Workspace configuration & ancillary tables** — email history and templates, job interview plan templates (`interview_templates`), hire/onboarding records (`hires`, `onboarding_events`), custom role definitions (`roles`), voluntary EEO responses (kept isolated from workspace transfers; included only in per-candidate data-access exports), and instance-local operational logs (audit log, API keys, webhooks, integrity run logs).
+  - **Uploaded resume binary files on disk** (`STORAGE_DIR`) — copy the uploads volume or use [`pnpm backup:capture`](backup-recovery.md) for full database + attachment disaster-recovery sets (portable attachment bundle tracked in [#291](https://github.com/PennyATS/PennyATS/issues/291)).
+  - **Workspace configuration & ancillary tables** — email history, job interview plan templates (`interview_templates`), and hire/onboarding records (`hires`, `onboarding_events`) are tracked for a minor `1.x` expansion in [#292](https://github.com/PennyATS/PennyATS/issues/292); custom role definitions (`roles`), organization lists, and email templates are tracked in [#293](https://github.com/PennyATS/PennyATS/issues/293). Voluntary EEO responses are intentionally excluded from workspace transfers (included only in per-candidate data-access exports), and instance-local operational logs (audit log, API keys, webhooks, integrity run logs) stay on their originating server.
+
+---
+
+## Walkthrough screenshots (synthetic data)
+
+The screenshots below use fictional `@example.com` candidates from the automated migration verification suite (`apps/web/tests/integration/candidate-import.spec.ts`):
+
+| Step | Screenshot |
+| --- | --- |
+| **1. Auto-detected Ashby CSV & dry-run preview** (new vs. duplicate counts, batch tag, and unstructured-feedback/consent warnings) | ![Ashby dry-run preview with synthetic candidate data](screenshots/migration-253/01-ashby-dry-run-preview.png) |
+| **2. Post-import summary & one-click batch tag filter** | ![Completed Ashby import summary showing counts and batch tag link](screenshots/migration-253/02-ashby-import-summary.png) |
+| **3. Imported candidate timeline** (stage transition, rejection reason, preserved notes, and privacy consent notice) | ![Candidate profile timeline showing imported stage move, rejection reason, and notes](screenshots/migration-253/03-imported-candidate-timeline.png) |

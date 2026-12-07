@@ -699,7 +699,7 @@ export function parseStructuredScorecard(input: {
 
   const parts: string[] = [];
   if (input.mappedFeedbackHeader && key(input.mappedFeedbackHeader) === "average overall recommendation" && input.feedbackRaw) {
-    parts.push(`Average overall recommendation (${input.jobTitle}): ${input.feedbackRaw}`);
+    parts.push(`Average overall recommendation ${input.feedbackRaw}`);
   } else {
     if (input.stageRaw) parts.push(`Stage: ${input.stageRaw}`);
     if (input.authorEmailRaw) parts.push(`Reviewer: ${input.authorEmailRaw}`);

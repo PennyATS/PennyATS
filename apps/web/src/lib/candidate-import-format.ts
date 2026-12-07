@@ -160,7 +160,8 @@ export function csvRowsToWorkspaceDocument(
           latestStageMoveDate = cursorDate;
         }
       } else if (row.firstStageId && row.stageId && row.firstStageId !== row.stageId) {
-        const moveDate = clampAfter(row.stageChangedAt ?? appliedDate, appliedDate);
+        const minMoveDate = new Date(appliedDate.getTime() + 1000);
+        const moveDate = row.stageChangedAt ? clampAfter(row.stageChangedAt, minMoveDate) : minMoveDate;
         events.push({
           type: "stage_changed",
           at: moveDate.toISOString(),

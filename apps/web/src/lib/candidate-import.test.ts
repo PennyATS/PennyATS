@@ -103,7 +103,11 @@ test("Ashby Custom List (Job Consideration + Candidate) fixture auto-detects out
     plan.rows[0].rejectionReason,
     "Not enough relevant experience — Strong visual craft, early on B2B workflows",
   );
-  assert.ok(plan.rows[0].notes?.some((n) => n.includes("Average overall recommendation (Product Designer): 2.75")));
+  assert.ok(
+    plan.rows[0].notes?.some((n) =>
+      n.includes("Imported interview feedback (Product Designer): Average overall recommendation 2.75"),
+    ),
+  );
 
   // Rejected by Candidate maps to withdrawn; vendor stage "Archived" falls back to starting stage with a warning.
   assert.equal(plan.rows[1].status, "withdrawn");

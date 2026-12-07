@@ -19,7 +19,7 @@ PennyATS aims to be a near one-to-one open source alternative to Ashby and Green
 
 - [#115](https://github.com/PennyATS/PennyATS/issues/115) Public REST API with OpenAPI spec, scoped API keys, and webhooks. **Shipped** in [#127](https://github.com/PennyATS/PennyATS/pull/127): see [docs/api.md](docs/api.md).
 - [#116](https://github.com/PennyATS/PennyATS/issues/116) MCP server so Claude, ChatGPT, and Cursor can operate PennyATS (read-only mode, confirmation for destructive actions, audit logged). **Shipped**: see [docs/mcp.md](docs/mcp.md). Follow-up: OAuth on the HTTP endpoint for clients that can't send an API key header.
-- [#114](https://github.com/PennyATS/PennyATS/issues/114) Open, versioned data schema the ecosystem can build on. **Shipped**: see [docs/schema](docs/schema/README.md) (JSON Schema, compatibility policy, workspace export and import).
+- [#114](https://github.com/PennyATS/PennyATS/issues/114) Open, versioned data schema the ecosystem can build on. **Shipped**: see [docs/schema](docs/schema/README.md) (JSON Schema, compatibility policy, workspace export and import). Follow-ups from [#253](https://github.com/PennyATS/PennyATS/issues/253) exit-path review: portable binary attachment bundle ([#291](https://github.com/PennyATS/PennyATS/issues/291)), email history / interview plans / hire records in `1.x` ([#292](https://github.com/PennyATS/PennyATS/issues/292)), and custom role definitions / organization lists in `1.x` ([#293](https://github.com/PennyATS/PennyATS/issues/293)).
 - [#117](https://github.com/PennyATS/PennyATS/issues/117) Integration points for sourcing tools, schedulers, and AI assistants (relates to #26 and #43). **Shipped**: see [docs/integrations.md](docs/integrations.md) and the reference integrations in [`examples/`](examples).
 
 ## 2. Security and access
@@ -52,7 +52,8 @@ Builds on the privacy tools that already ship: notice and consent, export, perma
 ## 5. Proof and credibility
 
 - [#125](https://github.com/PennyATS/PennyATS/issues/125) End-to-end hiring-cycle test matrix with published screenshots and a demo video
-- [#124](https://github.com/PennyATS/PennyATS/issues/124) Why switch: dated, cited cost comparison, tradeoffs, and a migration guide (uses CSV import [#20](https://github.com/PennyATS/PennyATS/issues/20))
+- [#124](https://github.com/PennyATS/PennyATS/issues/124) Why switch: dated, cited cost comparison, tradeoffs, and a migration guide (uses CSV import [#20](https://github.com/PennyATS/PennyATS/issues/20) and ATS migration importers [#253](https://github.com/PennyATS/PennyATS/issues/253))
+- [#253](https://github.com/PennyATS/PennyATS/issues/253) Migration importers for Ashby and Lever exports, full-history import (stage transitions, rejection reasons, notes, batch tags, dry-run preview), and switching guide ([docs/migrating.md](docs/migrating.md)): **in progress** in [#288](https://github.com/PennyATS/PennyATS/pull/288)
 
 ## 6. Onboarding for non-technical founders
 
