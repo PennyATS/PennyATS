@@ -113,7 +113,7 @@ export default async function CandidatesPage({
             className="input min-w-0 flex-1"
           />
           <label htmlFor="sort" className="sr-only">Sort by</label>
-          <select id="sort" name="sort" defaultValue={filters.sort ?? "relevance"} className="input w-auto">
+          <select id="sort" name="sort" defaultValue={plan.sort} className="input w-auto">
             <option value="relevance">Relevance</option>
             <option value="newest">Newest</option>
           </select>

@@ -14,6 +14,8 @@ import { addTags } from "@/lib/pipeline";
 import { parseCandidate } from "@/lib/validation";
 import { deliverDueWebhooks } from "@/lib/webhooks";
 
+const { searchVector: _searchVector, ...candidateColumns } = getTableColumns(candidates);
+
 export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }) => {
   // Same filters as the Candidates page, so the API and the app always agree.
   const filters = readFilters({
@@ -58,7 +60,7 @@ export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }
         (${cursorRank}::real, ${cursor.at}::timestamptz, ${cursor.id}::uuid)`
     : before(sql`${candidates.createdAt}`, candidates.id, cursor);
   const rows = await db()
-    .select({ ...getTableColumns(candidates), rank, matchReasons: reasons })
+    .select({ ...candidateColumns, rank, matchReasons: reasons })
     .from(candidates)
     .where(and(where, boundary))
     .orderBy(...(ranked ? [desc(rank), ...newestFirst(candidates.createdAt, candidates.id)] : newestFirst(candidates.createdAt, candidates.id)))

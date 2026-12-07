@@ -4,13 +4,13 @@ import { sql } from "drizzle-orm";
 import { apiKeys, candidates } from "@pennyats/db";
 import { eq } from "drizzle-orm";
 import { expect, test } from "./fixtures";
-import { db, makeKey, seededUsers } from "./api-helpers";
+import { ALL_SCOPES, db, makeKey, seededUsers } from "./api-helpers";
 
 test("ranked search across 10,000 synthetic candidates", async ({ request }) => {
   test.setTimeout(120_000);
   const source = `search-benchmark-${randomUUID()}`;
   const { admin } = await seededUsers();
-  const key = await makeKey(admin.id, ["candidates:read"]);
+  const key = await makeKey(admin.id, ALL_SCOPES);
   try {
     await db.execute(sql`insert into candidates (full_name, source, tags, resume_text)
       select 'Synthetic Candidate ' || n, ${source},
