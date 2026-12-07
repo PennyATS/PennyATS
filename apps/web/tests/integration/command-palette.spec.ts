@@ -23,11 +23,16 @@ async function signIn(browser: Browser, email: string, viewport = { width: 1440,
   return page;
 }
 
+/** Palette search only — page-level comboboxes (Period/Department/Location) also match role=combobox. */
+function paletteSearch(page: Page) {
+  return page.getByRole("combobox", { name: "Search jobs, pages, and actions" });
+}
+
 async function openPalette(page: Page) {
   await page.keyboard.press("ControlOrMeta+K");
   const dialog = page.getByRole("dialog", { name: "Command palette" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("combobox")).toBeFocused();
+  await expect(paletteSearch(page)).toBeFocused();
   return dialog;
 }
 
@@ -46,7 +51,7 @@ test("opens from the shortcut and the visible trigger, traps focus, restores it,
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("button", { name: "Close command palette" })).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  await expect(dialog.getByRole("combobox")).toBeFocused();
+  await expect(paletteSearch(page)).toBeFocused();
 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -102,7 +107,7 @@ test("Admin, Recruiter, Interviewer, and Executive see different destinations an
     const email = c.email === "interviewer" ? (await seededUsers()).interviewer.email : c.email;
     const page = await signIn(browser, email);
     await openPalette(page);
-    const box = page.getByRole("combobox");
+    const box = paletteSearch(page);
     for (const want of c.has) {
       await box.fill(want);
       await expect(optionNamed(page, want), `${email} should see ${want}`).toBeVisible();
@@ -127,7 +132,7 @@ test("candidate results match Candidates page visibility and stay under eight", 
 
   const page = await signIn(browser, "admin@example.com");
   await openPalette(page);
-  await page.getByRole("combobox").fill(token);
+  await paletteSearch(page).fill(token);
   const dialog = page.getByRole("dialog", { name: "Command palette" });
   await expect(dialog.getByRole("option").filter({ hasText: sample.name })).toBeVisible({ timeout: 10_000 });
   const people = dialog.getByRole("option").filter({ has: page.locator(".avatar-initials") });
@@ -136,7 +141,7 @@ test("candidate results match Candidates page visibility and stay under eight", 
 
   const exec = await signIn(browser, "executive@example.com");
   await openPalette(exec);
-  await exec.getByRole("combobox").fill(token);
+  await paletteSearch(exec).fill(token);
   await expect.poll(async () => {
     return exec.getByRole("dialog", { name: "Command palette" }).getByRole("option").filter({ has: exec.locator(".avatar-initials") }).count();
   }).toBe(0);
@@ -158,7 +163,7 @@ test("confidential jobs are hidden from people who cannot see them", async ({ br
     expect(adminJobs.status()).toBe(200);
     expect((await adminJobs.json()).jobs.map((j: { title: string }) => j.title)).toContain(secretTitle);
     await openPalette(admin);
-    await admin.getByRole("combobox").fill(secretTitle);
+    await paletteSearch(admin).fill(secretTitle);
     await expect(optionNamed(admin, secretTitle)).toBeVisible();
     await admin.context().close();
 
@@ -167,7 +172,7 @@ test("confidential jobs are hidden from people who cannot see them", async ({ br
     expect(recruiterJobs.status()).toBe(200);
     expect((await recruiterJobs.json()).jobs.map((j: { title: string }) => j.title)).not.toContain(secretTitle);
     await openPalette(recruiter);
-    await recruiter.getByRole("combobox").fill(secretTitle);
+    await paletteSearch(recruiter).fill(secretTitle);
     await expect(optionNamed(recruiter, secretTitle)).toHaveCount(0);
     await recruiter.context().close();
   } finally {
