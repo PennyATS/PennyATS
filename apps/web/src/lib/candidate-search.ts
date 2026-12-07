@@ -268,9 +268,13 @@ export async function candidateMatchReasons(user: SessionUser, filters: Candidat
       where ${applications.candidateId} = ${candidates.id} and ${visible}
       and ${activity.data}::text ilike ${likePattern(term)}) then 'Matched application history' else null end`);
   }
+  const arrays: SQL[] = [];
+  for (let i = 0; i < entries.length; i += 50) {
+    arrays.push(sql`jsonb_build_array(${sql.join(entries.slice(i, i + 50), sql`, `)})`);
+  }
   return sql<CandidateMatchReason[]>`coalesce((select jsonb_agg(item order by position) from (
     select item, min(position) as position
-    from jsonb_array_elements(jsonb_build_array(${sql.join(entries, sql`, `)})) with ordinality as evidence(item, position)
+    from jsonb_array_elements(${sql.join(arrays, sql` || `)}) with ordinality as evidence(item, position)
     where item->>'snippet' is not null group by item order by min(position) limit 8
   ) as matched), '[]'::jsonb)`;
 }
