@@ -164,3 +164,7 @@ Out of scope for this suite: payroll, benefits administration, tax forms, backgr
 - Create or update a GitHub issue for any new request, as `AGENTS.md` requires, and link it here when it changes the direction.
 - Do not describe an item as shipped until its issue is closed and its verification passes.
 - Move your issue to In Progress on the roadmap board as soon as you are assigned it, before writing code, and to Done when its pull request merges. Do not leave an issue in Todo while you work on it.
+
+## Ranked candidate search (#250)
+
+- [#250](https://github.com/PennyATS/PennyATS/issues/250): Phase 1 lexical relevance, explanations, sort control and REST/MCP parity implemented on draft [#287](https://github.com/PennyATS/PennyATS/pull/287), not shipped. Indexed search/backfill, restricted-role tests, benchmark and independent review remain outstanding. Phase 2 optional embeddings remains planned separately. No AI provider or pgvector required for Phase 1.
