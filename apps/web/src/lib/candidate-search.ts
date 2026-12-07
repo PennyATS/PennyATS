@@ -174,7 +174,7 @@ export async function candidateWhere(user: SessionUser, filters: CandidateFilter
     filters.from ? gte(candidates.createdAt, sql`${addDays(filters.from, 0)}::timestamptz`) : undefined,
     filters.to ? lt(candidates.createdAt, sql`${addDays(filters.to, 1)}::timestamptz`) : undefined,
     query ? compile(query, ids,
-      includeNoteText && includeApplicationText && can(user, "notes.phone_screen.read"),
+      includeNoteText && includeApplicationText && can(user, "applications.view") && can(user, "notes.phone_screen.read"),
       includeNoteText && can(user, "notes.view"),
       includeApplicationText && can(user, "applications.view")) : undefined,
     // Interviewers only see candidates with an application on one of their jobs.
@@ -213,7 +213,7 @@ export async function candidateRank(user: SessionUser, filters: CandidateFilters
   const ids = await visibleJobIds(user);
   if (ids !== null && ids.length === 0) return sql<number>`0::real`;
   const visible = ids === null ? sql`true` : inArray(applications.jobId, ids);
-  const phoneScreens = includeNoteText && includeApplicationText && can(user, "notes.phone_screen.read");
+  const phoneScreens = includeNoteText && includeApplicationText && can(user, "applications.view") && can(user, "notes.phone_screen.read");
   const field = (vector: SQL, value: SQL, weight: string, term: string) => sql`(
     ts_rank_cd(${vector}, phraseto_tsquery('simple', ${term}))
     + case when coalesce(${value}, '') ilike ${likePattern(term)} then
@@ -257,7 +257,7 @@ export async function candidateMatchReasons(user: SessionUser, filters: Candidat
   const ids = await visibleJobIds(user);
   if (ids !== null && ids.length === 0) return sql<CandidateMatchReason[]>`'[]'::jsonb`;
   const visible = ids === null ? sql`true` : inArray(applications.jobId, ids);
-  const phoneScreens = includeNoteText && includeApplicationText && can(user, "notes.phone_screen.read");
+  const phoneScreens = includeNoteText && includeApplicationText && can(user, "applications.view") && can(user, "notes.phone_screen.read");
   const entries: SQL[] = [];
   for (const term of terms) {
     const add = (field: string, value: SQL) => entries.push(sql`jsonb_build_object('field', ${field}::text, 'snippet', ${value})`);

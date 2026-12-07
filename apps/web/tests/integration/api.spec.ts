@@ -194,6 +194,35 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
     } finally {
       await db.delete(applicationNotes).where(eq(applicationNotes.id, screenNote.id));
     }
+    const prefix = `search${suffix.replace(/-/g, "")}`;
+    const searchRows = await db.insert(candidates).values([
+      { fullName: "Synthetic Search A", tags: [prefix], resumeText: `${prefix} engineer` },
+      { fullName: "Synthetic Search B", resumeText: `${prefix} developer` },
+      { fullName: "Synthetic Search C", resumeText: `${prefix} intern` },
+    ]).returning({ id: candidates.id });
+    try {
+      await db.insert(applications).values(searchRows.map((candidate) => ({ candidateId: candidate.id, jobId })));
+      const boolean = await call(admin, "listCandidates", { query: { q: `${prefix} AND (engineer OR developer) -intern` } });
+      expect(boolean.body.data.map((candidate: { id: string }) => candidate.id).sort())
+        .toEqual(searchRows.slice(0, 2).map((candidate) => candidate.id).sort());
+      const partial = await call(admin, "listCandidates", { query: { q: prefix.slice(0, -3) } });
+      expect(searchRows.every((candidate) => partial.body.data.some((row: { id: string }) => row.id === candidate.id))).toBe(true);
+      const rankedIds: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await call(admin, "listCandidates", { query: { q: prefix, limit: "1", ...(cursor ? { cursor } : {}) } });
+        expect(page.status).toBe(200);
+        rankedIds.push(...page.body.data.map((candidate: { id: string }) => candidate.id));
+        cursor = page.body.next_cursor ?? undefined;
+      } while (cursor && rankedIds.length < 4);
+      expect(rankedIds).toHaveLength(3);
+      expect(new Set(rankedIds).size).toBe(3);
+      expect(rankedIds[0]).toBe(searchRows[0].id);
+    } finally {
+      await db.delete(candidates).where(eq(candidates.id, searchRows[0].id));
+      await db.delete(candidates).where(eq(candidates.id, searchRows[1].id));
+      await db.delete(candidates).where(eq(candidates.id, searchRows[2].id));
+    }
     expect((await call(admin, "listCandidates", { query: { tag: "backend", job_id: jobId } })).body.data).toHaveLength(1);
     expect((await call(interviewer, "listCandidates", { query: { q: `"${email}"` } })).body.data).toHaveLength(1);
     await denied("listCandidates");

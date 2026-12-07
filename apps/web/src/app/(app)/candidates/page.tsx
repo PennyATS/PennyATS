@@ -7,6 +7,7 @@ import { visibleJobIds } from "@/lib/hiring";
 import { filterOptions, filtersQuery, hasFilters, readFilters, searchCandidates } from "@/lib/candidate-search";
 import { can } from "@/lib/permissions";
 import { rankingPlan } from "@/lib/candidate-ranking";
+import { CandidateSearchControls } from "@/components/candidate-search-controls";
 
 function HighlightMatch({ text, terms }: { text: string; terms: string[] }) {
   const lower = text.toLowerCase();
@@ -104,19 +105,7 @@ export default async function CandidatesPage({
       {/* Plain GET form: every filtered view has a shareable URL. */}
       <form className="card mt-4 space-y-3 !p-4" role="search" aria-label="Search and filter candidates">
         <div className="flex flex-wrap gap-2">
-          <label htmlFor="q" className="sr-only">Search</label>
-          <input
-            id="q"
-            name="q"
-            defaultValue={filters.q}
-            placeholder='Search resumes, notes, and activity: python AND (django OR flask) -intern "machine learning"'
-            className="input min-w-0 flex-1"
-          />
-          <label htmlFor="sort" className="sr-only">Sort by</label>
-          <select id="sort" name="sort" defaultValue={plan.sort} className="input w-auto">
-            <option value="relevance">Relevance</option>
-            <option value="newest">Newest</option>
-          </select>
+          <CandidateSearchControls key={`${filters.q ?? ""}:${plan.sort}`} query={filters.q ?? ""} sort={plan.sort} explicitSort={Boolean(filters.sort)} />
           <button type="submit" className="btn">Search</button>
           {filtered && (
             <Link href="/candidates" className="btn btn-secondary">Clear</Link>
