@@ -1,5 +1,5 @@
 import { and, asc, inArray } from "drizzle-orm";
-import { applications, candidates, jobs, stages } from "@pennyats/db";
+import { applications, candidates, jobs, stages, users } from "@pennyats/db";
 import type { SessionUser } from "./auth";
 import type { ImportJob, ImportPreset, ImportPreviewCounts, ImportRow, ImportStage, RowError } from "./candidate-import";
 import { db } from "./db";
@@ -113,6 +113,14 @@ export async function loadExistingWorkspaceMatches(
 
     return { existingEmails, existingApplications };
   });
+}
+
+/** Lowercased emails of existing workspace users (for attributing imported scorecards without provisioning). */
+export async function loadKnownUserEmails(emails: readonly string[]): Promise<Set<string>> {
+  const unique = [...new Set(emails.map((email) => email.toLowerCase()).filter(Boolean))];
+  if (!unique.length) return new Set();
+  const rows = await db().select({ email: users.email }).from(users).where(inArray(users.email, unique));
+  return new Set(rows.map((row) => row.email.toLowerCase()));
 }
 
 /**
