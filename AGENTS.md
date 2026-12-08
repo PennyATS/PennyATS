@@ -39,6 +39,11 @@ Docker Compose, demo smoke, one-click deploy smoke, backup restore, and the full
 - Prefer running the affected integration specs locally when you care about coverage before merge.
 - Do not babysit deep CI. Unattended reds on nightly / labelled runs are for Nightwatch (or a morning fixer), not a coding-agent wait loop.
 - Do not put wall-clock timing thresholds in integration tests: shared GitHub runners are too noisy for them.
+- **One fix attempt per failure signature.** When a check you are waiting on fails, read the log and fix once. If the same error appears twice, stop, comment on the PR and issue with the log excerpt, add `blocked`, and move on. Do not re-run hoping for a pass or re-dispatch against the same red job (#304).
+- A test that fails twice with no real bug is quarantined to the nightly suite under its own issue; it does not stay in the fast gate.
+- A red nightly or labelled deep run should leave exactly one `ci-red` issue per failure signature, closed by the next green run. Fix from that issue.
+- Playwright in CI uses `retries: 2`, a timeout on every step, and uploads traces on failure.
+- Remove `run-integration` and `run-deep-ci` from a PR after one green deep run, and never leave them on a draft PR.
 
 ## Issue tracking
 
