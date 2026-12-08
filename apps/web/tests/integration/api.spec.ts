@@ -194,6 +194,17 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
     } finally {
       await db.delete(applicationNotes).where(eq(applicationNotes.id, screenNote.id));
     }
+    const historyTerm = `history${suffix.replace(/-/g, "")}`;
+    const [searchEvent] = await db.insert(activity).values({ applicationId, actorId: people.admin.id, type: "search_test", data: { detail: historyTerm } }).returning({ id: activity.id });
+    try {
+      const history = await call(admin, "listCandidates", { query: { q: historyTerm } });
+      expect(history.body.data.find((c: { id: string }) => c.id === candidateId).match_reasons)
+        .toContainEqual(expect.objectContaining({ field: "Application history" }));
+      const candidatesOnly = (await key(people.admin.id, ["candidates:read"])).key;
+      expect((await call(candidatesOnly, "listCandidates", { query: { q: historyTerm } })).body.data).toHaveLength(0);
+    } finally {
+      await db.delete(activity).where(eq(activity.id, searchEvent.id));
+    }
     const prefix = `search${suffix.replace(/-/g, "")}`;
     const searchRows = await db.insert(candidates).values([
       { fullName: "Synthetic Search A", tags: [prefix], resumeText: `${prefix} engineer` },
@@ -201,7 +212,7 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
       { fullName: "Synthetic Search C", resumeText: `${prefix} intern` },
     ]).returning({ id: candidates.id });
     try {
-      await db.insert(applications).values(searchRows.map((candidate) => ({ candidateId: candidate.id, jobId })));
+      const searchApps = await db.insert(applications).values(searchRows.map((candidate) => ({ candidateId: candidate.id, jobId }))).returning({ id: applications.id, candidateId: applications.candidateId });
       const boolean = await call(admin, "listCandidates", { query: { q: `${prefix} AND (engineer OR developer) -intern` } });
       expect(boolean.body.data.map((candidate: { id: string }) => candidate.id).sort())
         .toEqual(searchRows.slice(0, 2).map((candidate) => candidate.id).sort());
@@ -218,6 +229,12 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
       expect(rankedIds).toHaveLength(3);
       expect(new Set(rankedIds).size).toBe(3);
       expect(rankedIds[0]).toBe(searchRows[0].id);
+      const rejectionTerm = `rejected${suffix.replace(/-/g, "")}`;
+      await db.update(applications).set({ rejectionReason: rejectionTerm })
+        .where(eq(applications.id, searchApps.find((app) => app.candidateId === searchRows[1].id)!.id));
+      const rejection = await call(admin, "listCandidates", { query: { q: rejectionTerm } });
+      expect(rejection.body.data.find((candidate: { id: string }) => candidate.id === searchRows[1].id).match_reasons)
+        .toContainEqual(expect.objectContaining({ field: "Rejection reason" }));
     } finally {
       await db.delete(candidates).where(eq(candidates.id, searchRows[0].id));
       await db.delete(candidates).where(eq(candidates.id, searchRows[1].id));

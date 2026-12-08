@@ -156,6 +156,41 @@ export async function candidateWhere(user: SessionUser, filters: CandidateFilter
   const ids = await visibleJobIds(user);
   if (ids !== null && ids.length === 0) return null;
   const query = filters.q ? parseQuery(filters.q) : null;
+  const canReadNotes = includeNoteText && can(user, "notes.view");
+  const canReadApplications = includeApplicationText && can(user, "applications.view");
+  const canReadPhoneScreens = includeNoteText && canReadApplications && can(user, "notes.phone_screen.read");
+  let noteEvidence = canReadNotes;
+  let applicationEvidence = canReadApplications;
+  let phoneEvidence = canReadPhoneScreens;
+  if (query?.type === "term") {
+    const term = query.value;
+    const pattern = likePattern(term);
+    const lexical = /^[\p{L}\p{N}]+$/u.test(term) ? sql`plainto_tsquery('simple', ${term})` : null;
+    const visibleApps = ids === null ? undefined : inArray(applications.jobId, ids);
+    const noteVisible = ids === null ? undefined : exists(db().select({ x: sql`1` }).from(applications).where(and(
+      eq(applications.candidateId, notes.candidateId), visibleApps,
+    )));
+    const [noteHit, rejectionHit, screenHit, activityHit] = await Promise.all([
+      canReadNotes ? db().select({ x: sql`1` }).from(notes).where(and(noteVisible, or(
+        lexical ? sql`${notes.searchVector} @@ ${lexical}` : undefined, ilike(notes.body, pattern),
+      ))).limit(1).then((rows) => rows.length > 0) : Promise.resolve(false),
+      canReadApplications ? db().select({ x: sql`1` }).from(applications).where(and(visibleApps, or(
+        lexical ? sql`${applications.searchVector} @@ ${lexical}` : undefined, ilike(applications.rejectionReason, pattern),
+      ))).limit(1).then((rows) => rows.length > 0) : Promise.resolve(false),
+      canReadPhoneScreens ? db().select({ x: sql`1` }).from(applicationNotes)
+        .innerJoin(applications, eq(applications.id, applicationNotes.applicationId))
+        .where(and(visibleApps, or(
+          lexical ? sql`${applicationNotes.searchVector} @@ ${lexical}` : undefined, ilike(applicationNotes.body, pattern),
+        ))).limit(1).then((rows) => rows.length > 0) : Promise.resolve(false),
+      canReadApplications ? db().select({ x: sql`1` }).from(activity)
+        .innerJoin(applications, eq(applications.id, activity.applicationId))
+        .where(and(visibleApps, sql`${activity.data}::text ilike ${pattern}`))
+        .limit(1).then((rows) => rows.length > 0) : Promise.resolve(false),
+    ]);
+    noteEvidence = noteHit;
+    phoneEvidence = screenHit;
+    applicationEvidence = rejectionHit || screenHit || activityHit;
+  }
 
   // Application-level filters apply to one application, so "job X in stage Y" means the same one.
   const appConditions = [
@@ -173,10 +208,7 @@ export async function candidateWhere(user: SessionUser, filters: CandidateFilter
     filters.tag ? sql`exists (select 1 from unnest(${candidates.tags}) as t(v) where lower(t.v) = ${filters.tag})` : undefined,
     filters.from ? gte(candidates.createdAt, sql`${addDays(filters.from, 0)}::timestamptz`) : undefined,
     filters.to ? lt(candidates.createdAt, sql`${addDays(filters.to, 1)}::timestamptz`) : undefined,
-    query ? compile(query, ids,
-      includeNoteText && includeApplicationText && can(user, "applications.view") && can(user, "notes.phone_screen.read"),
-      includeNoteText && can(user, "notes.view"),
-      includeApplicationText && can(user, "applications.view")) : undefined,
+    query ? compile(query, ids, phoneEvidence, noteEvidence, applicationEvidence) : undefined,
     // Interviewers only see candidates with an application on one of their jobs.
     needsApp
       ? exists(
