@@ -716,7 +716,10 @@ export const activity = pgTable(
     data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("activity_application_idx").on(t.applicationId)],
+  (t) => [
+    index("activity_application_idx").on(t.applicationId),
+    index("activity_search_grams_idx").using("gin", sql`pennyats_search_grams(${t.data}::text)`),
+  ],
 );
 
 /**

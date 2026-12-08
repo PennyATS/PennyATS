@@ -112,6 +112,10 @@ test("stored search vectors backfill, refresh on write, and remain behind candid
     expect(refreshed[0].found).toBe(false);
     const indexRows = await db.execute(sql`select indexname from pg_indexes where tablename = 'candidates' and indexname = 'candidates_search_vector_idx'`);
     expect(indexRows).toHaveLength(1);
+    const activityIndex = await db.execute(sql`select indexname from pg_indexes where tablename = 'activity' and indexname = 'activity_search_grams_idx'`);
+    expect(activityIndex).toHaveLength(1);
+    const grams = await db.execute(sql`select pennyats_search_grams('Backend') @> pennyats_search_grams('END') as contains`);
+    expect(grams[0].contains).toBe(true);
   } finally {
     await db.delete(candidates).where(eq(candidates.id, id));
   }

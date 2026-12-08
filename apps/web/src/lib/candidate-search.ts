@@ -185,7 +185,12 @@ export async function candidateWhere(user: SessionUser, filters: CandidateFilter
       // A global miss proves there can be no visible match. A global hit only
       // retains the normal scoped EXISTS branch below; it never widens results.
       canReadApplications ? db().select({ x: sql`1` }).from(activity)
-        .where(sql`${activity.data}::text ilike ${pattern}`)
+        .where(and(
+          /^[a-z0-9]{3,}$/i.test(term)
+            ? sql`pennyats_search_grams(${activity.data}::text) @> pennyats_search_grams(${term})`
+            : undefined,
+          sql`${activity.data}::text ilike ${pattern}`,
+        ))
         .limit(1).then((rows) => rows.length > 0) : Promise.resolve(false),
     ]);
     noteEvidence = noteHit;
