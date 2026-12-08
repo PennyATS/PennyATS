@@ -167,4 +167,4 @@ Out of scope for this suite: payroll, benefits administration, tax forms, backgr
 
 ## Ranked candidate search (#250)
 
-- [#250](https://github.com/PennyATS/PennyATS/issues/250): Phase 1 lexical relevance, explanations, sort control, REST/MCP parity and GIN-indexed search columns implemented on draft [#287](https://github.com/PennyATS/PennyATS/pull/287), not shipped. Restricted-role tests and a 10,000-candidate benchmark are in CI; measured performance and final review remain outstanding. Phase 2 optional embeddings remains planned separately. No AI provider or pgvector required for Phase 1.
+- [#250](https://github.com/PennyATS/PennyATS/issues/250): Phase 1 lexical relevance, explanations, sort control, REST/MCP parity and GIN-indexed search columns are implemented in [#287](https://github.com/PennyATS/PennyATS/pull/287). Restricted-role integration passed and the 10,000-candidate search measured 298.9 ms median in on-demand CI. Phase 2 optional embeddings remains planned in a separate PR. No AI provider or pgvector is required for Phase 1.
