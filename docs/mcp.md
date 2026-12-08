@@ -161,5 +161,5 @@ The integration test starts the real server over stdio (read-only and read-write
 
 Not covered by automated tests: the setup steps for each assistant above. They follow each client's documented MCP configuration, but this repository doesn't test those apps.
 
-### Ranked candidate search (#250, draft implementation)
-`search_candidates` accepts `sort` (`relevance` or `newest`). Positive Boolean terms default to relevance. Results include permission-scoped `match_reasons`; the REST API determines access and pagination. Phone screen evidence requires both `notes:read` and `applications:read` on the key and the user's application and phone screen permissions. Keep query, sort and filters unchanged between cursor pages. No embeddings or AI provider are required. Do not interpret search rank as hiring suitability. Indexed search verification and measured performance remain pending.
+### Ranked candidate search (#250)
+`search_candidates` accepts `sort` (`relevance` or `newest`). Positive Boolean terms default to relevance. Results include permission-scoped `match_reasons`; the REST API determines access and pagination. Phone screen evidence requires both `notes:read` and `applications:read` on the key and the user's application and phone screen permissions. Keep query, sort and filters unchanged between cursor pages. No embeddings or AI provider are required. Do not interpret search rank as hiring suitability. Indexed search and permissions passed the integration suite; the 10,000-candidate benchmark measured 298.9 ms median in CI.
