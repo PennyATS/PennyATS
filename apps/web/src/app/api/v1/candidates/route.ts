@@ -17,6 +17,7 @@ import { deliverDueWebhooks } from "@/lib/webhooks";
 const { searchVector: _searchVector, ...candidateColumns } = getTableColumns(candidates);
 
 export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }) => {
+  const benchmarkStart = performance.now();
   // Same filters as the Candidates page, so the API and the app always agree.
   const filters = readFilters({
     q: query.q,
@@ -35,8 +36,10 @@ export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }
   const applicationText = key.scopes.includes("applications:read");
   const where = await candidateWhere(user, filters, noteText, applicationText);
   if (!where) return { data: [], next_cursor: null };
+  const benchmarkWhere = performance.now();
   const ranked = rankingPlan(filters.q, filters.sort).sort === "relevance";
   const rank = await candidateRank(user, filters, noteText, applicationText);
+  const benchmarkRank = performance.now();
   // Preserve existing newest-first cursors. Relevance cursors carry the score
   // as well as timestamp/id, and are not interchangeable with newest cursors.
   let cursor = null as ReturnType<typeof decodeCursor>;
@@ -64,8 +67,15 @@ export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }
     .where(and(where, boundary))
     .orderBy(...(ranked ? [desc(rank), ...newestFirst(candidates.createdAt, candidates.id)] : newestFirst(candidates.createdAt, candidates.id)))
     .limit(query.limit + 1);
+  const benchmarkRows = performance.now();
   const page = pageOf(rows, query.limit, (r) => ({ at: r.createdAt, id: r.id }));
   const reasons = await pageMatchReasons(user, filters, page.data.map((row) => row.id), noteText, applicationText);
+  if (query.q === "benchsearch") console.log("Search timing", JSON.stringify({
+    where_ms: benchmarkWhere - benchmarkStart,
+    rank_ms: benchmarkRank - benchmarkWhere,
+    rows_ms: benchmarkRows - benchmarkRank,
+    reasons_ms: performance.now() - benchmarkRows,
+  }));
   const last = page.data[page.data.length - 1];
   const next_cursor = ranked && page.next_cursor && last
     ? Buffer.from(JSON.stringify(["rank-v1", last.rank, page.next_cursor])).toString("base64url")
