@@ -70,7 +70,7 @@ export const GET = apiHandler(routes.listCandidates, async ({ user, key, query }
   const benchmarkRows = performance.now();
   const page = pageOf(rows, query.limit, (r) => ({ at: r.createdAt, id: r.id }));
   const reasons = await pageMatchReasons(user, filters, page.data.map((row) => row.id), noteText, applicationText);
-  if (query.q === "benchsearch") console.log("Search timing", JSON.stringify({
+  if (query.q === "benchsearch") console.error("Search timing", JSON.stringify({
     where_ms: benchmarkWhere - benchmarkStart,
     rank_ms: benchmarkRank - benchmarkWhere,
     rows_ms: benchmarkRows - benchmarkRank,
