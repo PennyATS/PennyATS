@@ -10,11 +10,11 @@ const env = {
   APP_URL: "http://ats.acme.test:3200",
   PUBLIC_CAREERS_URL: "http://acme.test:3300",
   CAREERS_ASSET_PREFIX: "/careers-assets",
-  PENNYATS_DIST_DIR: ".next-origins",
 };
 
 const steps = [
-  // The asset prefix, the allowed form origin, and the dist directory are fixed at build time.
+  // The asset prefix and the allowed form origin are fixed at build time, so this rebuilds .next. Run it after the
+  // main suite (scripts/run-integration.mjs does); the main suite needs the build without the prefix.
   ...(process.env.INTEGRATION_SERVER === "production" ? [["--filter", "@pennyats/web", "build"]] : []),
 ];
 // One run per stub main site. CI sets ORIGINS_PROXIES=caddy,nginx; the default is Caddy.

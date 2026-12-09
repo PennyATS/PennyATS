@@ -21,7 +21,7 @@ If you leave `PUBLIC_CAREERS_URL` unset it is the same as `APP_URL`, and PennyAT
 
 When the two origins differ, PennyATS enforces the split by host:
 
-- The **public origin** answers only `/careers/**`, `robots.txt`, the careers JavaScript and CSS, and the health probes. Everything else (`/login`, `/jobs`, `/admin`, `/api/v1/*`, settings) is `404`, even if your proxy forwards it. A request whose host is not one of your two origins is treated as public, so a proxy mistake fails closed.
+- The **public origin** answers only `/careers/**`, `robots.txt`, the careers JavaScript and CSS, and the health probes. Everything else (`/login`, `/jobs`, `/admin`, `/api/v1/*`, settings) is `404`, even if your proxy forwards it. A request whose host is not one of your two origins is treated as public, so a proxy mistake fails closed. The consequence: with two origins, open the signed-in app only at `APP_URL`. Reaching it by IP address or `localhost` gives the public rules (the health probes `/api/live`, `/api/health`, and `/api/ready` still answer).
 - A request counts as public if either its `Host` or its `X-Forwarded-Host` header names the public host. A client cannot talk its way onto staff pages by adding a header.
 - Writes (the apply form and the other careers `POST`s) are refused with `403` unless their `Origin` header is the public origin, so another site cannot post to your careers page.
 - The staff session cookie is host-only (no `Domain`), is never read on the public origin, and the careers pages and apply form set no cookies on the public origin.

@@ -26,7 +26,6 @@ export const ORIGINS_ENV = {
   APP_URL: STAFF_ORIGIN,
   PUBLIC_CAREERS_URL: PUBLIC_ORIGIN,
   CAREERS_ASSET_PREFIX: "/careers-assets",
-  PENNYATS_DIST_DIR: ".next-origins",
 };
 
 export default defineConfig({

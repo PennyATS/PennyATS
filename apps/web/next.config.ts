@@ -35,8 +35,6 @@ const publicHost = (() => {
 
 const config: NextConfig = {
   poweredByHeader: false,
-  // Test only: the two-origin scenario builds with a different asset prefix into its own directory (#333).
-  ...(process.env.PENNYATS_DIST_DIR ? { distDir: process.env.PENNYATS_DIST_DIR } : {}),
   ...(assetPrefix ? { assetPrefix } : {}),
   // Candidate token pages and their data endpoint are also reachable under /careers, the one path a
   // main site forwards (#333). The real routes stay where they are so links already sent keep working.

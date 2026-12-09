@@ -52,9 +52,9 @@ async function openJob() {
 test.describe("careers on the main site, ATS on its own host", () => {
   test("a candidate browses, opens a job, and applies through the forwarding proxy", async ({ page, context }) => {
     const job = await openJob();
-    const responses: { url: string; setCookie: string | undefined }[] = [];
+    const responses: { url: string; status: number; setCookie: string | undefined }[] = [];
     page.on("response", async (response) => {
-      responses.push({ url: response.url(), setCookie: (await response.allHeaders())["set-cookie"] });
+      responses.push({ url: response.url(), status: response.status(), setCookie: (await response.allHeaders())["set-cookie"] });
     });
 
     await page.goto(`${PUBLIC}/careers`);
@@ -86,6 +86,9 @@ test.describe("careers on the main site, ATS on its own host", () => {
       .from(applications)
       .where(and(eq(applications.candidateId, candidate.id), eq(applications.jobId, job.id)));
     expect(application).toBeTruthy();
+
+    // The apply-start counter posted to /careers/funnel/start through the proxy, and was accepted.
+    expect(responses.find((r) => r.url === `${PUBLIC}/careers/funnel/start`)?.status).toBe(200);
 
     // No cookie of any kind is set while a candidate uses the public origin.
     expect(responses.filter((r) => r.setCookie), "responses that set a cookie").toEqual([]);

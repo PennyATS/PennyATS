@@ -1,6 +1,5 @@
 node_modules
 .next
-.next-origins
 dist
 .env
 .env.local
