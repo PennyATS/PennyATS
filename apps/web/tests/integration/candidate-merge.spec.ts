@@ -100,7 +100,7 @@ test("a merge is blocked when both profiles have scored the same stage by the sa
     await page.goto(`/candidates/merge?keep=${a.id}&merge=${b.id}`);
     await page.getByLabel(/I checked that these are the same person/).check();
     await page.getByRole("button", { name: "Merge profiles" }).click();
-    await expect(page.getByRole("alert")).toContainText("scored both applications for the same stage");
+    await expect(page.locator("form [role=alert]")).toContainText("scored both applications for the same stage");
     expect(await db.select().from(candidates).where(inArray(candidates.id, [a.id, b.id]))).toHaveLength(2);
     expect(await db.select().from(applications).where(inArray(applications.id, [appA.id, appB.id]))).toHaveLength(2);
   } finally {
