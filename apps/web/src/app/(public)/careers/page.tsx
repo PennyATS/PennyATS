@@ -2,11 +2,15 @@ import Link from "next/link";
 import { and, asc, eq } from "drizzle-orm";
 import { jobs } from "@pennyats/db";
 import { db } from "@/lib/db";
+import { publicUrl } from "@/lib/origins";
 
 // Reads live job data on every request (and keeps the build from needing a database).
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Careers" };
+export async function generateMetadata() {
+  // Canonical is always the public origin, so the staff host never competes with it in search (#333).
+  return { title: "Careers", alternates: { canonical: publicUrl("/careers") } };
+}
 
 export default async function CareersPage() {
   const open = await db()

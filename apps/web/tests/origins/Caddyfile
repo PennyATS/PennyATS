@@ -1,0 +1,30 @@
+# A stand-in for the company's main site (acme.test) in the two-origin test (#333).
+# It owns its own /_next and /api routes and forwards only /careers* to PennyATS, which is what the
+# docs tell a founder to configure. The app itself is at ats.acme.test:3200.
+{
+	admin off
+	auto_https off
+}
+
+:3300 {
+	handle /careers* {
+		reverse_proxy 127.0.0.1:3200
+	}
+	handle /_next/* {
+		respond "main-site _next" 200
+	}
+	handle /api/* {
+		respond "main-site api" 200
+	}
+	handle {
+		respond "main-site home" 200
+	}
+}
+
+# A careless proxy: forwards every path and keeps the visitor's Host header. The public origin must
+# still answer 404 for anything that is not a careers route.
+:3301 {
+	reverse_proxy 127.0.0.1:3200 {
+		header_up Host {http.request.host}
+	}
+}

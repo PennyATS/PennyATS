@@ -30,7 +30,7 @@ export function ApplyForm({
   function markStart() {
     if (started.current) return;
     started.current = true;
-    void fetch("/api/careers/funnel", {
+    void fetch("/careers/funnel/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jobId, kind: "start" }),

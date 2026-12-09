@@ -44,6 +44,11 @@ const env = {
 };
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const requestedSpecs = process.argv.slice(2).filter((arg) => arg !== "--");
+// The two-origin scenario (#333) needs its own build and server setup, so it has its own runner.
+const originsRequested = requestedSpecs.some((spec) => spec.includes("origins"));
+const mainSpecs = requestedSpecs.filter((spec) => !spec.includes("origins"));
+const runMain = requestedSpecs.length === 0 || mainSpecs.length > 0;
+const runOrigins = requestedSpecs.length === 0 || originsRequested;
 
 const production = process.env.INTEGRATION_SERVER === "production";
 
@@ -54,8 +59,8 @@ for (const args of [
   ["db:seed"],
   ["db:app-role"],
   // The browser suite runs against `next start`, so build with the same environment first (#230).
-  ...(production ? [["--filter", "@pennyats/web", "build"]] : []),
-  ["--filter", "@pennyats/web", "test:integration", ...requestedSpecs],
+  ...(production && runMain ? [["--filter", "@pennyats/web", "build"]] : []),
+  ...(runMain ? [["--filter", "@pennyats/web", "test:integration", ...mainSpecs]] : []),
 ]) {
   const result = spawnSync(pnpm, args, {
     cwd: root,
@@ -63,6 +68,15 @@ for (const args of [
     stdio: "inherit",
     shell: process.platform === "win32",
   });
+  if (result.error) {
+    console.error(result.error.message);
+    process.exit(1);
+  }
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+if (runOrigins) {
+  const result = spawnSync(process.execPath, ["scripts/run-origins.mjs"], { cwd: root, env, stdio: "inherit" });
   if (result.error) {
     console.error(result.error.message);
     process.exit(1);

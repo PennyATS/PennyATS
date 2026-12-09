@@ -5,6 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { BRAND } from "./brand";
+import { getOrigins, publicPath } from "./origins";
 
 /** How long a link works. Long enough for someone who checks email weekly. */
 export const VERIFICATION_TTL_DAYS = 7;
@@ -34,10 +35,13 @@ export function isVerificationToken(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
 }
 
-export function verificationLink(token: string, appUrl: string | undefined = process.env.APP_URL): string | null {
-  if (!appUrl) return null;
+export function verificationLink(token: string, appUrl?: string): string | null {
+  // A candidate opens this link, so it uses the public origin (#333). An explicit origin is used as given.
+  const origins = getOrigins();
+  const base = appUrl ?? origins.public;
+  if (!base) return null;
   try {
-    return new URL(`/verify-email/${token}`, appUrl).toString();
+    return new URL(publicPath(`/verify-email/${token}`, appUrl === undefined && origins.split), base).toString();
   } catch {
     return null;
   }

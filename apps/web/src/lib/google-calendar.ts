@@ -8,6 +8,7 @@ import { db } from "./db";
 import { isDemoMode } from "./demo";
 import { logActivity } from "./hiring";
 import { openSecret, sealSecret } from "./secret-encryption";
+import { getOrigins, staffUrl } from "./origins";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -19,7 +20,7 @@ const SCOPES = [
 
 export function googleCalendarConfigured(): boolean {
   if (isDemoMode()) return false;
-  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.AUTH_SECRET && process.env.APP_URL);
+  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.AUTH_SECRET && getOrigins().staff);
 }
 
 function oauthConfig() {
@@ -27,7 +28,7 @@ function oauthConfig() {
   return {
     clientId: process.env.GOOGLE_CLIENT_ID!,
     clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-    redirectUri: new URL("/api/google-calendar/callback", process.env.APP_URL).toString(),
+    redirectUri: staffUrl("/api/google-calendar/callback"),
   };
 }
 
