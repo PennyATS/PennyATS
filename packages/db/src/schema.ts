@@ -692,6 +692,30 @@ export const schedulingDeliveries = pgTable("scheduling_deliveries", {
 }, (t) => [index("scheduling_deliveries_due_idx").on(t.status, t.scheduledFor),
   index("scheduling_deliveries_application_idx").on(t.applicationId)]);
 
+/**
+ * A candidate record that was merged into another (#311). Its old id keeps resolving to the surviving
+ * candidate (API, links), and what the merged-away record held is kept so a person can see or restore it.
+ * The snapshot holds the same person's details, so it goes with the candidate on delete, export, and purge.
+ */
+export const candidateAliases = pgTable(
+  "candidate_aliases",
+  {
+    /** The merged-away candidate's old id. */
+    id: uuid("id").primaryKey(),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    mergedBy: uuid("merged_by").references(() => users.id, { onDelete: "set null" }),
+    mergedAt: timestamp("merged_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Contact details, tags, and counts of what moved. Never shown outside the candidate's own profile and export. */
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull().default({}),
+    /** The merged-away profile's resume file, kept when the surviving profile already had one. */
+    resumeKey: text("resume_key"),
+    resumeName: text("resume_name"),
+  },
+  (t) => [index("candidate_aliases_candidate_idx").on(t.candidateId)],
+);
+
 /** Audit trail of stage moves and status changes. */
 export const activity = pgTable(
   "activity",

@@ -84,7 +84,8 @@ export type ActivityType =
   | "interview_added"
   | "interview_scheduled"
   | "interview_completed"
-  | "interview_cancelled";
+  | "interview_cancelled"
+  | "candidate_merged";
 
 export async function logActivity(
   ex: Executor,

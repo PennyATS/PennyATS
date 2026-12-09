@@ -719,6 +719,10 @@ function describe(type: string, data: Record<string, unknown>, stageName: Map<st
       return `marked ${String(data.interview)} as held`;
     case "interview_cancelled":
       return `cancelled ${String(data.interview)}`;
+    case "candidate_merged": {
+      const n = Number(data.movedApplications ?? 0) + Number(data.combinedApplications ?? 0);
+      return `merged a duplicate profile into this one (${n} application${n === 1 ? "" : "s"})`;
+    }
     default:
       return type;
   }
