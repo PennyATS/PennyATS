@@ -40,7 +40,7 @@ test("the issue's tools all exist, and the destructive ones are marked", () => {
   for (const name of ["search_candidates", "get_candidate", "list_jobs", "move_candidate_stage", "add_note", "get_scorecards", "run_report", "draft_email"]) {
     assert.ok(names.includes(name), name);
   }
-  assert.deepEqual(TOOLS.filter((t) => t.kind === "destructive").map((t) => t.name).sort(), ["cancel_hire", "delete_candidate", "reject_application", "send_email", "start_hire"]);
+  assert.deepEqual(TOOLS.filter((t) => t.kind === "destructive").map((t) => t.name).sort(), ["cancel_hire", "delete_candidate", "merge_candidates", "reject_application", "send_email", "start_hire"]);
   for (const t of TOOLS.filter((t) => t.kind === "destructive")) assert.ok(t.input.confirm && t.preview, `${t.name} needs confirm and a preview`);
 });
 
