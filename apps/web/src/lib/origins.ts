@@ -182,9 +182,12 @@ function firstValue(value: string | null | undefined): string {
 /**
  * Which origin a request arrived on. Both the `Host` header and `X-Forwarded-Host` are considered,
  * and the most restrictive answer wins: if either names the public host the request is public.
- * That keeps a proxy that forwards more than intended (or forwards a client-supplied
- * `X-Forwarded-Host`) from unlocking staff routes on the public hostname. A host that matches
- * neither origin is treated as public too, so a misrouted request fails closed.
+ * That keeps a proxy that forwards more than intended (or one that preserves Host and forwards a
+ * client-supplied `X-Forwarded-Host`) from unlocking staff routes on the public hostname.
+ * A request is staff only when one of them names the staff host and neither names the public host
+ * (a proxy often rewrites Host to its upstream address and carries the real name in
+ * `X-Forwarded-Host`). Anything else, such as an unknown host, is treated as public so a
+ * misrouted request fails closed.
  */
 export function classifyRequest(
   headers: { host?: string | null; forwardedHost?: string | null },
@@ -195,7 +198,7 @@ export function classifyRequest(
   const publicHost = new URL(origins.public).host.toLowerCase();
   const hosts = [firstValue(headers.host), firstValue(headers.forwardedHost)].filter(Boolean);
   if (hosts.some((host) => host === publicHost)) return "public";
-  if (hosts.length > 0 && hosts.every((host) => host === staffHost)) return "staff";
+  if (hosts.some((host) => host === staffHost)) return "staff";
   return "public";
 }
 

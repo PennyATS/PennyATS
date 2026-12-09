@@ -91,10 +91,13 @@ test("a request is public when Host or X-Forwarded-Host names the public host", 
   assert.equal(classifyRequest({ host: "acme.com", forwardedHost: "ats.acme.com" }, origins), "public");
 });
 
-test("a request is staff only when every host header names the staff host", () => {
+test("a request is staff when a host header names the staff host and none names the public host", () => {
   assert.equal(classifyRequest({ host: "ats.acme.com" }, origins), "staff");
   assert.equal(classifyRequest({ host: "ats.acme.com", forwardedHost: "ats.acme.com" }, origins), "staff");
   assert.equal(classifyRequest({ host: "ATS.ACME.COM" }, origins), "staff");
+  // A proxy that rewrites Host to its upstream address and names the real host in X-Forwarded-Host.
+  assert.equal(classifyRequest({ host: "127.0.0.1:3000", forwardedHost: "ats.acme.com" }, origins), "staff");
+  assert.equal(classifyRequest({ host: "127.0.0.1:3000", forwardedHost: "acme.com" }, origins), "public");
 });
 
 test("an unknown host fails closed to the public rules", () => {

@@ -106,7 +106,8 @@ Deleted data still exists in any database or file backups you keep, so expire th
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | Any Postgres connection string. Required. |
-| `APP_URL` | Public URL of the app, used in invite links. Use `https://` in production so the login cookie is marked Secure. |
+| `APP_URL` | Staff origin (where people sign in), used in invite and reset links. An origin with no path. Use `https://` in production so the login cookie is marked Secure. |
+| `PUBLIC_CAREERS_URL` | Optional. Where candidates see careers pages (for example your main site, forwarding `/careers*`). Defaults to `APP_URL`. See [docs/careers.md](docs/careers.md). |
 | `STORAGE_DIR` | Where uploaded resumes are saved. Defaults to `apps/web/.data/uploads`. Back it up along with your database. |
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | Optional. `anthropic` or `openai`. Leave blank to keep every AI feature hidden. |
 | `AI_BASE_URL` | Optional. Use an OpenAI-compatible server instead of the public API, for example a local model through Ollama (`http://localhost:11434/v1`). |

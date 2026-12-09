@@ -314,6 +314,26 @@ jobs:
         timeout-minutes: 5
         run: pnpm --filter @pennyats/web exec playwright install --with-deps chromium
 
+      # Stub main sites for the two-origin careers scenario (#333): Caddy and Nginx forward only
+      # /careers* to PennyATS. The Caddy download is pinned to its published SHA-512.
+      - name: Install Caddy and Nginx
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          version=2.11.9
+          file="caddy_${version}_linux_amd64.tar.gz"
+          curl -fsSLO "https://github.com/caddyserver/caddy/releases/download/v${version}/${file}"
+          echo "0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75  ${file}" | sha512sum -c -
+          mkdir -p "$RUNNER_TEMP/caddy"
+          tar -xzf "${file}" -C "$RUNNER_TEMP/caddy" caddy
+          sudo apt-get install -y --no-install-recommends nginx
+          sudo systemctl stop nginx
+          {
+            echo "CADDY_BIN=$RUNNER_TEMP/caddy/caddy"
+            echo "NGINX_BIN=/usr/sbin/nginx"
+            echo "ORIGINS_PROXIES=caddy,nginx"
+          } >> "$GITHUB_ENV"
+
       - name: Verify personal settings browser flow
         timeout-minutes: 8
         run: pnpm test:integration personal-settings.spec.ts

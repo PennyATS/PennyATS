@@ -25,7 +25,9 @@ Set these values in the repo-root `.env` file before a public deployment:
 | `PENNYATS_FIELD_KEYS`, `PENNYATS_FIELD_ACTIVE_KEY` | Optional independent keyring for voluntary EEO field encryption and rotation; see [encryption](encryption.md). Without it, a domain-separated key is derived from `AUTH_SECRET`. |
 | `PENNYATS_SECRET_KEYS`, `PENNYATS_SECRET_ACTIVE_KEY` | Optional independent keyring for webhook, calendar, and scheduling secrets; see [encryption](encryption.md). |
 | `PENNYATS_FILE_KEYS`, `PENNYATS_FILE_ACTIVE_KEY` | Optional independent keyring for uploaded file bytes at rest; see [encryption](encryption.md). |
-| `APP_URL` | Public HTTPS origin, such as `https://ats.example.com`. Used for links and secure login cookies. |
+| `APP_URL` | Staff origin: where people sign in, such as `https://ats.example.com`. An origin only, with no path. Used for invite and password reset links, the Google Calendar callback, and secure login cookies. |
+| `PUBLIC_CAREERS_URL` | Optional public origin for the careers pages, such as `https://example.com` when your main site forwards `/careers*` to PennyATS. Defaults to `APP_URL`. Used for JobPosting data, canonical tags, the sitemap, and links candidates open. See [careers.md](careers.md). |
+| `CAREERS_ASSET_PREFIX` | Optional, build time (a Docker build argument). A path such as `/careers-assets` for careers JavaScript and CSS, for a main site that is itself a Next.js app. See [careers.md](careers.md#a-careers-on-your-main-site-acmecomcareers). |
 | `APP_PORT` | Host port for the app, default `3000`. Bound to `127.0.0.1`. |
 | `POSTGRES_PORT` | Host port for Postgres, default `5432`. Bound to `127.0.0.1`. |
 | `STORAGE_DIR` | Host-run app upload path when not using S3. In Compose this is fixed at `/app/apps/web/.data/uploads` and backed by the uploads volume. |
@@ -44,6 +46,22 @@ The Docker build excludes `.env` and local uploads. Runtime configuration is pas
 
 The app listens on loopback port 3000 on the host. Put a reverse proxy with TLS (for example Caddy or Nginx) in front of `127.0.0.1:3000`, and set `APP_URL` to the exact public `https://` origin. Terminate HTTPS at the proxy and forward requests to the app. Keep Postgres on loopback; do not expose port 5432 publicly.
 
+The proxy must pass the visitor's `Host`, and send `X-Forwarded-Host`, `X-Forwarded-Proto`, and `X-Forwarded-For` (rate limits on sign-in and the apply form use the last). Allow request bodies of 8 MB or more: resumes are posted to the apply form, and Nginx's 1 MB default rejects them. After setup, open **Settings → Domain**; it shows which of those headers arrive and warns about common mistakes such as a plain `http` origin.
+
+### Where candidates see careers pages
+
+There are three tested setups, each with its settings, DNS steps, proxy examples, and limits in [careers.md](careers.md):
+
+- **A.** Careers at `acme.com/careers` on your main site, staff at `ats.acme.com`: set `APP_URL=https://ats.acme.com` and `PUBLIC_CAREERS_URL=https://acme.com`, and have the main site forward `/careers*` to PennyATS.
+- **B.** Careers at `careers.acme.com`, staff at `ats.acme.com`: set `PUBLIC_CAREERS_URL=https://careers.acme.com`.
+- **C.** One hostname: set only `APP_URL`. Nothing else changes.
+
+With two origins, PennyATS answers `404` on the public origin for everything except careers, so the proxy for that hostname cannot expose the signed-in app even if it forwards too much. Do not run two copies of PennyATS for two hostnames.
+
+### Security headers and rate limits
+
+Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, a `Referrer-Policy`, a `Permissions-Policy`, and a nonce-based `Content-Security-Policy` that includes `frame-ancestors 'none'`. `Strict-Transport-Security` is sent when the origin that answered is `https` (with `includeSubDomains` on the staff origin; the public origin never asks browsers to pin every subdomain of your main site). The apply form allows 5 applications per hour per client address and sign-in is rate limited; counts are kept in memory per server process, so a second app instance behind a load balancer counts separately. The email-confirmation action is rate limited; the scheduling and availability pages are not yet, and that is tracked in #334.
+
 ## Database and upload encryption at rest
 
 Application-level field, secret, and file encryption is documented in [encryption.md](encryption.md). It does **not** replace host encryption:
@@ -53,8 +71,6 @@ Application-level field, secret, and file encryption is documented in [encryptio
 - Treat key backups as part of the recovery set; a database restore without the matching keys leaves sealed EEO answers, integration secrets, and resume files unreadable.
 
 Compose volumes inherit the Docker host’s disk encryption. On managed Postgres or object storage, turn on the provider encryption toggle and record custody of the provider keys in your runbook.
-
-To serve the public careers page on a company subdomain or subpath (for example `careers.acme.com` or `acme.com/careers`), see [careers.md](careers.md).
 
 ## Upgrades and migrations
 

@@ -48,11 +48,16 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
       target: app
+      args:
+        CAREERS_ASSET_PREFIX: ${CAREERS_ASSET_PREFIX:-}
+        PUBLIC_CAREERS_URL: ${PUBLIC_CAREERS_URL:-}
     environment:
       DATABASE_URL: ${COMPOSE_DATABASE_URL:-postgres://pennyats:${POSTGRES_PASSWORD:-pennyats}@db:5432/pennyats}
       # The app connects as pennyats_app, which cannot bypass row-level security (#119).
       APP_DATABASE_URL: ${COMPOSE_APP_DATABASE_URL:-postgres://pennyats_app:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:-pennyats}}@db:5432/pennyats}
       APP_URL: ${APP_URL:-http://localhost:3000}
+      # Where candidates see careers pages. Empty means the same as APP_URL (docs/careers.md).
+      PUBLIC_CAREERS_URL: ${PUBLIC_CAREERS_URL:-}
       # Required. Encrypts stored calendar tokens, webhook secrets, and TOTP secrets; the app refuses to start
       # without a random value of 32+ characters. Generate one with: openssl rand -base64 32
       AUTH_SECRET: ${AUTH_SECRET:-}

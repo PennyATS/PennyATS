@@ -29,7 +29,7 @@ const benchmark = process.env.PLAYWRIGHT_BENCHMARK === "1";
 
 export default defineConfig({
   testDir: "./tests/integration",
-  ...(benchmark ? { testMatch: "**/*.benchmark.spec.ts" } : { testIgnore: "**/*.benchmark.spec.ts" }),
+  ...(benchmark ? { testMatch: "**/*.benchmark.spec.ts" } : { testIgnore: ["**/*.benchmark.spec.ts", "**/origins.spec.ts"] }),
   timeout: 120_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
