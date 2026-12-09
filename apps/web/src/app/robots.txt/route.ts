@@ -1,5 +1,5 @@
 import { requestOriginKind } from "@/lib/origin-request";
-import { getOrigins } from "@/lib/origins";
+import { getOrigins, normalizeAssetPrefix } from "@/lib/origins";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +12,11 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const kind = await requestOriginKind();
   const origins = getOrigins();
+  const assetPrefix = normalizeAssetPrefix(process.env.CAREERS_ASSET_PREFIX);
   const lines =
     kind === "staff"
       ? ["User-agent: *", "Disallow: /"]
-      : ["User-agent: *", "Allow: /careers", "Disallow: /", ...(origins.public ? [``, `Sitemap: ${origins.public}/careers/sitemap.xml`] : [])];
+      : ["User-agent: *", "Allow: /careers", "Allow: /_next/static/", ...(assetPrefix ? [`Allow: ${assetPrefix}/_next/static/`] : []), "Disallow: /", ...(origins.public ? [``, `Sitemap: ${origins.public}/careers/sitemap.xml`] : [])];
   return new Response(`${lines.join("\n")}\n`, {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" },
   });

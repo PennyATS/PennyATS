@@ -10,10 +10,10 @@ import { test } from "node:test";
  * numbers normalised, so the docs can say 3000 where the fixture says 3200.
  */
 const root = path.resolve(__dirname, "../../../..");
-const docs = readFileSync(path.join(root, "docs/careers.md"), "utf8");
+const docs = readFileSync(path.join(root, "docs/careers.md"), "utf8").replace(/\r\n/g, "\n");
 const FIXTURES = {
-  caddy: readFileSync(path.join(root, "apps/web/tests/origins/Caddyfile"), "utf8"),
-  nginx: readFileSync(path.join(root, "apps/web/tests/origins/nginx.conf"), "utf8"),
+  caddy: readFileSync(path.join(root, "apps/web/tests/origins/Caddyfile"), "utf8").replace(/\r\n/g, "\n"),
+  nginx: readFileSync(path.join(root, "apps/web/tests/origins/nginx.conf"), "utf8").replace(/\r\n/g, "\n"),
 };
 const DIRECTIVE = /^(handle|reverse_proxy|header_up|location|proxy_pass|proxy_http_version|proxy_set_header|client_max_body_size)\b/;
 

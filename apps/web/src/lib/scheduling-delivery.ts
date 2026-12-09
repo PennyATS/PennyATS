@@ -10,7 +10,7 @@ import { db } from "./db";
 import { googleCalendarConfigured } from "./google-calendar";
 import { openSchedulingBody, sealSchedulingBody } from "./scheduling-secrets";
 import { sendSmtp, smtpConfigured } from "./smtp";
-import { publicUrl } from "./origins";
+import { publicUrlStrict } from "./origins";
 
 export function reminderKey(interviewId: string, at: Date, email: string): string {
   return `reminder:${interviewId}:${at.toISOString()}:${email.toLowerCase()}`;
@@ -59,7 +59,7 @@ export async function queueStageLinkOnEntry(applicationId: string, stageId: stri
         .onConflictDoUpdate({ target: candidateAvailabilityLinks.applicationId,
           set: { stageId, tokenHash: bookingTokenHash(token),
             expiresAt: new Date(now.getTime() + 30 * 86400000), revokedAt: null, createdAt: now } });
-      url = publicUrl(`/availability/${token}`);
+      url = publicUrlStrict(`/availability/${token}`);
     }
     if (!error && mode === "booking") {
       if (!googleCalendarConfigured()) error = "Google Calendar is not configured.";
@@ -83,7 +83,7 @@ export async function queueStageLinkOnEntry(applicationId: string, stageId: stri
           .onConflictDoUpdate({ target: interviewBookingLinks.interviewId,
             set: { tokenHash: bookingTokenHash(token), expiresAt: new Date(now.getTime() + 30 * 86400000),
               revokedAt: null, createdAt: now } });
-        url = publicUrl(`/book/${token}`);
+        url = publicUrlStrict(`/book/${token}`);
       }
     }
     const subject = mode === "booking" ? `Book your ${record.stage.name} interview` : `Share your ${record.stage.name} availability`;

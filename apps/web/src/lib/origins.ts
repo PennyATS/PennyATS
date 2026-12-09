@@ -143,6 +143,12 @@ export function publicUrl(path: string, env: Env = process.env): string {
   return `${origins.public ?? ""}${publicPath(path, origins.split)}`;
 }
 
+/** Like publicUrl, but throws when no origin is configured, so a link with no host is never sent to a candidate. */
+export function publicUrlStrict(path: string, env: Env = process.env): string {
+  if (!getOrigins(env).public) throw new Error("APP_URL is not set, so a candidate link cannot be built.");
+  return publicUrl(path, env);
+}
+
 /** Link target for a candidate token page, chosen from the page the person is already on. */
 export function candidateBasePath(currentPathname: string): string {
   return currentPathname.startsWith("/careers/") ? "/careers" : "";

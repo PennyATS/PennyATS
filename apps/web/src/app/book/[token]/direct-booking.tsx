@@ -38,7 +38,7 @@ export function DirectBooking({ token, candidateName, interviewerName, interview
       .catch((error) => { if (!controller.signal.aborted) setLoadError(error.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [token, confirmedAt, pendingAt, state?.confirmedAt, state?.pendingAt]);
+  }, [base, token, confirmedAt, pendingAt, state?.confirmedAt, state?.pendingAt]);
   const days = useMemo(() => {
     const grouped = new Map<string, Slot[]>();
     for (const slot of slots) {

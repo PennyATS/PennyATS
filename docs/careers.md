@@ -63,7 +63,7 @@ You need: your main site's reverse proxy (or CDN rule) in front of `acme.com`, a
      proxy_set_header Host $http_host;
      proxy_set_header X-Forwarded-Host $http_host;
      proxy_set_header X-Forwarded-Proto $scheme;
-     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+     proxy_set_header X-Forwarded-For $remote_addr;
    }
    ```
 

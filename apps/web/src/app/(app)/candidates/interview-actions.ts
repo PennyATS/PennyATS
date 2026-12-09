@@ -16,7 +16,7 @@ import { queueInterviewReminders, suppressQueuedStageLinks } from "@/lib/schedul
 import { field, isUuid } from "@/lib/validation";
 import { activeInterviewers, addInterview } from "@/lib/pipeline";
 import { loadInterviewFor, scheduleInterview, setInterviewState } from "@/lib/interview-ops";
-import { publicUrl } from "@/lib/origins";
+import { publicUrlStrict } from "@/lib/origins";
 
 /** Load an interview the user may manage, with its application. */
 const loadForManager = loadInterviewFor;
@@ -107,7 +107,7 @@ export async function createBookingLinkAction(interviewId: string, _: BookingLin
         revokedAt: null, createdAt: now } });
   if (found.app.stageId) await suppressQueuedStageLinks(found.app.id, found.app.stageId);
   refresh(found.app.candidateId, found.app.jobId);
-  return { url: publicUrl(`/book/${token}`) };
+  return { url: publicUrlStrict(`/book/${token}`) };
 }
 
 export async function revokeBookingLinkAction(interviewId: string, _: BookingLinkState): Promise<BookingLinkState> {
@@ -147,7 +147,7 @@ export async function manageAvailabilityLinkAction(applicationId: string, _: Boo
         expiresAt: new Date(now.getTime() + 30 * 86400000), revokedAt: null, createdAt: now } });
   await suppressQueuedStageLinks(app.id, app.stageId);
   refresh(app.candidateId, app.jobId);
-  return { url: publicUrl(`/availability/${token}`) };
+  return { url: publicUrlStrict(`/availability/${token}`) };
 }
 
 export async function setInterviewersAction(interviewId: string, _: FormState, form: FormData): Promise<FormState> {
