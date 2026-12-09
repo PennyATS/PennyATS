@@ -50,7 +50,7 @@ export default async function EmailSettingsPage() {
             </select>
           </label>)}
         </fieldset>}
-        <SubmitButton variant="secondary">Save</SubmitButton>
+        <SubmitButton variant="secondary">Update confirmation email</SubmitButton>
       </ActionForm>
     </section>
     <section className="card mt-6 text-sm">

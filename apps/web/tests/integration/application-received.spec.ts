@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { desc, eq, inArray, like } from "drizzle-orm";
+import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { applications, candidates, createDb, emails, jobs, settings } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 
@@ -18,7 +18,7 @@ async function receipts(candidateId: string) {
 }
 
 test("applying records one confirmation (skipped without SMTP), never twice, throttled per candidate, and the toggle stops it", async ({ page }) => {
-  const open = await db.select({ id: jobs.id, slug: jobs.slug }).from(jobs).where(eq(jobs.status, "open")).orderBy(desc(jobs.createdAt)).limit(6);
+  const open = await db.select({ id: jobs.id, slug: jobs.slug }).from(jobs).where(and(eq(jobs.status, "open"), eq(jobs.confidential, false))).orderBy(desc(jobs.createdAt)).limit(6);
   const [jobA, jobB] = open.filter((j) => j.slug);
   if (!jobA || !jobB) throw new Error("Synthetic seed needs two open jobs.");
   const suffix = randomUUID().slice(0, 8);
