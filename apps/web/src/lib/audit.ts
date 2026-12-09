@@ -11,6 +11,7 @@ export const AUDIT_ACTION_LABELS = {
   webhook_created: "Added a webhook",
   webhook_changed: "Turned a webhook on or off",
   webhook_deleted: "Deleted a webhook",
+  webhook_tested: "Sent a test webhook event",
   api_write: "Change through the API",
   workspace_exported: "Exported all hiring data",
   workspace_imported: "Imported hiring data",
@@ -45,6 +46,11 @@ export const AUDIT_ACTION_LABELS = {
   integrity_finding_reviewed: "Reviewed an integrity observation",
   integrity_config_changed: "Changed integrity rule settings",
   integrity_events_purged: "Purged expired integrity submission events",
+  hire_created: "Created a hire record",
+  hire_updated: "Updated a hire's details",
+  hire_status_changed: "Changed a hire's status",
+  hire_cancelled: "Cancelled a hire",
+  hires_backfilled: "Created hire records for earlier hires",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTION_LABELS;
@@ -263,6 +269,9 @@ export function formatAuditDetails(entry: { action: string; data: Record<string,
   if (typeof safe.url === "string") {
     parts.push(safe.url);
   }
+  if (entry.action === "webhook_tested" && typeof safe.event === "string") {
+    parts.push(`event: ${safe.event}`);
+  }
   if (typeof safe.email === "string") {
     parts.push(safe.email);
   }
@@ -285,6 +294,14 @@ export function formatAuditDetails(entry: { action: string; data: Record<string,
   }
   if (entry.action === "workspace_exported" && typeof safe.candidates === "number") {
     parts.push(`${safe.candidates} candidates`);
+  }
+  if (entry.action === "workspace_imported" && safe.via === "csv") {
+    if (typeof safe.preset === "string") parts.push(`preset: ${safe.preset}`);
+    if (typeof safe.file_name === "string") parts.push(safe.file_name);
+    if (typeof safe.batch_tag === "string") parts.push(`#${safe.batch_tag}`);
+    if (typeof safe.created_candidates === "number") parts.push(`${safe.created_candidates} new candidates`);
+    if (typeof safe.created_applications === "number") parts.push(`${safe.created_applications} applications`);
+    if (typeof safe.skipped_applications === "number") parts.push(`${safe.skipped_applications} skipped`);
   }
   if (entry.action === "mfa_recovery_code_used" && typeof safe.remainingCodes === "number") {
     parts.push(`${safe.remainingCodes} recovery codes left`);

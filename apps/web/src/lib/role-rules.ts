@@ -53,6 +53,7 @@ export const PERMISSION_REQUIRES: readonly [Permission, Permission][] = [
   ["jobs.view_all", "jobs.view"],
   ["candidates.view_all", "candidates.view"],
   ["integrity.review", "integrity.view"],
+  ["onboarding.manage_hires", "onboarding.view"],
   ["users.manage", "users.invite"],
 ];
 
@@ -128,6 +129,9 @@ export const PERMISSION_INFO: Record<Permission, { label: string; help: string }
   "integrity.view": { label: "See integrity observations", help: "On candidates they can see." },
   "integrity.review": { label: "Review integrity observations", help: "Mark observations reviewed, resolved, or dismissed, and recheck." },
   "integrity.configure": { label: "Configure integrity checks", help: "Change which checks run and who sees them." },
+  "onboarding.view": { label: "See hires", help: "Hire records and start dates on the jobs they can see." },
+  "onboarding.manage_hires": { label: "Manage hires", help: "Fill in hire details, confirm Day 1, cancel and reopen a hire." },
+  "onboarding.complete_own_tasks": { label: "Complete own onboarding tasks", help: "See and complete onboarding tasks assigned to them. Everyone signed in has this." },
   "users.invite": { label: "Invite people", help: "Invite people to roles with no more access than their own." },
   "users.manage": { label: "Manage users", help: "Change anyone's role, deactivate accounts, and reset passwords." },
   "roles.manage": { label: "Manage roles", help: "Create, edit, and delete custom roles." },

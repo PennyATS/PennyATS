@@ -1,11 +1,13 @@
 name: Security
 
-# Supply-chain and code scanning that gates pull requests (#120): new dependencies with known
-# vulnerabilities, CodeQL static analysis, and leaked secrets in the changes.
+# Every-PR security gate (#120, #295): dependency review, CodeQL, and secret scan.
+# These are required status checks on main. Heavier Docker/demo/Playwright jobs live in ci.yml
+# and are deep-suite only.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
     - cron: "17 5 * * 1"
 
@@ -25,7 +27,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
@@ -41,7 +43,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
@@ -52,10 +54,12 @@ jobs:
 
   secrets:
     name: Secret scanning
+    # On the weekly schedule TruffleHog would compare main with itself and fail; pushes and PRs are already scanned (#289).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false

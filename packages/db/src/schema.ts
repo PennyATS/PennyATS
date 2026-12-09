@@ -1014,3 +1014,94 @@ export const instance = pgTable(
   // Single-row table: the only allowed id is true.
   () => [check("instance_singleton", sql`"id" = true`)],
 );
+
+/* ---------- Hires (#268, Hire to Day 1 epic #265) ---------- */
+
+/**
+ * One row per hired application: the record that offers, plans, and handoffs read from
+ * (docs/onboarding/architecture.md, "hires"). It holds logistics only (name snapshot, contact email,
+ * start date, manager, department, location). Never store SSNs, bank details, government ID numbers,
+ * document images, or EEO answers here. It cascades with the application and candidate, and is
+ * included in the candidate data export. `status`, `hire_type`, `work_arrangement` and the cancel
+ * reason are text with check constraints, like the other status columns.
+ */
+export const hires = pgTable(
+  "hires",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    /** Foreign key to `offers` is added by the Phase 2 migration, when that table exists. */
+    offerId: uuid("offer_id"),
+    status: text("status").$type<"pending" | "preboarding" | "active" | "completed" | "cancelled" | "no_show">().notNull().default("pending"),
+    /** Same keys as `EMPLOYMENT_TYPES`. Null while unknown (a skipped step); flagged as missing. */
+    hireType: text("hire_type").$type<"full_time" | "part_time" | "contract" | "internship" | "temporary">(),
+    fullName: text("full_name").notNull(),
+    preferredName: text("preferred_name"),
+    contactEmail: text("contact_email"),
+    jobTitle: text("job_title").notNull(),
+    department: text("department"),
+    location: text("location"),
+    workArrangement: text("work_arrangement").$type<"onsite" | "hybrid" | "remote">(),
+    timeZone: text("time_zone"),
+    startDate: date("start_date", { mode: "string" }),
+    managerUserId: uuid("manager_user_id").references(() => users.id, { onDelete: "set null" }),
+    workEmail: text("work_email"),
+    externalRef: text("external_ref"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** A code only; goes in events. */
+    cancelReasonCode: text("cancel_reason_code").$type<"offer_declined" | "offer_rescinded" | "withdrew" | "no_show" | "other">(),
+    /** Free text for staff. Never sent in events. */
+    cancelNote: text("cancel_note"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("hires_application_idx").on(t.applicationId),
+    index("hires_status_start_idx").on(t.status, t.startDate),
+    index("hires_manager_idx").on(t.managerUserId),
+    index("hires_job_idx").on(t.jobId),
+    check("hires_status_check", sql`${t.status} in ('pending', 'preboarding', 'active', 'completed', 'cancelled', 'no_show')`),
+    check("hires_hire_type_check", sql`${t.hireType} is null or ${t.hireType} in ('full_time', 'part_time', 'contract', 'internship', 'temporary')`),
+    check("hires_work_arrangement_check", sql`${t.workArrangement} is null or ${t.workArrangement} in ('onsite', 'hybrid', 'remote')`),
+    check("hires_cancel_reason_check", sql`${t.cancelReasonCode} is null or ${t.cancelReasonCode} in ('offer_declined', 'offer_rescinded', 'withdrew', 'no_show', 'other')`),
+    check("hires_preboarding_needs_start_check", sql`${t.status} <> 'preboarding' or ${t.startDate} is not null`),
+  ],
+);
+
+/**
+ * Per-hire timeline, append-only (the counterpart of `activity` for hires). `data` holds ids,
+ * enums, and dates only: never names, emails, or note text. The app role can insert through the
+ * system path only and nobody can update or delete rows.
+ */
+export const onboardingEvents = pgTable(
+  "onboarding_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hireId: uuid("hire_id")
+      .notNull()
+      .references(() => hires.id, { onDelete: "cascade" }),
+    /** Foreign key to `onboarding_tasks` is added in Phase 4. */
+    taskId: uuid("task_id"),
+    type: text("type").notNull(),
+    actorType: text("actor_type").$type<"user" | "new_hire" | "external" | "api_key" | "agent" | "system">().notNull(),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id, { onDelete: "set null" }),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("onboarding_events_hire_idx").on(t.hireId, t.createdAt),
+    check("onboarding_events_actor_type_check", sql`${t.actorType} in ('user', 'new_hire', 'external', 'api_key', 'agent', 'system')`),
+  ],
+);

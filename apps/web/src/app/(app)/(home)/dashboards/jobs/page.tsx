@@ -17,8 +17,8 @@ export default async function JobsDashboard({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-5">
       <h1 className="text-[28px] leading-[34px] font-bold tracking-[-0.04em]">Jobs dashboard</h1>
-      <form className="dashboard-card flex flex-wrap items-end gap-3 !py-4" role="search" aria-label="Filter jobs">
-        <div className="min-w-56 flex-1">
+      <form className="dashboard-card flex min-w-0 flex-wrap items-end gap-3 !py-4" role="search" aria-label="Filter jobs">
+        <div className="min-w-0 basis-56 flex-1">
           <label htmlFor="jobs-q" className="label">Search</label>
           <input id="jobs-q" name="q" defaultValue={q} placeholder="Job title, department, or location" className="input" />
         </div>
@@ -56,11 +56,11 @@ export default async function JobsDashboard({ searchParams }: { searchParams: Pr
               { key: "archived", label: "Archived", n: job.archived, href: `/jobs/${job.id}?view=archived` },
             ];
             return (
-              <li key={job.id} className="dashboard-card !p-0 transition-shadow hover:shadow-[0_0_0_1.5px_var(--accent)]">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pb-2 pt-4">
-                  <div className="min-w-0">
-                    <Link href={`/jobs/${job.id}`} className="text-[15px] font-semibold hover:underline">{job.title}</Link>
-                    <div className="muted text-xs">
+              <li key={job.id} className="dashboard-card min-w-0 !p-0 transition-shadow hover:shadow-[0_0_0_1.5px_var(--accent)]">
+                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 px-5 pb-2 pt-4">
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/jobs/${job.id}`} className="block truncate text-[15px] font-semibold hover:underline" title={job.title}>{job.title}</Link>
+                    <div className="muted truncate text-xs">
                       {[job.location, job.workplaceType ? WORKPLACE_TYPES[job.workplaceType as keyof typeof WORKPLACE_TYPES] : null, job.department].filter(Boolean).join(" | ") || "No location"}
                     </div>
                   </div>

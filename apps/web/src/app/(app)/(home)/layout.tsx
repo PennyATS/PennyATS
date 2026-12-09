@@ -11,7 +11,7 @@ export default async function HomeLayout({ children }: { children: React.ReactNo
     { href: "/dashboards/jobs", label: "Jobs dashboard" },
   ];
   return (
-    <div className="grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
       <ViewsRail views={views} />
       <div className="min-w-0">{children}</div>
     </div>

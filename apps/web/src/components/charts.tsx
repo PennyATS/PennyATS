@@ -142,12 +142,12 @@ function Legend({
   shaped?: boolean;
 }) {
   return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs" aria-label="Legend">
+    <ul className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-xs" aria-label="Legend">
       {items.map((item, i) => (
-        <li key={item.label} className="flex items-center gap-1.5">
+        <li key={item.label} className="flex min-w-0 max-w-full items-center gap-1.5">
           <Swatch color={item.color} shapeIndex={i} shaped={shaped && items.length > 1} />
-          <span className="muted">{item.label}</span>
-          {item.value !== undefined && <span className="font-medium tabular-nums">{item.value}</span>}
+          <span className="muted min-w-0 truncate" title={item.label}>{item.label}</span>
+          {item.value !== undefined && <span className="shrink-0 font-medium tabular-nums">{item.value}</span>}
         </li>
       ))}
     </ul>
@@ -163,7 +163,7 @@ export function BarChart({ rows, unit = "" }: { rows: { label: string; value: nu
   const topValue = rows[0]?.value ?? 0;
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <ul className="space-y-1 text-[13px]" role="list">
         {rows.map((row, i) => {
           const active = hover?.row === i;
@@ -183,7 +183,7 @@ export function BarChart({ rows, unit = "" }: { rows: { label: string; value: nu
               onMouseMove={(e) => setHover({ row: i, x: e.clientX, y: e.currentTarget.getBoundingClientRect().top })}
               onMouseLeave={() => setHover(null)}
             >
-              <span className="truncate font-normal" title={row.label}>
+              <span className="min-w-0 truncate font-normal" title={row.label}>
                 {row.label}
               </span>
               <span
@@ -211,13 +211,13 @@ export function BarChart({ rows, unit = "" }: { rows: { label: string; value: nu
       </ul>
       {hover !== null && (
         <Tooltip x={hover.x} y={hover.y}>
-          <div className="font-semibold">{rows[hover.row].label}</div>
+          <div className="font-semibold [overflow-wrap:anywhere]">{rows[hover.row].label}</div>
           <div className="mt-1 flex items-center justify-between gap-4">
             <span className="flex items-center gap-1.5">
               <Swatch color={SINGLE} />
               <span className="muted">Value</span>
             </span>
-            <span className="font-semibold tabular-nums">
+            <span className="shrink-0 font-semibold tabular-nums">
               {fmt(rows[hover.row].value)}
               {unit}
               {!unit && rows.length > 1 && topValue > 0 && hover.row > 0
@@ -239,7 +239,7 @@ export function StackedBarChart({ rows, series }: { rows: { label: string; value
   const colors = series.map((_, i) => SERIES_COLORS[i]);
 
   return (
-    <div className="relative space-y-3">
+    <div className="relative min-w-0 space-y-3">
       <Legend items={series.map((label, i) => ({ label, color: colors[i] }))} />
       <ul className="space-y-1 text-[13px]">
         {rows.map((row, r) => {
@@ -260,7 +260,7 @@ export function StackedBarChart({ rows, series }: { rows: { label: string; value
               onMouseMove={(e) => setHover({ row: r, x: e.clientX, y: e.currentTarget.getBoundingClientRect().top })}
               onMouseLeave={() => setHover(null)}
             >
-              <span className="truncate" title={row.label}>
+              <span className="min-w-0 truncate" title={row.label}>
                 {row.label}
               </span>
               <span
@@ -292,17 +292,17 @@ export function StackedBarChart({ rows, series }: { rows: { label: string; value
       {hover !== null && (
         <Tooltip x={hover.x} y={hover.y}>
           <div className="flex items-baseline justify-between gap-4 font-semibold">
-            <span>{rows[hover.row].label}</span>
-            <span className="tabular-nums">{rows[hover.row].values.reduce((a, b) => a + b, 0)}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{rows[hover.row].label}</span>
+            <span className="shrink-0 tabular-nums">{rows[hover.row].values.reduce((a, b) => a + b, 0)}</span>
           </div>
           <div className="mt-1 space-y-0.5">
             {series.map((s, i) => (
               <div key={s} className="flex items-center justify-between gap-4">
-                <span className="flex items-center gap-1.5">
+                <span className="flex min-w-0 items-center gap-1.5">
                   <Swatch color={colors[i]} />
-                  <span className="muted">{s}</span>
+                  <span className="muted min-w-0 [overflow-wrap:anywhere]">{s}</span>
                 </span>
-                <span className="font-medium tabular-nums">{rows[hover.row].values[i]}</span>
+                <span className="shrink-0 font-medium tabular-nums">{rows[hover.row].values[i]}</span>
               </div>
             ))}
           </div>
@@ -324,7 +324,7 @@ export function DonutChart({ rows, centerLabel }: { rows: { label: string; value
   const shown = hover;
 
   return (
-    <div className="mx-auto grid max-w-lg items-center gap-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
+    <div className="mx-auto grid min-w-0 max-w-lg grid-cols-1 items-center gap-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
       <svg
         viewBox="0 0 160 160"
         className="mx-auto size-40 shrink-0 sm:mx-0 sm:size-44"
@@ -363,7 +363,7 @@ export function DonutChart({ rows, centerLabel }: { rows: { label: string; value
               key={r.label}
               tabIndex={0}
               aria-label={`${r.label}: ${r.value} (${pct(r.value)})`}
-              className="chart-motion flex items-center gap-2 rounded-md px-1.5 py-0.5"
+              className="chart-motion flex min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5"
               style={{ background: active ? "var(--chart-hover)" : undefined }}
               onFocus={() => setHover(i)}
               onBlur={() => setHover(null)}
@@ -371,9 +371,9 @@ export function DonutChart({ rows, centerLabel }: { rows: { label: string; value
               onMouseLeave={() => setHover(null)}
             >
               <Swatch color={color(i)} />
-              <span className="min-w-0 flex-1 break-words">{r.label}</span>
-              <span className="font-medium tabular-nums">{r.value.toLocaleString()}</span>
-              <span className="muted w-10 text-right text-xs tabular-nums">{pct(r.value)}</span>
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{r.label}</span>
+              <span className="shrink-0 font-medium tabular-nums">{r.value.toLocaleString()}</span>
+              <span className="muted w-10 shrink-0 text-right text-xs tabular-nums">{pct(r.value)}</span>
             </li>
           );
         })}
@@ -447,8 +447,10 @@ export function LineChart({
     });
   };
 
+  const shortTick = (s: string) => (s.length > 14 ? `${s.slice(0, 13)}…` : s);
+
   return (
-    <div ref={wrapRefFix(ref)} className="relative space-y-2.5">
+    <div ref={wrapRefFix(ref)} className="relative min-w-0 w-full space-y-2.5 overflow-hidden">
       {multi && (
         <Legend
           shaped
@@ -552,7 +554,7 @@ export function LineChart({
               className="text-[11px] tabular-nums"
               fill="var(--muted)"
             >
-              {labels[idx]}
+              {shortTick(labels[idx])}
             </text>
           );
         })}
@@ -639,15 +641,15 @@ export function LineChart({
 
       {hover !== null && tooltip && (
         <Tooltip x={tooltip.x} y={tooltip.y}>
-          <div className="font-semibold">{labels[hover]}</div>
+          <div className="font-semibold [overflow-wrap:anywhere]">{labels[hover]}</div>
           <div className="mt-1 space-y-0.5">
             {series.map((s, i) => (
               <div key={s.name} className="flex items-center justify-between gap-4">
-                <span className="flex items-center gap-1.5">
+                <span className="flex min-w-0 items-center gap-1.5">
                   <Swatch color={stroke(i)} shapeIndex={i} shaped={multi} />
-                  <span className="muted">{s.name}</span>
+                  <span className="muted min-w-0 [overflow-wrap:anywhere]">{s.name}</span>
                 </span>
-                <span className="font-semibold tabular-nums">
+                <span className="shrink-0 font-semibold tabular-nums">
                   {fmt(s.values[hover] ?? 0)}
                   {unit}
                 </span>
@@ -787,8 +789,10 @@ export function ColumnChart({
     });
   };
 
+  const shortColTick = (s: string) => (s.length > 14 ? `${s.slice(0, 13)}…` : s);
+
   return (
-    <div ref={ref} className="relative space-y-3">
+    <div ref={ref} className="relative min-w-0 w-full space-y-3 overflow-hidden">
       <Legend
         items={series.map((s, i) => ({
           label: s.name,
@@ -925,7 +929,7 @@ export function ColumnChart({
               )}
               {tickSet.has(i) && (
                 <text x={cx} y={H - 6} textAnchor="middle" className="text-[11px] tabular-nums" fill="var(--muted)">
-                  {label}
+                  {shortColTick(label)}
                 </text>
               )}
             </g>
@@ -936,8 +940,8 @@ export function ColumnChart({
       {hover !== null && tooltip && (
         <Tooltip x={tooltip.x} y={tooltip.y}>
           <div className="flex items-baseline justify-between gap-4 font-semibold">
-            <span>{labels[hover]}</span>
-            <span className="tabular-nums">{totals[hover]}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{labels[hover]}</span>
+            <span className="shrink-0 tabular-nums">{totals[hover]}</span>
           </div>
           {totals[hover] === 0 ? (
             <div className="muted mt-0.5">No hires recorded</div>
@@ -946,11 +950,11 @@ export function ColumnChart({
               {series.map((s, i) =>
                 (s.values[hover] ?? 0) > 0 ? (
                   <div key={s.name} className="flex items-center justify-between gap-4">
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex min-w-0 items-center gap-1.5">
                       <Swatch color={color(i)} />
-                      <span className="muted">{s.name}</span>
+                      <span className="muted min-w-0 [overflow-wrap:anywhere]">{s.name}</span>
                     </span>
-                    <span className="font-semibold tabular-nums">{s.values[hover]}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{s.values[hover]}</span>
                   </div>
                 ) : null,
               )}

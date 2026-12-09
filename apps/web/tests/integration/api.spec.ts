@@ -8,7 +8,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { activity, applications, auditLog, candidates, jobTeam, jobs, notes, settings, stages } from "@pennyats/db";
+import { activity, applications, auditLog, candidates, hires, jobTeam, jobs, notes, settings, stages, users, webhookDeliveries, webhooks } from "@pennyats/db";
+import { newWebhookSecret, sealWebhookSecret } from "../../src/lib/webhooks";
 import { expect, test } from "./fixtures";
 import { exportCandidate } from "../../src/lib/privacy";
 import { routes, type RouteName } from "../../src/lib/api/routes";
@@ -472,6 +473,187 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
       cursor = page.body.next_cursor ?? undefined;
     } while (cursor && seen.length < 10);
     expect(seen.sort()).toEqual(tied.map((t) => t.id).sort());
+  });
+
+  await test.step("hires: created once when an application is hired, flagged when details are skipped, events, audit, visibility (#268)", async () => {
+    const hireJob = await call(admin, "createJob", { body: { title: `Hire Job ${suffix}`, status: "open", department: "Platform", location: "Austin" } });
+    const hireJobId: string = hireJob.body.id;
+    const [hook] = await db
+      .insert(webhooks)
+      .values({ url: "http://127.0.0.1:9/hires", events: ["hire.created", "hire.updated", "hire.started", "hire.completed", "hire.no_show", "hire.cancelled"], secretEncrypted: sealWebhookSecret(newWebhookSecret()) })
+      .returning();
+    const deliveries = async (event: string, hireId: string) =>
+      (await db.select().from(webhookDeliveries).where(eq(webhookDeliveries.webhookId, hook.id))).filter((d) => d.event === event && d.payload.hire_id === hireId);
+    const apply = async (label: string) => {
+      const c = await call(admin, "createCandidate", { body: { job_id: hireJobId, full_name: `Hire ${label} ${suffix}`, email: `hire-${label}-${suffix}@example.com` } });
+      return { applicationId: c.body.application_id as string, candidateId: c.body.candidate.id as string };
+    };
+    const hiredCount = async () => {
+      const report = await call(admin, "getReport", { params: { table: "jobs" }, query: { period: "all" } });
+      const row = report.body.rows.find((r: unknown[]) => JSON.stringify(r[0]).includes(`Hire Job ${suffix}`));
+      expect(row, `jobs report lists Hire Job ${suffix}: ${JSON.stringify(report.body.rows).slice(0, 300)}`).toBeTruthy();
+      return row[report.body.head.indexOf("Hired")] as number;
+    };
+    const setStatus = (applicationId: string, status: string) => call(admin, "setApplicationStatus", { params: { id: applicationId }, body: { status } });
+    try {
+      // 1. Hiring with no details: one hire, pending, prefilled from the job, missing fields flagged.
+      const skipped = await apply("skipped");
+      expect((await call(admin, "listHires", { query: { job_id: hireJobId } })).body.data).toHaveLength(0);
+      expect((await setStatus(skipped.applicationId, "hired")).body.status).toBe("hired");
+      const listed = await call(admin, "listHires", { query: { job_id: hireJobId } });
+      expect(listed.body.data).toHaveLength(1);
+      const first = listed.body.data[0];
+      expect(first).toMatchObject({
+        application_id: skipped.applicationId, status: "pending", department: "Platform", location: "Austin", start_date: null,
+        full_name: `Hire skipped ${suffix}`, contact_email: `hire-skipped-${suffix}@example.com`, job_title: `Hire Job ${suffix}`,
+      });
+      expect(first.missing_fields).toEqual(expect.arrayContaining(["start_date", "manager_user_id", "hire_type"]));
+      const created = await deliveries("hire.created", first.id);
+      expect(created.length).toBe(1);
+      // The payload is exactly the design doc's list: ids, enums, dates, and the department label.
+      expect(Object.keys(created[0].payload).sort()).toEqual(["application_id", "candidate_id", "department", "hire_id", "hire_type", "job_id", "manager_user_id", "start_date", "status", "work_arrangement"]);
+      expect(JSON.stringify(created[0].payload)).not.toContain("@example.com");
+      const incomplete = await call(admin, "listHires", { query: { job_id: hireJobId, incomplete: "true" } });
+      expect(incomplete.body.data.map((h: { id: string }) => h.id)).toEqual([first.id]);
+
+      // 2. Repeating it changes nothing. Un-hiring is refused while the hire is open; once it is cancelled the
+      //    application can be reopened, and hiring it again returns the same record with no new event.
+      expect((await setStatus(skipped.applicationId, "hired")).status).toBe(409);
+      const refused = await setStatus(skipped.applicationId, "active");
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.message).toContain("Cancel the hire first");
+      expect((await call(admin, "setApplicationStatus", { params: { id: skipped.applicationId }, body: { status: "withdrawn", reason: "Changed their mind" } })).status).toBe(409);
+      expect((await call(admin, "getApplication", { params: { id: skipped.applicationId } })).body.status).toBe("hired");
+      expect((await call(admin, "cancelHire", { params: { id: first.id }, body: {} })).status).toBe(400);
+      expect((await call(admin, "cancelHire", { params: { id: first.id }, body: { reason_code: "because" } })).status).toBe(400);
+      const hiredBefore = await hiredCount();
+      const note = "Private staff note about why";
+      const cancelled = await call(admin, "cancelHire", { params: { id: first.id }, body: { reason_code: "withdrew", note } });
+      expect(cancelled.body).toMatchObject({ status: "cancelled", cancel_reason_code: "withdrew", cancel_note: note });
+      expect(cancelled.body.cancelled_at).toBeTruthy();
+      await denied("cancelHire", { params: { id: first.id }, body: { reason_code: "other" } });
+      const cancelEvent = await deliveries("hire.cancelled", first.id);
+      expect(cancelEvent.length).toBe(1);
+      expect(cancelEvent[0].payload).toEqual({ hire_id: first.id, application_id: skipped.applicationId, candidate_id: skipped.candidateId, job_id: hireJobId, reason_code: "withdrew" });
+      expect(JSON.stringify(cancelEvent[0].payload)).not.toContain(note);
+      // Cancelling a hire never un-hires: the application is still hired and the reports count it the same.
+      expect((await call(admin, "getApplication", { params: { id: skipped.applicationId } })).body.status).toBe("hired");
+      expect(await hiredCount()).toBe(hiredBefore);
+      expect((await call(admin, "cancelHire", { params: { id: first.id }, body: { reason_code: "other" } })).status).toBe(409);
+      expect((await setStatus(skipped.applicationId, "active")).status).toBe(200);
+      expect((await setStatus(skipped.applicationId, "hired")).status).toBe(200);
+      expect(await db.select().from(hires).where(eq(hires.applicationId, skipped.applicationId))).toHaveLength(1);
+      expect((await call(admin, "getHire", { params: { id: first.id } })).body.status).toBe("cancelled");
+      expect((await deliveries("hire.created", first.id)).length).toBe(1);
+
+      // 3. Hiring with details creates a complete hire.
+      const full = await apply("full");
+      const withDetails = await call(admin, "setApplicationStatus", {
+        params: { id: full.applicationId },
+        body: { status: "hired", hire: { start_date: "2031-01-06", manager_user_id: people.recruiter.id, hire_type: "full_time", department: "Operations", location: "Remote" } },
+      });
+      expect(withDetails.status).toBe(200);
+      const [secondHire] = (await call(admin, "listHires", { query: { job_id: hireJobId, status: "pending", limit: "1" } })).body.data;
+      expect(secondHire).toMatchObject({ application_id: full.applicationId, start_date: "2031-01-06", manager_user_id: people.recruiter.id, hire_type: "full_time", department: "Operations", missing_fields: [] });
+      expect((await call(admin, "setApplicationStatus", { params: { id: (await apply("bad")).applicationId }, body: { status: "hired", hire: { start_date: "2031-02-30" } } })).status).toBe(400);
+      expect((await call(admin, "setApplicationStatus", { params: { id: (await apply("badtype")).applicationId }, body: { status: "hired", hire: { hire_type: "contractor" } } })).status).toBe(400);
+
+      // 3b. Hiring never blocks: an unknown or deactivated manager is dropped and flagged, not a 500.
+      const [recruiterRow] = await db.select({ roleId: users.roleId }).from(users).where(eq(users.id, people.recruiter.id));
+      const [gone] = await db.insert(users).values({ email: `hire-gone-${suffix}@example.com`, name: `Gone Manager ${suffix}`, roleId: recruiterRow.roleId, active: false }).returning({ id: users.id });
+      try {
+        for (const [label, managerId] of [["unknown", randomUUID()], ["inactive", gone.id]] as const) {
+          const applied = await apply(`mgr-${label}`);
+          const res = await call(admin, "setApplicationStatus", { params: { id: applied.applicationId }, body: { status: "hired", hire: { manager_user_id: managerId, start_date: "2031-05-05" } } });
+          expect(res.status, label).toBe(200);
+          const [row] = await db.select().from(hires).where(eq(hires.applicationId, applied.applicationId));
+          expect(row, label).toMatchObject({ managerUserId: null, startDate: "2031-05-05", status: "pending" });
+          const view = await call(admin, "getHire", { params: { id: row.id } });
+          expect(view.body.missing_fields, label).toContain("manager_user_id");
+        }
+      } finally {
+        await db.delete(users).where(eq(users.id, gone.id)).catch(() => undefined);
+      }
+
+      // 4. Creating by hand: only for an application that is hired and has no hire.
+      const active = await apply("active");
+      expect((await call(admin, "createHire", { body: { application_id: active.applicationId } })).status).toBe(409);
+      expect((await call(admin, "createHire", { body: { application_id: skipped.applicationId } })).status).toBe(409);
+      await db.delete(hires).where(eq(hires.applicationId, full.applicationId));
+      const recreated = await call(admin, "createHire", { body: { application_id: full.applicationId, start_date: "2031-03-03" } });
+      expect(recreated.status).toBe(201);
+      expect(recreated.body).toMatchObject({ start_date: "2031-03-03", department: "Platform" });
+      await denied("createHire", { body: { application_id: full.applicationId } });
+
+      // 5. Reading, updating, Day 1, and the timeline.
+      expect((await call(admin, "getHire", { params: { id: first.id } })).body.id).toBe(first.id);
+      expect((await call(admin, "getHire", { params: { id: "not-a-uuid" } })).status).toBe(404);
+      await denied("getHire", { params: { id: first.id } });
+      await denied("listHires");
+      const target = recreated.body.id as string;
+      const patched = await call(recruiter, "updateHire", { params: { id: target }, body: { start_date: "2031-02-03", hire_type: "contract", preferred_name: "Pat" } });
+      expect(patched.body).toMatchObject({ start_date: "2031-02-03", hire_type: "contract", preferred_name: "Pat" });
+      expect((await call(admin, "updateHire", { params: { id: target }, body: { start_date: "2031-13-01" } })).status).toBe(400);
+      expect((await call(admin, "updateHire", { params: { id: target }, body: { surprise: 1 } })).status).toBe(400);
+      expect((await call(admin, "updateHire", { params: { id: target }, body: { manager_user_id: randomUUID() } })).status).toBe(400);
+      await denied("updateHire", { params: { id: target }, body: { department: "x" } });
+      const updates = await deliveries("hire.updated", target);
+      expect(updates.length).toBe(1);
+      expect(updates[0].payload).toMatchObject({ hire_id: target, changed: ["start_date", "hire_type", "preferred_name"], start_date: "2031-02-03", previous_start_date: "2031-03-03" });
+      expect(JSON.stringify(updates[0].payload)).not.toContain("Pat");
+
+      expect((await call(admin, "startHire", { params: { id: target } })).body).toMatchObject({ status: "active" });
+      await denied("startHire", { params: { id: target } });
+      const started = await deliveries("hire.started", target);
+      expect(started.length).toBe(1);
+      expect(started[0].payload).toMatchObject({ hire_id: target, application_id: full.applicationId, start_date: "2031-02-03", via: "api" });
+      expect((await call(admin, "getHire", { params: { id: target } })).body.started_at).toBeTruthy();
+      expect((await call(admin, "startHire", { params: { id: target } })).status).toBe(409);
+      expect((await call(admin, "cancelHire", { params: { id: target }, body: { reason_code: "other" } })).status).toBe(409);
+      const timeline = await call(admin, "listHireEvents", { params: { id: target } });
+      expect(timeline.body.data.map((e: { type: string }) => e.type)).toEqual(expect.arrayContaining(["hire.created", "hire.updated", "hire.started"]));
+      expect(JSON.stringify(timeline.body.data)).not.toContain("Pat");
+      await denied("listHireEvents", { params: { id: target } });
+
+      // 5b. A completed hire can no longer be edited.
+      await db.update(hires).set({ status: "completed", completedAt: new Date() }).where(eq(hires.id, target));
+      expect((await call(admin, "updateHire", { params: { id: target }, body: { department: "Late edit" } })).status).toBe(409);
+      expect((await db.select().from(hires).where(eq(hires.id, target)))[0].department).not.toBe("Late edit");
+
+      const audit = await db.select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(80);
+      const actions = audit.filter((a) => a.data.hire_id === first.id || a.data.hire_id === target).map((a) => a.action);
+      expect(actions).toEqual(expect.arrayContaining(["hire_created", "hire_updated", "hire_status_changed", "hire_cancelled"]));
+      expect(JSON.stringify(audit.filter((a) => a.action.startsWith("hire_")).map((a) => a.data))).not.toContain("@example.com");
+      expect(JSON.stringify(audit.filter((a) => a.action.startsWith("hire_")).map((a) => a.data))).not.toContain(note);
+
+      // 6. Roles: an interviewer key (even with every scope) can't use hires, and the role limit holds.
+      for (const name of ["listHires", "getHire", "startHire", "cancelHire", "updateHire", "createHire", "listHireEvents"] as const) {
+        const body = name === "cancelHire" ? { reason_code: "other" } : name === "createHire" ? { application_id: first.application_id } : name === "updateHire" ? { department: "x" } : undefined;
+        const res = await call(overscoped, name, body ? { params: { id: first.id }, body } : { params: { id: first.id } });
+        expect(res.status, name).toBe(403);
+        expect(res.body.error.code).toBe("forbidden");
+      }
+      expect((await call(interviewer, "listHires")).body.error.code).toBe("missing_scope");
+
+      // 7. Confidential jobs: a hire is visible only to people who can see the job.
+      const secret = await call(admin, "createJob", { body: { title: `Secret Hire Job ${suffix}`, status: "open" } });
+      await db.update(jobs).set({ confidential: true }).where(eq(jobs.id, secret.body.id));
+      const secretCandidate = await call(admin, "createCandidate", { body: { job_id: secret.body.id, full_name: `Secret Hire ${suffix}`, email: `secret-hire-${suffix}@example.com` } });
+      await call(admin, "setApplicationStatus", { params: { id: secretCandidate.body.application_id }, body: { status: "hired" } });
+      const secretHire = (await call(admin, "listHires", { query: { job_id: secret.body.id } })).body.data[0];
+      expect(secretHire).toBeTruthy();
+      expect((await call(recruiter, "listHires", { query: { limit: "100" } })).body.data.map((h: { id: string }) => h.id)).not.toContain(secretHire.id);
+      expect((await call(recruiter, "getHire", { params: { id: secretHire.id } })).status).toBe(404);
+      expect((await call(recruiter, "updateHire", { params: { id: secretHire.id }, body: { department: "x" } })).status).toBe(404);
+      expect((await call(recruiter, "startHire", { params: { id: secretHire.id } })).status).toBe(404);
+      expect((await call(recruiter, "listHireEvents", { params: { id: secretHire.id } })).status).toBe(404);
+      await db.insert(jobTeam).values({ jobId: secret.body.id, userId: people.recruiter.id, teamRole: "recruiter" });
+      expect((await call(recruiter, "getHire", { params: { id: secretHire.id } })).status).toBe(200);
+      await db.delete(jobTeam).where(and(eq(jobTeam.jobId, secret.body.id), eq(jobTeam.userId, people.recruiter.id)));
+      expect((await call(recruiter, "getHire", { params: { id: secretHire.id } })).status).toBe(404);
+    } finally {
+      await db.delete(webhooks).where(eq(webhooks.id, hook.id));
+    }
   });
 
   await test.step("every endpoint was called with an allowed and a denied key", async () => {

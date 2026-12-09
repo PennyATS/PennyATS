@@ -12,8 +12,9 @@ import { generateApiKey, keyLabel } from "@/lib/api/keys";
 import { normalizeScopes, scopesFor } from "@/lib/api/scopes";
 import { logAudit } from "@/lib/privacy";
 import { field, isHttpUrl, isUuid } from "@/lib/validation";
-import { newWebhookSecret, redeliver, sealWebhookSecret } from "@/lib/webhooks";
+import { newWebhookSecret, redeliver, sealWebhookSecret, sendTestWebhook } from "@/lib/webhooks";
 import { WEBHOOK_EVENT_NAMES } from "@/lib/webhook-events";
+import { isTestableWebhookEvent } from "@/lib/webhook-test-payloads";
 import type { SecretState } from "./secret-form";
 
 const EXPIRY_DAYS = new Set(["30", "90", "365"]);
@@ -116,5 +117,22 @@ export async function redeliverAction(deliveryId: string): Promise<void> {
   await requireUser("settings.manage");
   if (!isUuid(deliveryId)) return;
   await redeliver(deliveryId);
+  revalidatePath("/settings/api");
+}
+
+export async function sendTestWebhookAction(webhookId: string, formData: FormData): Promise<void> {
+  const admin = await requireUser("settings.manage");
+  if (isDemoMode() || !isUuid(webhookId)) return;
+  const rawEvent = formData.get("event");
+  const event = isTestableWebhookEvent(rawEvent) ? rawEvent : "hire.created";
+  const sent = await sendTestWebhook(webhookId, event);
+  if (sent) {
+    await logAudit("webhook_tested", admin.id, {
+      webhook_id: webhookId,
+      url: sent.url,
+      event: sent.event,
+      event_id: sent.eventId,
+    });
+  }
   revalidatePath("/settings/api");
 }

@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
-import { applicationNotes, applications, candidateDocumentFingerprints, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { applicationNotes, applications, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
@@ -354,5 +354,138 @@ test.describe("candidate integrity tables", () => {
     // The table's own checks still hold for a reviewer: no severity above needs_review.
     await expect(as(reviewer, (sql) => sql`update integrity_findings set severity = 'critical' where id = ${mineFinding}`)).rejects.toThrow(/check constraint/);
     expect((await db.select({ status: integrityFindings.status }).from(integrityFindings).where(eq(integrityFindings.id, mineFinding)))[0].status).toBe("open");
+  });
+});
+
+/*
+ * Hires (#268, docs/onboarding/architecture.md): a hire follows the job it is on (so confidential jobs
+ * stay confidential), and its manager can see it too. The application layer decides who may *use* hires
+ * (onboarding.view); the database only guarantees nobody sees a hire on a job they cannot see. Creating
+ * one needs onboarding_manage, hire_applications (whoever may hire), or a recruiter team role; changing
+ * one needs onboarding_manage or a recruiter team role. onboarding_events are readable with the hire and
+ * written by the system path only, and nobody can change or delete history.
+ */
+test.describe("hires", () => {
+  const VIEW = ["onboarding_view"];
+  const MANAGE = ["onboarding_view", "onboarding_manage", "hire_applications"];
+  const denied = /row-level security/;
+  const created: string[] = [];
+  let mineHire = ""; // on the interviewer's job
+  let otherHire = ""; // on another open job
+  let secretHire = ""; // on the confidential job
+  let secretApp = "";
+  let spareApp = ""; // an application on the other job with no hire, for insert checks
+  let secretCandidate = "";
+  const insertHire = (app: string) => (sql: Parameters<Parameters<typeof as>[1]>[0]) =>
+    sql`insert into hires (application_id, candidate_id, job_id, full_name, job_title) select id, candidate_id, job_id, 'RLS Person', 'RLS Role' from applications where id = ${app} returning id`;
+
+  test.beforeAll(async () => {
+    const pick = async (jobId: string, n: number) => (await db.select({ id: applications.id, candidateId: applications.candidateId }).from(applications).where(eq(applications.jobId, jobId)).limit(n));
+    const [m] = await pick(theirJob, 1);
+    const [o, spare] = await pick(otherJob, 2);
+    spareApp = spare.id;
+    const [c] = await db.insert(candidates).values({ fullName: `RLS Hire ${randomUUID().slice(0, 6)}` }).returning({ id: candidates.id });
+    secretCandidate = c.id;
+    const [sa] = await db.insert(applications).values({ candidateId: c.id, jobId: confidentialJob, status: "hired" }).returning({ id: applications.id });
+    secretApp = sa.id;
+    for (const [app, jobId, candidateId] of [[m.id, theirJob, m.candidateId], [o.id, otherJob, o.candidateId], [sa.id, confidentialJob, c.id]] as const) {
+      await db.delete(hires).where(eq(hires.applicationId, app));
+      const [h] = await db.insert(hires).values({ applicationId: app, candidateId, jobId, fullName: "RLS Person", jobTitle: "RLS Role" }).returning({ id: hires.id });
+      created.push(h.id);
+      if (jobId === theirJob) mineHire = h.id;
+      else if (jobId === otherJob) otherHire = h.id;
+      else secretHire = h.id;
+    }
+  });
+
+  test.afterAll(async () => {
+    await db.delete(hires).where(inArray(hires.id, created));
+    await db.delete(hires).where(eq(hires.applicationId, spareApp));
+    await db.delete(jobTeam).where(and(eq(jobTeam.jobId, confidentialJob), eq(jobTeam.userId, people.interviewer.id)));
+    await db.delete(candidates).where(eq(candidates.id, secretCandidate));
+  });
+
+  const visible = async (actor: Settings) => {
+    const rows = await as(actor, (sql) => sql`select id from hires where id in (${mineHire}, ${otherHire}, ${secretHire})`);
+    return [mineHire, otherHire, secretHire].filter((id) => rows.some((r) => r.id === id));
+  };
+
+  test("no actor and no flag sees nothing; the system sees all", async () => {
+    expect(await visible({ actorId: null, flags: [] })).toEqual([]);
+    expect(await visible({ actorId: null, flags: ["system"] })).toEqual([mineHire, otherHire, secretHire]);
+  });
+
+  test("hires follow job visibility, and confidential jobs stay hidden", async () => {
+    expect(await visible({ actorId: people.interviewer.id, flags: INTERVIEWER })).toEqual([mineHire]);
+    expect(await visible({ actorId: people.recruiter.id, flags: RECRUITER })).toEqual([mineHire, otherHire]);
+    expect(await visible({ actorId: people.admin.id, flags: ADMIN })).toEqual([mineHire, otherHire, secretHire]);
+  });
+
+  test("a hire's manager can see it even on a job they cannot see, and only while they are the manager", async () => {
+    const actor = { actorId: people.interviewer.id, flags: INTERVIEWER };
+    await db.update(hires).set({ managerUserId: people.interviewer.id }).where(inArray(hires.id, [otherHire, secretHire]));
+    try {
+      expect(await visible(actor)).toEqual([mineHire, otherHire, secretHire]);
+      await as({ actorId: null, flags: ["system"] }, (sql) => sql`insert into onboarding_events (hire_id, type, actor_type) values (${secretHire}, 'hire.created', 'system')`);
+      expect((await as(actor, (sql) => sql`select id from onboarding_events where hire_id = ${secretHire}`)).length).toBeGreaterThan(0);
+    } finally {
+      await db.update(hires).set({ managerUserId: null }).where(inArray(hires.id, [otherHire, secretHire]));
+    }
+    expect(await visible(actor)).toEqual([mineHire]);
+  });
+
+  test("a team role on a confidential job shows its hire, and leaving the team takes it away", async () => {
+    const actor = { actorId: people.interviewer.id, flags: INTERVIEWER };
+    for (const role of ["hiring_manager", "recruiter", "coordinator"] as const) {
+      await db.delete(jobTeam).where(and(eq(jobTeam.jobId, confidentialJob), eq(jobTeam.userId, people.interviewer.id)));
+      await db.insert(jobTeam).values({ jobId: confidentialJob, userId: people.interviewer.id, teamRole: role });
+      expect(await visible(actor), role).toContain(secretHire);
+    }
+    await db.delete(jobTeam).where(and(eq(jobTeam.jobId, confidentialJob), eq(jobTeam.userId, people.interviewer.id)));
+    expect(await visible(actor)).not.toContain(secretHire);
+  });
+
+  test("onboarding_events: readable with the hire, written by the system only, and history cannot change", async () => {
+    const system = { actorId: null, flags: ["system"] };
+    const [event] = await as(system, (sql) => sql`insert into onboarding_events (hire_id, type, actor_type, data) values (${otherHire}, 'hire.created', 'system', '{}') returning id`);
+    const recruiter = { actorId: people.recruiter.id, flags: [...RECRUITER, ...MANAGE] };
+    await expect(as(recruiter, (sql) => sql`insert into onboarding_events (hire_id, type, actor_type) values (${otherHire}, 'hire.updated', 'user')`)).rejects.toThrow(denied);
+    expect((await as(recruiter, (sql) => sql`select id from onboarding_events where hire_id = ${otherHire}`)).map((r) => r.id)).toContain(event.id);
+    // Not on a job the actor cannot see.
+    await as(system, (sql) => sql`insert into onboarding_events (hire_id, type, actor_type) values (${secretHire}, 'hire.created', 'system')`);
+    expect(await as(recruiter, (sql) => sql`select id from onboarding_events where hire_id = ${secretHire}`)).toHaveLength(0);
+    expect(await as({ actorId: null, flags: [] }, (sql) => sql`select id from onboarding_events where hire_id = ${otherHire}`)).toHaveLength(0);
+    // Nobody updates or deletes an event, not even the system path.
+    for (const actor of [recruiter, system, { actorId: people.admin.id, flags: [...ADMIN, ...MANAGE] }]) {
+      expect((await as(actor, (sql) => sql`update onboarding_events set type = 'x' where id = ${event.id}`)).count).toBe(0);
+      expect((await as(actor, (sql) => sql`delete from onboarding_events where id = ${event.id}`)).count).toBe(0);
+    }
+  });
+
+  test("writes: changing needs onboarding_manage or a recruiter team role, creating also allows whoever may hire, nothing deletes", async () => {
+    const viewer = { actorId: people.recruiter.id, flags: [...RECRUITER, ...VIEW] };
+    expect((await as(viewer, (sql) => sql`update hires set department = 'x' where id = ${otherHire}`)).count).toBe(0);
+    await expect(as(viewer, insertHire(spareApp))).rejects.toThrow(denied);
+    const manager = { actorId: people.recruiter.id, flags: [...RECRUITER, ...MANAGE] };
+    expect((await as(manager, (sql) => sql`update hires set department = 'x' where id = ${otherHire}`)).count).toBe(1);
+    // Not on a job the actor cannot see, even with the manage flag.
+    expect((await as(manager, (sql) => sql`update hires set department = 'x' where id = ${secretHire}`)).count).toBe(0);
+    // Whoever may hire can create the hire for a job they see (and read the row back), but not change it.
+    const hirer = { actorId: people.recruiter.id, flags: [...RECRUITER, "hire_applications"] };
+    const inserted = await as(hirer, insertHire(spareApp));
+    expect(inserted).toHaveLength(1);
+    expect((await as(hirer, (sql) => sql`update hires set department = 'y' where id = ${inserted[0].id}`)).count).toBe(0);
+    await expect(as(hirer, (sql) => sql`insert into hires (application_id, candidate_id, job_id, full_name, job_title) values (${secretApp}, ${secretCandidate}, ${confidentialJob}, 'x', 'y')`)).rejects.toThrow(denied);
+    // A recruiter on the job's team may change its hire; a hiring manager may not.
+    const onTeam = { actorId: people.interviewer.id, flags: INTERVIEWER };
+    for (const [role, expected] of [["hiring_manager", 0], ["recruiter", 1]] as const) {
+      await db.delete(jobTeam).where(and(eq(jobTeam.jobId, confidentialJob), eq(jobTeam.userId, people.interviewer.id)));
+      await db.insert(jobTeam).values({ jobId: confidentialJob, userId: people.interviewer.id, teamRole: role });
+      expect((await as(onTeam, (sql) => sql`update hires set department = 'z' where id = ${secretHire}`)).count, role).toBe(expected);
+    }
+    await db.delete(jobTeam).where(and(eq(jobTeam.jobId, confidentialJob), eq(jobTeam.userId, people.interviewer.id)));
+    // No delete policy: nobody but the owner removes a hire directly.
+    expect((await as({ actorId: people.admin.id, flags: [...ADMIN, ...MANAGE] }, (sql) => sql`delete from hires where id = ${mineHire}`)).count).toBe(0);
+    await as({ actorId: null, flags: ["system"] }, (sql) => sql`delete from hires where id = ${inserted[0].id}`);
   });
 });
