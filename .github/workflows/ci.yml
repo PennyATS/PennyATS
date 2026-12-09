@@ -266,8 +266,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           files=$(gh api "repos/$GH_REPO/pulls/$PR/files" --paginate --jq '.[].filename')
-          if printf '%s
-' "$files" | grep -qvE '(^docs/|\.md$|^LICENSE)'; then echo code=true >> "$GITHUB_OUTPUT"; else echo code=false >> "$GITHUB_OUTPUT"; fi
+          if printf '%s\n' "$files" | grep -qvE '(^docs/|\.md$|^LICENSE)'; then echo code=true >> "$GITHUB_OUTPUT"; else echo code=false >> "$GITHUB_OUTPUT"; fi
 
   integration:
     name: Browser and database integration
