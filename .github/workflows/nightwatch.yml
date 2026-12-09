@@ -1,0 +1,64 @@
+name: Nightwatch
+
+# Watches the nightly deep suite (#304). When a scheduled or manually dispatched CI run goes red it opens
+# or updates exactly one `ci-red` issue per failure signature; the next green run closes them. No paid
+# service and no extra secrets: it only uses the workflow's own token.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightwatch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Report red nightly runs
+    if: github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Open, update, or close ci-red issues
+        run: |
+          set -euo pipefail
+          gh label create ci-red --color B60205 --description "Nightly or labelled deep CI run is red (one issue per failure signature)" 2>/dev/null || true
+
+          if [ "$CONCLUSION" = "success" ]; then
+            for n in $(gh issue list --label ci-red --state open --json number --jq '.[].number'); do
+              gh issue close "$n" --comment "Closed by Nightwatch: the next deep CI run is green ($RUN_URL)."
+            done
+            exit 0
+          fi
+          [ "$CONCLUSION" = "failure" ] || exit 0
+
+          jobs=$(gh run view "$RUN_ID" --json jobs --jq '[.jobs[] | select(.conclusion=="failure") | .name] | sort | join("; ")')
+          [ -n "$jobs" ] || exit 0
+          log=$(gh run view "$RUN_ID" --log-failed 2>/dev/null | sed -E 's/^[^\t]*\t[^\t]*\t//; s/^[0-9T:.Z-]+ //' || true)
+          # Signature: failing jobs plus the first error line with numbers and paths flattened, so one root cause
+          # produces one issue however many times the nightly repeats it.
+          first=$(printf '%s\n' "$log" | grep -m1 -E 'Error:|✘|##\[error\]|FAIL|failed' | sed -E 's/[0-9]+/N/g' | cut -c1-160 || true)
+          sig=$(printf '%s|%s' "$jobs" "$first" | sha1sum | cut -c1-12)
+          tail_log=$(printf '%s\n' "$log" | tail -n 60 | cut -c1-300)
+
+          body=$(printf 'Signature: `%s` (marker: ci-red-%s)\n\nFailing job(s): %s\n\nFirst error: `%s`\n\nLatest run: %s (commit %s)\n\n<details><summary>Log tail</summary>\n\n```\n%s\n```\n</details>\n\nFix once from this log. If the same error is still red after a fix, comment here and add `blocked` instead of re-running (AGENTS.md, one fix attempt per failure signature). Nightwatch closes this issue when the next deep run is green.' "$sig" "$sig" "$jobs" "$first" "$RUN_URL" "$RUN_SHA" "$tail_log")
+
+          existing=$(gh issue list --label ci-red --state open --search "ci-red-$sig in:body" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Still red: $RUN_URL (commit $RUN_SHA)."
+          else
+            gh issue create --label ci-red --title "CI red: $jobs" --body "$body"
+          fi

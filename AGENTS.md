@@ -42,6 +42,8 @@ Docker Compose, demo smoke, one-click deploy smoke, backup restore, and the full
 - **One fix attempt per failure signature.** When a check you are waiting on fails, read the log and fix once. If the same error appears twice, stop, comment on the PR and issue with the log excerpt, add `blocked`, and move on. Do not re-run hoping for a pass or re-dispatch against the same red job (#304).
 - A test that fails twice with no real bug is quarantined to the nightly suite under its own issue; it does not stay in the fast gate.
 - A red nightly or labelled deep run should leave exactly one `ci-red` issue per failure signature, closed by the next green run. Fix from that issue.
+- Timing benchmarks go in `*.benchmark.spec.ts`: the normal run skips them, and the non-required nightly `benchmark` job runs them (`PLAYWRIGHT_BENCHMARK=1`), recording timings and failing only well past a recorded baseline (about 2x).
+- Nightwatch (`.github/workflows/nightwatch.yml`) turns a red nightly into one `ci-red` issue per failure signature and closes it on the next green run. No paid service; add an LLM monitor only if script triage proves too weak.
 - Playwright in CI uses `retries: 2`, a timeout on every step, and uploads traces on failure.
 - Remove `run-integration` and `run-deep-ci` from a PR after one green deep run, and never leave them on a draft PR.
 
