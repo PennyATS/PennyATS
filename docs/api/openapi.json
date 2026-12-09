@@ -1386,6 +1386,207 @@
         }
       }
     },
+    "/candidates/{id}/merge": {
+      "post": {
+        "operationId": "mergeCandidates",
+        "tags": [
+          "Candidates"
+        ],
+        "summary": "Merge a duplicate candidate into this one",
+        "description": "Merges the profile named in the body into the candidate in the path (the one that survives). Applications, notes, emails, interviews, scorecards, tags and resumes from both are kept; the merged profile's old id keeps resolving to the survivor. Merging is never automatic: only a person or an explicit call like this one does it. The key's user must be able to edit and see every candidate and every job either profile applied to. Use dry_run first. Cannot be undone through the API.\n\nScope: `candidates:merge`. Permission: `candidates.edit`. Recorded in the audit log.",
+        "security": [
+          {
+            "apiKey": [
+              "candidates:merge"
+            ]
+          }
+        ],
+        "x-required-scope": "candidates:merge",
+        "x-required-permission": "candidates.edit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "merge_candidate_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The duplicate profile. It is merged into the profile in the path and removed."
+                  },
+                  "fields": {
+                    "type": "object",
+                    "properties": {
+                      "full_name": {
+                        "type": "string",
+                        "enum": [
+                          "keep",
+                          "merge"
+                        ]
+                      },
+                      "email": {
+                        "type": "string",
+                        "enum": [
+                          "keep",
+                          "merge"
+                        ]
+                      },
+                      "phone": {
+                        "type": "string",
+                        "enum": [
+                          "keep",
+                          "merge"
+                        ]
+                      },
+                      "linkedin_url": {
+                        "type": "string",
+                        "enum": [
+                          "keep",
+                          "merge"
+                        ]
+                      },
+                      "location": {
+                        "type": "string",
+                        "enum": [
+                          "keep",
+                          "merge"
+                        ]
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "keep",
+                          "merge"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Which profile each contact detail comes from. Default: the profile in the path, falling back to the other when empty."
+                  },
+                  "winners": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "keep",
+                        "merge"
+                      ]
+                    },
+                    "description": "For a job both profiles applied to, which application stays, by job id. Default: hired, then active, then most recent."
+                  },
+                  "dry_run": {
+                    "type": "boolean",
+                    "description": "Report what would happen without changing anything."
+                  }
+                },
+                "required": [
+                  "merge_candidate_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeCandidatesResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request didn't match the schema. `details` lists the problems.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, unknown, expired, or revoked key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks the scope (`missing_scope`), or its user lacks the permission (`forbidden`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the key's user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Valid request that the app's rules don't allow.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests for this key. Wait for `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/candidates/{id}/tags": {
       "get": {
         "operationId": "listTags",
@@ -6746,7 +6947,8 @@
                 "hire.started",
                 "hire.completed",
                 "hire.no_show",
-                "hire.cancelled"
+                "hire.cancelled",
+                "candidate.merged"
               ]
             }
           }
@@ -6758,6 +6960,46 @@
         ],
         "additionalProperties": false,
         "description": "The key making the request and the user it acts as."
+      },
+      "MergeCandidatesResult": {
+        "type": "object",
+        "properties": {
+          "candidate_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The surviving candidate."
+          },
+          "merged_candidate_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The removed profile. Its id keeps resolving to the survivor."
+          },
+          "moved_applications": {
+            "type": "integer"
+          },
+          "combined_applications": {
+            "type": "integer",
+            "description": "Jobs both profiles applied to: one application stays and receives the other's history."
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "candidate_id",
+          "merged_candidate_id",
+          "moved_applications",
+          "combined_applications",
+          "dry_run",
+          "blockers"
+        ],
+        "additionalProperties": false
       },
       "Note": {
         "type": "object",
@@ -7353,6 +7595,13 @@
       ]
     },
     {
+      "scope": "candidates:merge",
+      "description": "Merge two candidate profiles that are the same person (needs edit access to all candidates)",
+      "permissions": [
+        "candidates.edit"
+      ]
+    },
+    {
       "scope": "applications:read",
       "description": "List and view applications",
       "permissions": [
@@ -7501,6 +7750,10 @@
     {
       "event": "hire.cancelled",
       "description": "A hire was cancelled. The application stays hired until someone changes it."
+    },
+    {
+      "event": "candidate.merged",
+      "description": "Two candidate profiles were merged. The payload has the surviving and the merged-away candidate ids only."
     }
   ]
 }

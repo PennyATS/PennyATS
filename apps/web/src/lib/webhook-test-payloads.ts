@@ -185,6 +185,8 @@ export function syntheticWebhookPayload(event: TestableWebhookEvent = "hire.crea
         to_stage_id: SYNTHETIC_WEBHOOK_IDS.stageTo,
         to_stage_name: "Recruiter Screen",
       };
+    case "candidate.merged":
+      return { test: true, candidate_id: SYNTHETIC_WEBHOOK_IDS.candidate, merged_candidate_id: SYNTHETIC_WEBHOOK_IDS.application };
     case "scorecard.submitted":
       return {
         test: true,

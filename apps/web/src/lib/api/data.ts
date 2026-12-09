@@ -26,6 +26,7 @@ import { missingHireFields } from "../hire-rules";
 import { can } from "../permissions";
 import { canSeeOthersScorecards } from "../scorecards";
 import { ApiError, notFound } from "./handler";
+import { resolveCandidateId } from "../candidate-merge";
 
 const iso = (d: Date) => d.toISOString();
 const isoOrNull = (d: Date | null) => (d ? d.toISOString() : null);
@@ -216,7 +217,9 @@ export async function loadApplication(user: SessionUser, applicationId: string) 
   return serializeApplication(row);
 }
 
-export async function loadCandidate(user: SessionUser, candidateId: string) {
+export async function loadCandidate(user: SessionUser, requestedId: string) {
+  // A merged-away candidate id keeps resolving to the surviving candidate (#311).
+  const candidateId = await resolveCandidateId(requestedId);
   if (!(await canSeeCandidate(user, candidateId))) throw notFound("Candidate");
   const [row] = await db().select().from(candidates).where(eq(candidates.id, candidateId));
   if (!row) throw notFound("Candidate");

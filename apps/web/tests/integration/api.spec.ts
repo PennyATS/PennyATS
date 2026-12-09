@@ -410,6 +410,46 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
     await denied("getReport", { params: { table: "funnel" } });
   });
 
+  await test.step("merging duplicate candidates keeps everything and old ids resolve (#311)", async () => {
+    const keep = await call(admin, "createCandidate", { body: { job_id: jobId, full_name: `Merge Keep ${suffix}`, email: `merge-keep-${suffix}@example.com`, tags: ["keep-tag"] } });
+    const dupe = await call(admin, "createCandidate", { body: { job_id: jobId, full_name: `Merge Dupe ${suffix}`, email: `merge-dupe-${suffix}@example.com`, phone: "555-0142", tags: ["dupe-tag"] } });
+    expect(keep.status).toBe(201);
+    expect(dupe.status).toBe(201);
+    const keepId = keep.body.candidate.id as string;
+    const dupeId = dupe.body.candidate.id as string;
+    const body = { merge_candidate_id: dupeId };
+
+    // Denied: a key without the scope, a user without the permission, and a merge into itself.
+    await denied("mergeCandidates", { params: { id: keepId }, body });
+    expect((await call(overscoped, "mergeCandidates", { params: { id: keepId }, body })).body.error.code).toBe("forbidden");
+    expect((await call(admin, "mergeCandidates", { params: { id: keepId }, body: { merge_candidate_id: keepId } })).status).toBe(400);
+
+    // A dry run changes nothing; both applied to the same job, so one application is combined.
+    const dry = await call(admin, "mergeCandidates", { params: { id: keepId }, body: { ...body, dry_run: true } });
+    expect(dry.body).toMatchObject({ dry_run: true, combined_applications: 1, moved_applications: 0, blockers: [] });
+    expect((await call(admin, "getCandidate", { params: { id: dupeId } })).body.id).toBe(dupeId);
+
+    const merged = await call(admin, "mergeCandidates", { params: { id: keepId }, body: { ...body, fields: { phone: "merge" } } });
+    expect(merged.status).toBe(200);
+    expect(merged.body).toMatchObject({ candidate_id: keepId, merged_candidate_id: dupeId, dry_run: false, combined_applications: 1 });
+
+    // One person now: the union of tags, the chosen phone, one application; the old id still resolves.
+    const survivor = await call(admin, "getCandidate", { params: { id: keepId } });
+    expect(survivor.body.tags).toEqual(expect.arrayContaining(["keep-tag", "dupe-tag"]));
+    expect(survivor.body.phone).toBe("555-0142");
+    expect(survivor.body.applications.filter((x: { job_id: string }) => x.job_id === jobId)).toHaveLength(1);
+    const viaOldId = await call(admin, "getCandidate", { params: { id: dupeId } });
+    expect(viaOldId.status).toBe(200);
+    expect(viaOldId.body.id).toBe(keepId);
+    expect(await db.select().from(candidates).where(eq(candidates.id, dupeId))).toHaveLength(0);
+
+    const audit = (await db.select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(6)).find((r) => r.action === "candidate_merged");
+    expect(audit?.actorType).toBe("api_key");
+    expect(audit?.data).toMatchObject({ survivorId: keepId, mergedId: dupeId });
+
+    await call(admin, "deleteCandidate", { params: { id: keepId } });
+  });
+
   await test.step("privacy: API data is exported and deleted like any other", async () => {
     const exported = await exportCandidate(candidateId);
     expect(exported?.profile.email).toBe(email);
