@@ -14,6 +14,7 @@ import { clientIp } from "@/lib/request";
 import { parseCandidate } from "@/lib/validation";
 import { careersSource } from "@/lib/careers-source";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
+import { sendApplicationReceivedEmail } from "@/lib/application-received";
 import { recordCareersFunnelEvent } from "@/lib/careers-funnel";
 import { recordResumeFingerprint, recordSubmissionEvent, scheduleIntegrityCheck } from "@/lib/integrity";
 import { maybeSendVerificationOnApply } from "@/lib/email-verification";
@@ -93,6 +94,8 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     if (resume) await recordResumeFingerprint(result.candidateId, resume);
     await scheduleIntegrityCheck(result.candidateId, "apply", { applicationId: result.applicationId });
     if (result.created && result.applicationId) await sendStageEntryEmail(result.applicationId, null, null);
+    // Receipt for the applicant (#312): once per application, never for imports or manual adds.
+    if (result.created && result.applicationId) await sendApplicationReceivedEmail(result.applicationId);
     // Only when the workspace turned it on (off by default) and only for a new candidate record:
     // an email ownership link, a neutral status that never becomes a finding.
     if (result.created) after(() => maybeSendVerificationOnApply(result.candidateId));

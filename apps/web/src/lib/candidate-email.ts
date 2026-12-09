@@ -14,7 +14,7 @@ import { db } from "./db";
 import {
   emailDocument, mergeValues, renderEmailHtml, renderEmailTemplate, templateHtml,
 } from "./email-templates";
-import { saveAuditedSetting } from "./privacy";
+import { getPrivacySettings, saveAuditedSetting } from "./privacy";
 import { sendSmtp, smtpConfigured, type OutboundMessage } from "./smtp";
 
 const COMPANY_KEY = "company";
@@ -94,6 +94,7 @@ export async function renderTemplateEmail(applicationId: string, templateId: str
 
   const values = mergeValues({
     candidateName: row.name, jobTitle: row.jobTitle, companyName: await getCompanyName(), stageName: row.stageName,
+    privacyNoticeUrl: (await getPrivacySettings()).noticeUrl,
   });
   const subject = renderEmailTemplate(template.subject, values).replace(/\s+/g, " ").trim();
   const text = renderEmailTemplate(template.body, values);
