@@ -5,6 +5,7 @@ import {
   applications,
   auditLog,
   candidates,
+  candidateAliases,
   candidateAvailabilityWindows,
   candidateEeoResponses,
   emails,
@@ -135,6 +136,9 @@ export async function deleteCandidates(
   if (ids.length === 0) return 0;
 
   const deleted = await db().transaction(async (tx) => {
+    // Merged-away profiles keep their old resume file on an alias row (#311); those files go too.
+    const aliasFiles = await tx.select({ resumeKey: candidateAliases.resumeKey }).from(candidateAliases)
+      .where(inArray(candidateAliases.candidateId, ids));
     // Related rows go with the candidate through ON DELETE CASCADE foreign keys.
     const rows = await tx
       .delete(candidates)
@@ -149,15 +153,15 @@ export async function deleteCandidates(
         data: { count: rows.length, ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.via ? { key: opts.via.keyLabel } : {}) },
       });
     }
-    return rows;
+    return { count: rows.length, keys: [...rows, ...aliasFiles].map((r) => r.resumeKey) };
   });
 
   // Files are removed after the database commit. If this fails, the files are orphaned
   // (nothing points to them) and a retry of the folder cleanup is safe.
-  for (const row of deleted) {
-    if (row.resumeKey) await storage.delete(row.resumeKey).catch(() => {});
+  for (const key of deleted.keys) {
+    if (key) await storage.delete(key).catch(() => {});
   }
-  return deleted.length;
+  return deleted.count;
 }
 
 /**
@@ -242,6 +246,8 @@ export async function exportCandidate(candidateId: string) {
         .where(inArray(interviewInterviewers.interviewId, loop.map((i) => i.id)))
     : [];
 
+  const mergedProfiles = await db().select({ mergedAt: candidateAliases.mergedAt, snapshot: candidateAliases.snapshot, resumeKey: candidateAliases.resumeKey })
+    .from(candidateAliases).where(eq(candidateAliases.candidateId, candidateId));
   const [candidateNotes, cards, history, sent, availability, schedulingMail, appNotes] = await Promise.all([
     db()
       .select({ author: users.name, body: notes.body, createdAt: notes.createdAt })
@@ -332,6 +338,7 @@ export async function exportCandidate(candidateId: string) {
           interviewers: loopPeople.filter((p) => p.interviewId === interviewId).map((p) => p.name),
         })),
     })),
+    mergedProfiles: mergedProfiles.map((a) => ({ mergedAt: a.mergedAt, snapshot: a.snapshot, resumeOnFile: Boolean(a.resumeKey) })),
     notes: candidateNotes,
     emails: sent.map(({ candidateId: _, sentBy: __, ...e }) => e),
     // Candidate integrity (#215, #217): observations, reviews, document and text fingerprints, submission events.

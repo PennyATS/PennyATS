@@ -209,13 +209,13 @@ export async function mergeCandidates(
       }).where(eq(candidates.id, req.keepId));
 
       // 5. Alias and records. If both profiles had a resume, the merged one's file is kept on the alias.
-      const movedApplications = remaining.length;
+      const movedApplications = plan.moves.length;
       await tx.insert(candidateAliases).values({
         id: req.mergeId, candidateId: req.keepId, mergedBy: user.id,
         snapshot: {
           fullName: mergeRow.fullName, email: mergeRow.email, phone: mergeRow.phone, linkedinUrl: mergeRow.linkedinUrl,
           location: mergeRow.location, source: mergeRow.source, tags: mergeRow.tags, createdAt: mergeRow.createdAt.toISOString(),
-          movedApplications, combinedApplications: plan.conflicts.length,
+          movedApplications, combinedApplications: plan.conflicts.length, resumeScanStatus: mergeRow.resumeScanStatus,
         },
         ...(!takeResume && mergeRow.resumeKey ? { resumeKey: mergeRow.resumeKey, resumeName: mergeRow.resumeName } : {}),
       });
@@ -307,3 +307,34 @@ export async function resolveCandidateId(id: string): Promise<string> {
 }
 
 export { MERGE_FIELDS };
+
+export type MergeSuggestion = { id: string; fullName: string; email: string | null; why: string };
+
+/**
+ * Profiles that might be the same person, for the merge screen: same name, phone, or LinkedIn, or
+ * whatever matches a typed search. A convenience list only: nothing is merged until a person confirms.
+ */
+export async function findMergeSuggestions(candidateId: string, q?: string): Promise<MergeSuggestion[]> {
+  if (!isUuid(candidateId)) return [];
+  const [me] = await db().select().from(candidates).where(eq(candidates.id, candidateId));
+  if (!me) return [];
+  const term = q?.trim().slice(0, 100);
+  if (term) {
+    const like = `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    const rows = await db().select({ id: candidates.id, fullName: candidates.fullName, email: candidates.email })
+      .from(candidates).where(sql`${candidates.id} <> ${candidateId} and (${candidates.fullName} ilike ${like} or ${candidates.email} ilike ${like})`)
+      .orderBy(candidates.fullName).limit(10);
+    return rows.map((r) => ({ ...r, why: "Matches your search" }));
+  }
+  const rows = await db().select({ id: candidates.id, fullName: candidates.fullName, email: candidates.email, phone: candidates.phone, linkedinUrl: candidates.linkedinUrl })
+    .from(candidates)
+    .where(sql`${candidates.id} <> ${candidateId} and (lower(${candidates.fullName}) = lower(${me.fullName})
+      or (${me.phone}::text is not null and ${candidates.phone} = ${me.phone})
+      or (${me.linkedinUrl}::text is not null and lower(${candidates.linkedinUrl}) = lower(${me.linkedinUrl})))`)
+    .limit(10);
+  return rows.map((r) => ({
+    id: r.id, fullName: r.fullName, email: r.email,
+    why: [r.fullName.toLowerCase() === me.fullName.toLowerCase() ? "same name" : null, me.phone && r.phone === me.phone ? "same phone" : null,
+      me.linkedinUrl && r.linkedinUrl?.toLowerCase() === me.linkedinUrl.toLowerCase() ? "same LinkedIn" : null].filter(Boolean).join(", "),
+  }));
+}

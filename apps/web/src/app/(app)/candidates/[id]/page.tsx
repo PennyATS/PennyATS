@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { CandidateTabs } from "@/components/candidate-tabs";
 import { openFindingCount } from "@/lib/integrity";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { resolveCandidateId } from "@/lib/candidate-merge";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   activity,
   applicationNotes,
   applications,
   candidates,
+  candidateAliases,
   candidateAvailabilityLinks,
   candidateAvailabilityWindows,
   emails,
@@ -66,8 +68,11 @@ export default async function CandidatePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { id } = await params;
+  const { id: requestedId } = await params;
   const user = await requireUser("candidates.view");
+  // A profile that was merged into another keeps working: its old link opens the surviving one (#311).
+  const id = await resolveCandidateId(requestedId);
+  if (id !== requestedId) redirect(`/candidates/${id}`);
   if (!isUuid(id) || !(await canSeeCandidate(user, id))) notFound();
   const manage = can(user, "candidates.edit");
   // Summaries cover every scorecard, so only people who may see them all get the button.
@@ -75,6 +80,8 @@ export default async function CandidatePage({
 
   const [candidate] = await db().select().from(candidates).where(eq(candidates.id, id));
   if (!candidate) notFound();
+  const mergedProfiles = await db().select({ id: candidateAliases.id, resumeKey: candidateAliases.resumeKey, resumeName: candidateAliases.resumeName })
+    .from(candidateAliases).where(eq(candidateAliases.candidateId, id));
 
   // The list this profile was opened from, for previous / next while reviewing.
   const listFilters = readFilters(await searchParams);
@@ -320,6 +327,13 @@ export default async function CandidatePage({
           listLabel={listQuery ? "Back to list" : "All candidates"}
         />
       </div>
+      {mergedProfiles.length > 0 && (
+        <p className="muted mt-1 text-sm">
+          {mergedProfiles.length === 1 ? "1 duplicate profile was merged into this one." : `${mergedProfiles.length} duplicate profiles were merged into this one.`}
+          {mergedProfiles.filter((m) => m.resumeKey).map((m) => <span key={m.id}> <a className="link" href={`/api/resumes/${candidate.id}?previous=${m.id}`}>Previous resume ({m.resumeName ?? "file"})</a></span>)}
+        </p>
+      )}
+      {manage && can(user, "candidates.view_all") && <p className="mt-1 text-sm"><Link href={`/candidates/merge?keep=${candidate.id}`} className="link">Merge duplicate</Link></p>}
       <CandidateTabs candidateId={candidate.id} current="profile" query={listQuery} showIntegrity={showIntegrity} openCount={integrityOpen.open} />
       <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Tags">
         {candidate.tags.map((tag) => (

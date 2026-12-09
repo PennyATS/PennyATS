@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
-import { applicationNotes, applications, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
@@ -117,6 +117,24 @@ test("voluntary EEO is system-only; request ledger needs the privacy flag", asyn
   } finally {
     await db.delete(privacyRequests).where(eq(privacyRequests.id, requestId));
     await db.delete(candidateEeoResponses).where(eq(candidateEeoResponses.candidateId, eeoCandidate));
+  }
+});
+
+test("merged-candidate aliases follow the surviving candidate's visibility; only the system writes them (#311)", async () => {
+  const aliasId = randomUUID();
+  await db.insert(candidateAliases).values({ id: aliasId, candidateId: otherCandidate, snapshot: { note: "synthetic" } });
+  try {
+    const interviewer = await as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (sql) => sql`select count(*)::int as n from candidate_aliases where id = ${aliasId}`);
+    expect(interviewer[0].n).toBe(0);
+    for (const actor of [{ actorId: people.recruiter.id, flags: RECRUITER }, { actorId: people.admin.id, flags: ADMIN }]) {
+      const rows = await as(actor, (sql) => sql`select count(*)::int as n from candidate_aliases where id = ${aliasId}`);
+      expect(rows[0].n).toBe(1);
+      await expect(as(actor, (sql) => sql`insert into candidate_aliases (id, candidate_id) values (${randomUUID()}, ${otherCandidate})`)).rejects.toThrow(/row-level security/);
+      const del = await as(actor, (sql) => sql`delete from candidate_aliases where id = ${aliasId} returning id`);
+      expect(del.length).toBe(0);
+    }
+  } finally {
+    await db.delete(candidateAliases).where(eq(candidateAliases.id, aliasId));
   }
 });
 
