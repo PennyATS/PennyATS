@@ -12,6 +12,7 @@ import { parseAccountEmail, parseProfile } from "@/lib/personal-settings";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
 import { sendSmtp, smtpConfigured } from "@/lib/smtp";
+import { getOrigins, staffUrl } from "@/lib/origins";
 
 const emailLimiter = createRateLimiter({ limit: 8, windowMs: 15 * 60 * 1000 });
 const uniqueConflict = (error: unknown) => typeof error === "object" && error !== null && "code" in error && error.code === "23505";
@@ -43,13 +44,12 @@ export async function changeEmailAction(_: FormState, form: FormData): Promise<F
   const [existing] = await db().select({ id: users.id }).from(users).where(eq(users.email, parsed.value));
   if (existing) return { error: "That email address is already in use." };
   if (smtpConfigured()) {
-    const appUrl = process.env.APP_URL;
-    if (!appUrl) return { error: "Account email confirmation requires APP_URL to be configured." };
+    if (!getOrigins().staff) return { error: "Account email confirmation requires APP_URL to be configured." };
     const token = newToken();
     const tokenHash = hashToken(token);
     await db().update(users).set({ pendingEmail: parsed.value, pendingEmailTokenHash: tokenHash, pendingEmailExpiresAt: new Date(Date.now() + 60 * 60 * 1000) }).where(eq(users.id, user.id));
     try {
-      await sendSmtp({ to: parsed.value, subject: "Confirm your PennyATS email address", text: `Confirm your new account email within one hour:\n\n${appUrl.replace(/\/$/, "")}/confirm-account-email/${token}\n\nIf you did not request this, ignore this message.` });
+      await sendSmtp({ to: parsed.value, subject: "Confirm your PennyATS email address", text: `Confirm your new account email within one hour:\n\n${staffUrl(`/confirm-account-email/${token}`)}\n\nIf you did not request this, ignore this message.` });
     } catch {
       await db().update(users).set({ pendingEmail: null, pendingEmailTokenHash: null, pendingEmailExpiresAt: null }).where(and(eq(users.id, user.id), eq(users.pendingEmailTokenHash, tokenHash)));
       return { error: "Could not send the confirmation email. Your address was not changed." };

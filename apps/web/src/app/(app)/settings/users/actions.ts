@@ -11,6 +11,7 @@ import { canAssignRolePermissions, removesLastRoleManager } from "@/lib/role-rul
 import { listRoles, rolesIn } from "@/lib/roles";
 import { sendSmtp, smtpConfigured } from "@/lib/smtp";
 import { field, isEmail, isUuid, normalizeEmail } from "@/lib/validation";
+import { staffUrl } from "@/lib/origins";
 
 const INVITE_DAYS = 7;
 const RESET_HOURS = 24;
@@ -68,8 +69,7 @@ export async function createInviteAction(_: FormState, form: FormData): Promise<
   });
   revalidatePath("/settings/users");
 
-  const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
-  const link = `${base}/invite/${token}`;
+  const link = staffUrl(`/invite/${token}`);
   if (smtpConfigured()) {
     try {
       await sendSmtp({ to: email, subject: "You're invited to PennyATS",
@@ -139,8 +139,7 @@ export async function createPasswordResetAction(userId: string, _: FormState, _f
   });
   if (!target) return { error: "Active user not found." };
 
-  const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
-  const link = `${base}/reset/${token}`;
+  const link = staffUrl(`/reset/${token}`);
   if (smtpConfigured()) {
     try {
       await sendSmtp({ to: target.email, subject: "Reset your PennyATS password",

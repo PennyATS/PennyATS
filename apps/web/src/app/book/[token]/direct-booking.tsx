@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { candidateBasePath } from "@/lib/origins";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { confirmBookingAction } from "./actions";
 
@@ -15,6 +17,8 @@ export function DirectBooking({ token, candidateName, interviewerName, interview
   token: string; candidateName: string; interviewerName: string; interviewName: string;
   jobTitle: string; durationMinutes: number; confirmedAt: string | null; pendingAt: string | null;
 }) {
+  // Behind a main site that forwards only /careers*, this page is served under /careers (#333).
+  const base = candidateBasePath(usePathname());
   const [zone, setZone] = useState("UTC");
   const [slots, setSlots] = useState<Slot[]>([]);
   const [loading, setLoading] = useState(!confirmedAt && !pendingAt);
@@ -26,7 +30,7 @@ export function DirectBooking({ token, candidateName, interviewerName, interview
     if (confirmedAt || pendingAt || state?.confirmedAt || state?.pendingAt) return;
     const controller = new AbortController();
     setLoading(true);
-    fetch(`/api/book/${token}/slots`, { signal: controller.signal })
+    fetch(base ? `${base}/book/${token}/slots` : `/api/book/${token}/slots`, { signal: controller.signal })
       .then(async (response) => { if (!response.ok) throw new Error("Available times could not be loaded. Try again shortly.");
         return response.json() as Promise<{ slots: Slot[] }>;
       })
@@ -92,7 +96,7 @@ export function DirectBooking({ token, candidateName, interviewerName, interview
           {state?.error && <p role="alert" className="error text-sm">{state.error}</p>}
           <button type="submit" className="btn w-full" disabled={submitting}>{submitting ? "Confirming…" : "Confirm interview"}</button>
         </form>}
-        <p className="muted text-center text-sm"><Link className="link" href={`/book/${token}/suggest`}>None of these times work? Suggest times instead</Link></p>
+        <p className="muted text-center text-sm"><Link className="link" href={`${base}/book/${token}/suggest`}>None of these times work? Suggest times instead</Link></p>
       </>}
     </div>
   </main>;

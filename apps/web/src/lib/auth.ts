@@ -13,6 +13,7 @@ import { getIntegrityAccess } from "./integrity-access-data";
 import { effectivePermissions } from "./role-rules";
 import { newSessionExpiry, sessionStatus, shouldTouchSession, type MfaEnrollment } from "./account-security";
 import { getAccountSecurityPolicy, mfaEnrollmentForUser } from "./account-security-data";
+import { getOrigins } from "./origins";
 
 const COOKIE = "pennyats_session";
 export const CHALLENGE_COOKIE = "pennyats_challenge";
@@ -55,7 +56,7 @@ export async function currentSessionId(): Promise<string | null> {
 
 // Mark the cookie Secure when the app is served over https. Self-hosters testing on
 // plain http (e.g. `next start` on localhost) would otherwise be unable to sign in.
-export const secureCookie = (process.env.APP_URL ?? "").startsWith("https://");
+export const secureCookie = (getOrigins().staff ?? "").startsWith("https://");
 
 export async function startSession(userId: string): Promise<void> {
   const token = newToken();

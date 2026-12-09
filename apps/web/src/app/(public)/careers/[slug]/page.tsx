@@ -14,6 +14,7 @@ import { applyAction } from "../actions";
 import { sourceFromParams } from "@/lib/careers-source";
 import { ApplyForm } from "./apply-form";
 import { resumeSizeLabel } from "@/lib/validation";
+import { getOrigins, jobPublicUrl } from "@/lib/origins";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,8 @@ async function getOpenJob(slug: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const job = await getOpenJob((await params).slug);
-  return { title: job ? job.title : "Role not found" };
+  const slug = (await params).slug;
+  return { title: job ? job.title : "Role not found", ...(job ? { alternates: { canonical: jobPublicUrl(slug) } } : {}) };
 }
 
 export default async function CareerJobPage({ params, searchParams }: {
@@ -37,8 +39,7 @@ export default async function CareerJobPage({ params, searchParams }: {
   const job = await getOpenJob((await params).slug);
   if (!job) notFound();
   const privacy = await getPrivacySettings();
-  const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "") || "http://localhost:3000";
-  const jsonLd = jobPostingJsonLd(job, { companyName: await getCompanyName(), appUrl });
+  const jsonLd = jobPostingJsonLd(job, { companyName: await getCompanyName(), appUrl: getOrigins().public ?? "http://localhost:3000" });
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   // Count the page view after the response is sent so tracking never delays the apply form.
