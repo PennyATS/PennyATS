@@ -11,6 +11,7 @@ import { getPrivacySettings } from "@/lib/privacy";
 import { EMPLOYMENT_TYPES, WORKPLACE_TYPES, formatCompensation } from "@/lib/job-fields";
 import { jobPostingJsonLd } from "@/lib/job-posting";
 import { applyAction } from "../actions";
+import { sourceFromParams } from "@/lib/careers-source";
 import { ApplyForm } from "./apply-form";
 import { resumeSizeLabel } from "@/lib/validation";
 
@@ -29,7 +30,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return { title: job ? job.title : "Role not found" };
 }
 
-export default async function CareerJobPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function CareerJobPage({ params, searchParams }: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const job = await getOpenJob((await params).slug);
   if (!job) notFound();
   const privacy = await getPrivacySettings();
@@ -76,6 +80,7 @@ export default async function CareerJobPage({ params }: { params: Promise<{ slug
           notice={{ text: privacy.noticeText, url: privacy.noticeUrl, requireConsent: privacy.requireConsent }}
           maxResume={resumeSizeLabel()}
           jobId={job.id}
+          source={sourceFromParams(await searchParams)}
           eeoEnabled={process.env.EEO_COLLECTION_ENABLED === "true"}
         />
       </section>
