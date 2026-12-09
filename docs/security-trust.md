@@ -11,7 +11,7 @@ Status labels: **implemented and verified** (merged code plus named automated ch
 | Security headers and CSP nonces | Implemented and verified | `security.spec.ts` (T1); middleware / Next config |
 | Session cookie hardening and revocation | Implemented and verified | `security.spec.ts` (T3); [#184](https://github.com/PennyATS/PennyATS/pull/184) |
 | Optional TOTP MFA and recovery codes | Implemented and verified | [#187](https://github.com/PennyATS/PennyATS/pull/187); `account-mfa.spec.ts` |
-| Required org MFA, password policy, idle/absolute timeouts | Planned | [#103](https://github.com/PennyATS/PennyATS/issues/103) |
+| Required org or role MFA with grace period, password policy (length and common-password check), idle/absolute timeouts | Implemented on a branch; verified by `account-security.test.ts` and `account-security-policy.spec.ts` on local Postgres (not yet in CI on `main`) | [#234](https://github.com/PennyATS/PennyATS/issues/234); [docs/account-security.md](account-security.md) lists what is not verified |
 | Voluntary EEO field encryption + rotation | Implemented and verified | [encryption.md](encryption.md); `field-encryption.test.ts`; `zz-careers-apply.spec.ts` export/rekey path |
 | Integration secret encryption + rotation | Implemented and verified | `secret-encryption.test.ts`; webhooks / calendar / scheduling callers; `pnpm secrets:reencrypt` |
 | Upload bytes encrypted at rest | Implemented and verified | `file-encryption.test.ts`; `storage.put` seals before write; `pnpm files:reencrypt` |

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { auditLog, candidates } from "@pennyats/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getRouteUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canSeeCandidate } from "@/lib/hiring";
 import { resumeDownloadAllowed } from "@/lib/malware-scan";
@@ -19,7 +19,7 @@ const TYPES: Record<string, string> = {
 /** Download a candidate's resume. Signed-in users with access to the candidate only. */
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const user = await getCurrentUser();
+  const user = await getRouteUser();
   if (!user) return new Response("Not found", { status: 404 });
   if (!isUuid(id) || !(await canSeeCandidate(user, id))) return new Response("Not found", { status: 404 });
 

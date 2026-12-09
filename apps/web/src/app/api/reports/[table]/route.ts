@@ -1,4 +1,4 @@
-import { getCurrentUser } from "@/lib/auth";
+import { getRouteUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { can } from "@/lib/permissions";
 import { loadReportInput } from "@/lib/report-data";
@@ -9,7 +9,7 @@ import { isUuid } from "@/lib/validation";
 /** One report table as CSV, with the same job and period filters as the page. Admins and recruiters. */
 export async function GET(request: Request, { params }: { params: Promise<{ table: string }> }) {
   const { table } = await params;
-  const user = await getCurrentUser();
+  const user = await getRouteUser();
   if (!user || !can(user, "reports.export") || !REPORT_TABLES.includes(table as ReportTableId)) {
     return new Response("Not found", { status: 404 });
   }

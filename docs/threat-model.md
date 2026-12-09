@@ -61,7 +61,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | T1 | Clickjacking, MIME sniffing, leaking URLs in referrers, inline script injection | Security headers on every response, no `X-Powered-By` (`apps/web/next.config.ts`); nonce-based CSP on HTML (`apps/web/src/middleware.ts`) | `security.spec.ts` T1 |
 | T2 | Reaching a protected page, route, or API without signing in | `requireUser()` in every page, action, and route (`lib/auth.ts`); `apiHandler` key lookup (`lib/api/handler.ts`) | `security.spec.ts` T2; `api.spec.ts` authentication |
-| T3 | Session theft or replay; password guessing | Random 256-bit tokens stored as SHA-256, `HttpOnly` + `SameSite=Lax` + `Secure` over HTTPS cookie, server-side revocation on sign-out and deactivation (`lib/auth.ts`); scrypt passwords (`packages/db/src/password.ts`); login rate limit (`lib/rate-limit.ts`) | `security.spec.ts` T3; `password.test.ts`; `rate-limit.test.ts` |
+| T3 | Session theft or replay; password guessing | Random 256-bit tokens stored as SHA-256, `HttpOnly` + `SameSite=Lax` + `Secure` over HTTPS cookie, server-side revocation on sign-out and deactivation, and workspace-configurable absolute and idle expiry checked on every request (`lib/auth.ts`, `lib/account-security.ts`); scrypt passwords (`packages/db/src/password.ts`) held to a configurable minimum length and common-password check on every password flow (`lib/password.ts`); optional or required TOTP MFA with a grace period (`docs/account-security.md`); login rate limit (`lib/rate-limit.ts`) | `security.spec.ts` T3; `password.test.ts`; `account-security.test.ts`; `account-security-policy.spec.ts`; `account-mfa.spec.ts`; `rate-limit.test.ts` |
 | T4 | A user reaching jobs, candidates, or admin pages their role doesn't allow (for example an interviewer on another job) | Named permissions with `can()` (`lib/permissions.ts`), job scoping (`visibleJobIds`, `requireJobAccess`), and row-level security as a second layer (`migrations/0026_row_level_security.sql`) | `security.spec.ts` T4; `permissions-matrix.test.ts`; `api.spec.ts`; `rls.spec.ts` |
 | T5 | Reusing or guessing invite and reset links | Single-use tokens stored as SHA-256 with expiry (`app/(auth)/actions.ts`, `settings/users/actions.ts`) | `security.spec.ts` T5 |
 | T6 | An uploaded resume running script in the app's origin; downloading someone else's resume | Resumes are always `attachment` with `nosniff`, unknown types as `application/octet-stream`, visibility checked (`app/api/resumes/[id]/route.ts`); upload type and size limits (`RESUME_EXTENSIONS`, `RESUME_MAX_BYTES` in `lib/validation.ts`) | `security.spec.ts` T6 |
@@ -77,7 +77,7 @@ flowchart LR
 ## Planned mitigations
 
 - **Encryption at rest and field-level encryption** for the most sensitive fields ([#118](https://github.com/PennyATS/PennyATS/issues/118)). **Planned, not built.** Today candidate data is protected at rest only by the database host's own disk encryption, if the deployer turns it on.
-- **Two-factor authentication and SSO** ([#103](https://github.com/PennyATS/PennyATS/issues/103), [#104](https://github.com/PennyATS/PennyATS/issues/104)).
+- **Single sign-on** ([#104](https://github.com/PennyATS/PennyATS/issues/104)). Two-factor sign-in, its enforcement, password rules, and session timeouts are built ([#103](https://github.com/PennyATS/PennyATS/issues/103), [#234](https://github.com/PennyATS/PennyATS/issues/234)); the common-password list is short and built in, not a breach database, and a stolen session cookie is valid until it expires or is revoked.
 
 ## Accepted risks
 

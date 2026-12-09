@@ -1,8 +1,9 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, count, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
-import { auditLog, mfaChallenges, userMfa, userRecoveryCodes, users, type Db } from "@pennyats/db";
+import { auditLog, mfaChallenges, roles, userMfa, userRecoveryCodes, users, type Db } from "@pennyats/db";
 import { endSession, hashToken, CHALLENGE_COOKIE, newToken, secureCookie, startSession } from "./auth";
+import { getAccountSecurityPolicy, mfaEnrollmentForUser } from "./account-security-data";
 import { db } from "./db";
 import {
   cleanTotpInput,
@@ -101,7 +102,17 @@ export async function completePasswordSignIn(
       data: { method: signIn.method },
     });
   }
-  redirect("/");
+  redirect((await mustEnroll(userId)) ? "/settings/security?mfa=required" : "/");
+}
+
+/** Whether the workspace requires MFA of this person (#234) and they have not enrolled, so sign-in ends on enrollment. */
+export async function mustEnroll(userId: string): Promise<boolean> {
+  const [row] = await db()
+    .select({ role: roles.key })
+    .from(users)
+    .innerJoin(roles, eq(roles.id, users.roleId))
+    .where(eq(users.id, userId));
+  return row ? (await mfaEnrollmentForUser(await getAccountSecurityPolicy(), { id: userId, role: row.role })) !== null : false;
 }
 
 export type FactorVerifyResult =

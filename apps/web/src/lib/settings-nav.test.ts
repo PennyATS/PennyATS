@@ -14,7 +14,7 @@ test("every settings page is in the hub, and the hub's permission matches the pa
     const entry = listed.get(dir);
     assert.ok(entry, `settings/${dir} is missing from SETTINGS_PAGES`);
     const source = readFileSync(join(SETTINGS_DIR, dir, "page.tsx"), "utf8");
-    const match = source.match(/requireUser\((?:"([a-z_.]+)")?\)/);
+    const match = source.match(/requireUser\((?:"([a-z_.]+)"|undefined)?(?:,\s*\{[^}]*\})?\)/);
     assert.ok(match, `settings/${dir}/page.tsx calls requireUser`);
     assert.equal(entry.permission, match[1] ?? null, `settings/${dir}: hub permission matches the page`);
   }
