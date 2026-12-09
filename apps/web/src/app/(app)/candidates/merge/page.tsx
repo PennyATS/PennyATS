@@ -26,7 +26,7 @@ export default async function MergePage({ searchParams }: { searchParams: Promis
   }
 
   if (!isUuid(mergeId)) {
-    const suggestions = await findMergeSuggestions(keepId, q);
+    const suggestions = await findMergeSuggestions(user, keepId, q);
     return <div className="max-w-2xl">
       <p className="text-sm"><Link href={`/candidates/${keepId}`} className="link">Back to the profile</Link></p>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight">Merge a duplicate into this profile</h1>

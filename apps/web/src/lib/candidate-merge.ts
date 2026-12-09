@@ -29,6 +29,7 @@ import { asSystem } from "./db-context";
 import { openSensitiveField, sealSensitiveField, type SensitiveField } from "./field-encryption";
 import { logActivity, visibleJobIds } from "./hiring";
 import { can } from "./permissions";
+import { scheduleIntegrityCheck } from "./integrity";
 import { isUuid } from "./validation";
 import { queueWebhookEvent } from "./webhooks";
 
@@ -238,6 +239,8 @@ export async function mergeCandidates(
       await queueWebhookEvent(tx, "candidate.merged", { candidate_id: req.keepId, merged_candidate_id: req.mergeId }, req.keepId);
       return { movedApplications, combinedApplications: plan.conflicts.length };
     }));
+    // Observations that pointed at the merged-away record are stale now; recheck the survivor (best effort).
+    await scheduleIntegrityCheck(req.keepId, "add").catch(() => {});
     return { ok: true, survivorId: req.keepId, mergedId: req.mergeId, ...result };
   } catch (err) {
     if (err instanceof MergeAbort) return { ok: false, status: 409, error: err.message };
@@ -314,8 +317,10 @@ export type MergeSuggestion = { id: string; fullName: string; email: string | nu
  * Profiles that might be the same person, for the merge screen: same name, phone, or LinkedIn, or
  * whatever matches a typed search. A convenience list only: nothing is merged until a person confirms.
  */
-export async function findMergeSuggestions(candidateId: string, q?: string): Promise<MergeSuggestion[]> {
-  if (!isUuid(candidateId)) return [];
+export async function findMergeSuggestions(user: SessionUser, candidateId: string, q?: string): Promise<MergeSuggestion[]> {
+  // Same bar as merging: edit and see every candidate, so the search can't reveal anyone the viewer may not see.
+  if (!isUuid(candidateId) || !can(user, "candidates.edit") || !can(user, "candidates.view_all")) return [];
+  if ((await visibleJobIds(user)) !== null) return [];
   const [me] = await db().select().from(candidates).where(eq(candidates.id, candidateId));
   if (!me) return [];
   const term = q?.trim().slice(0, 100);
