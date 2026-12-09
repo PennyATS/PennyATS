@@ -5,6 +5,7 @@ export const MERGE_FIELDS = [
   { token: "job_title", label: "Job title", example: "Senior Engineer" },
   { token: "company_name", label: "Company name", example: "Acme" },
   { token: "stage_name", label: "Stage", example: "Recruiter screen" },
+  { token: "privacy_notice_url", label: "Privacy notice link (from Privacy settings)", example: "https://acme.example/privacy" },
 ] as const;
 
 export type MergeToken = (typeof MERGE_FIELDS)[number]["token"];
@@ -15,6 +16,7 @@ export function mergeValues(input: {
   jobTitle: string;
   companyName: string;
   stageName?: string | null;
+  privacyNoticeUrl?: string | null;
 }): MergeValues {
   const name = input.candidateName.trim();
   return {
@@ -23,6 +25,7 @@ export function mergeValues(input: {
     job_title: input.jobTitle,
     company_name: input.companyName,
     stage_name: input.stageName ?? "",
+    privacy_notice_url: input.privacyNoticeUrl ?? "",
   };
 }
 

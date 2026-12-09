@@ -123,6 +123,8 @@ Stage scheduling settings live under each job. Automatic link delivery and remin
 
 With SMTP configured, admins can email team invites and password reset links. They can manage candidate email templates under **Admin → Email delivery**; recruiters can send a template from a candidate profile. Sent messages appear in the candidate timeline. If SMTP is unavailable, admins still receive a copyable invite or reset link.
 
+**What is sent out of the box.** One email: an application-received confirmation to the applicant, right after they apply on the careers page (once per application, and at most one per candidate per hour). It is on by default, can be turned off or overridden per job under **Admin → Email delivery**, and its wording is an ordinary template you can edit. It is never sent for imported or manually added candidates or API-created applications, and without SMTP it is recorded as skipped on the candidate timeline while the application still succeeds. Stage emails only go out if you attach a template to a stage.
+
 Run `pnpm calendar:sync` regularly to pull Google Calendar edits, cancellations, and RSVP changes into PennyATS. Google API credentials and each interviewer's calendar connection are required for live calendar features. Recruiters can also refresh a linked interview from its candidate profile.
 
 ## API and webhooks
