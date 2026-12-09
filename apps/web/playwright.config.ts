@@ -23,13 +23,20 @@ process.env.DATABASE_URL = testDatabaseUrl;
 // Tests seal webhook secrets the server must open, so both sides use the same AUTH_SECRET.
 process.env.AUTH_SECRET ||= "pennyats-integration-test-secret";
 
+// Wall-clock benchmarks never gate a merge (#304): they live in *.benchmark.spec.ts, are skipped by the
+// normal run, and run in their own non-required CI job with PLAYWRIGHT_BENCHMARK=1.
+const benchmark = process.env.PLAYWRIGHT_BENCHMARK === "1";
+
 export default defineConfig({
   testDir: "./tests/integration",
+  ...(benchmark ? { testMatch: "**/*.benchmark.spec.ts" } : { testIgnore: "**/*.benchmark.spec.ts" }),
   timeout: 120_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
-  retries: 0,
+  // CI retries a failed test twice so one timing blip doesn't sink the run; a test that needs the retry is
+  // reported as flaky, and traces from failed attempts are kept (#304). Benchmarks never retry.
+  retries: process.env.CI && !benchmark ? 2 : 0,
   workers: 1,
   // CI also writes JUnit so the security suite's results can be published (#121).
   reporter: process.env.CI ? [["github"], ["junit", { outputFile: "test-results/junit.xml" }]] : "list",

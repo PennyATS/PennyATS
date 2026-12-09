@@ -25,7 +25,7 @@ async function signIn(browser: Browser, email: string, viewport = { width: 1440,
 
 /** Palette search only — page-level comboboxes (Period/Department/Location) also match role=combobox. */
 function paletteSearch(page: Page) {
-  return page.getByRole("combobox", { name: "Search jobs, pages, and actions" });
+  return page.getByRole("combobox", { name: /^Search (candidates, )?jobs, pages, and actions$/ });
 }
 
 async function openPalette(page: Page) {
