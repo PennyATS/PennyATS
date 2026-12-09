@@ -1,8 +1,8 @@
 name: CI
 
 # Pre-launch CI split (#295, #301): every PR runs the fast gate (typecheck / test / build).
-# Deep jobs (Docker, demo, one-click image, full Playwright) run nightly, on demand,
-# or on ready PRs labelled run-deep-ci or run-integration — not on every push to main.
+# Deep jobs (Docker, demo, one-click image) run nightly, on demand, or on ready PRs labelled run-deep-ci.
+# The browser/database suite also runs on every ready (non-draft), non-docs-only PR (#241).
 on:
   push:
     branches: [main]
@@ -247,16 +247,37 @@ jobs:
         if: failure()
         run: docker logs app || true
 
+  changes:
+    name: Detect code changes
+    # Docs-only PRs skip the browser suite (#241); everything else runs it once the PR is ready for review.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api "repos/$GH_REPO/pulls/$PR/files" --paginate --jq '.[].filename')
+          if printf '%s
+' "$files" | grep -qvE '(^docs/|\.md$|^LICENSE)'; then echo code=true >> "$GITHUB_OUTPUT"; else echo code=false >> "$GITHUB_OUTPUT"; fi
+
   integration:
     name: Browser and database integration
     # Deep suite (#241, #295, #301): nightly, on demand, or ready PRs labelled
     # run-integration / run-deep-ci. Not on every push to main. Drafts skip (#289).
     # A skipped job counts as passing.
+    needs: changes
     if: >-
-      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
-        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
-         contains(github.event.pull_request.labels.*.name, 'run-integration')))
+      always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.changes.outputs.code == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     services:

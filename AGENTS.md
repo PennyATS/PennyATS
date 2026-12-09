@@ -32,7 +32,7 @@ The owner does not review code, so the safeguards are the fast gate, your own re
 
 ### Deep CI (not every PR)
 
-Docker Compose, demo smoke, one-click deploy smoke, backup restore, and the full browser/database integration suite run **nightly**, on `workflow_dispatch`, or on ready (non-draft) PRs labelled `run-deep-ci` or `run-integration` (#241, #289, #295, #301). They do **not** run on ordinary PRs and do **not** run on every push to `main`. CodeQL stays on every PR because it is a required check on `main`.
+The browser/database integration suite runs on every ready (non-draft), non-docs-only PR, nightly, and on `workflow_dispatch` (#241). Docker Compose, demo smoke, one-click deploy smoke, and backup restore run **nightly**, on `workflow_dispatch`, or on ready PRs labelled `run-deep-ci` (#289, #295, #301). None run on drafts or on every push to `main`. CodeQL stays on every PR because it is a required check on `main`.
 
 - **Do not auto-add** `run-integration` or `run-deep-ci`. Default is the fast gate plus nightly. Labelling re-burns the deep suite and often fails for unrelated flakes (#298 on #253).
 - Add a deep label only when a human explicitly asks, or when Nightwatch / a fixer is deliberately re-running coverage. Topic alone (auth, pipeline, apply, etc.) is **not** enough to self-label.
