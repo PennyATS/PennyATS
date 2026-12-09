@@ -12,6 +12,7 @@ import { createRateLimiter } from "@/lib/rate-limit";
 import { DEMO_LIMITS, isDemoMode } from "@/lib/demo";
 import { clientIp } from "@/lib/request";
 import { parseCandidate } from "@/lib/validation";
+import { careersSource } from "@/lib/careers-source";
 import { sendStageEntryEmail } from "@/lib/candidate-email";
 import { recordCareersFunnelEvent } from "@/lib/careers-funnel";
 import { recordResumeFingerprint, recordSubmissionEvent, scheduleIntegrityCheck } from "@/lib/integrity";
@@ -61,7 +62,7 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     const result = await db().transaction(async (tx) => {
       const added = await addApplication(tx, {
         jobId: job.id,
-        candidate: { ...parsed.value, source: "Careers page" },
+        candidate: { ...parsed.value, source: careersSource(typeof form.get("source") === "string" ? (form.get("source") as string) : null) },
         resume,
         consentedAt: privacy.requireConsent && consented ? new Date() : undefined,
         actorId: null,

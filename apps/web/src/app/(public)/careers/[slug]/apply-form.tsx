@@ -11,12 +11,14 @@ export function ApplyForm({
   notice,
   maxResume,
   jobId,
+  source,
   eeoEnabled,
 }: {
   action: FormAction;
   notice: Notice;
   maxResume: string;
   jobId: string;
+  source: string | null;
   eeoEnabled: boolean;
 }) {
   const [state, formAction] = useActionState(action, undefined);
@@ -121,6 +123,8 @@ export function ApplyForm({
           />
         </div>
       </fieldset>
+
+      {source && <input type="hidden" name="source" value={source} />}
 
       {/* Honeypot for bots. Hidden from people and screen readers. */}
       <div aria-hidden="true" className="careers-honeypot">
