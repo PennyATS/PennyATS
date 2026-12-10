@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import "./globals.css";
 import { BRAND } from "@/lib/brand";
@@ -7,6 +7,14 @@ import { DemoBanner } from "@/components/demo-banner";
 export const metadata: Metadata = {
   title: BRAND.name,
   description: BRAND.tagline,
+};
+
+// minimumScale 1 stops phones zooming out past the screen width. Zooming in stays fully available.
+// Without it, one element wider than the screen lets the page shrink and the layout falls apart (#336).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  minimumScale: 1,
 };
 
 // Apply the saved preference before the browser paints the body.
