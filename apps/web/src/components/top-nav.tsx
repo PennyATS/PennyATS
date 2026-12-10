@@ -436,7 +436,7 @@ export function TopNav({ user, notifications }: { user: Pick<SessionUser, "name"
             <Icon name="menu" className="size-5" />
             <span aria-hidden="true" data-avatar-color={user.avatarColor} className="avatar-initials flex size-7 items-center justify-center rounded-full text-[10px] font-bold">{initials}</span>
           </summary>
-          <nav aria-label="Mobile navigation" className="absolute left-0 right-0 top-full max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[#275343] bg-[#123a2e] p-3 shadow-xl">
+          <nav aria-label="Mobile navigation" className="absolute left-0 right-0 top-full hidden max-h-[calc(100dvh-3.5rem)] group-open:block overflow-y-auto border-t border-[#275343] bg-[#123a2e] p-3 shadow-xl">
             <button
               type="button"
               onClick={openCommandPalette}
