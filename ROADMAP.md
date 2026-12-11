@@ -184,3 +184,8 @@ Parent: [#249](https://github.com/PennyATS/PennyATS/issues/249), under the umbre
 ## Ranked candidate search (#250)
 
 - [#250](https://github.com/PennyATS/PennyATS/issues/250): Phase 1 lexical relevance, explanations, sort control, REST/MCP parity and GIN-indexed search columns are implemented in [#287](https://github.com/PennyATS/PennyATS/pull/287). The original branch passed restricted-role integration and measured 266.7 ms median for the 10,000-candidate search in on-demand CI. See the PR for verification after rebasing. Phase 2 optional embeddings remains planned in a separate PR. No AI provider or pgvector is required for Phase 1.
+
+## Talent pool rediscovery (#251)
+
+- [#251](https://github.com/PennyATS/PennyATS/issues/251): Phase 1 deterministic talent pool rediscovery (no AI key required) reuses #250's GIN-indexed `search_vector` columns and adds per-job dismissals with RLS ([#259](https://github.com/PennyATS/PennyATS/issues/259), [#356](https://github.com/PennyATS/PennyATS/pull/356)), the Suspense-streamed **"Past candidates who may fit"** panel on the job page with URL filters, Silver medalists, idempotent Add/Dismiss/Undo, and bulk confirm ([#257](https://github.com/PennyATS/PennyATS/issues/257), [#363](https://github.com/PennyATS/PennyATS/pull/363)), read-only `GET /api/v1/jobs/{id}/rediscovery` and `suggest_past_candidates` MCP tool ([#256](https://github.com/PennyATS/PennyATS/issues/256), [#364](https://github.com/PennyATS/PennyATS/pull/364)), and the 10,000-candidate performance benchmark and compliance notes ([#258](https://github.com/PennyATS/PennyATS/issues/258)).
+- [#365](https://github.com/PennyATS/PennyATS/issues/365): Phase 2 optional AI re-ranking with grounded excerpts behind `getAiFor` remains **planned**.
