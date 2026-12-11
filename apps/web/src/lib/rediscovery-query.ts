@@ -4,18 +4,18 @@
  * need a database (term extraction, silver medalist, reason wording) live in `rediscovery.ts`.
  *
  * Who can appear: someone with an application on a different job the viewer can see, no application
- * on this job, never hired, consent recorded when the workspace requires it, not dismissed for this job, and applied within the
- * window. Visibility is enforced here (`visibleJobIds`) and again by row-level security (#119).
+ * on this job, never hired, recorded consent, no dismissal for this job, and an application within
+ * the window. Visibility is enforced by `visibleJobIds`, `can`, and row-level security (#119).
  * Nothing here reads EEO data, and no numeric score leaves this module.
  */
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import { applications, jobs, rediscoveryDismissals, scorecards, stages } from "@pennyats/db";
+import { applications, jobs, rediscoveryDismissals, stages } from "@pennyats/db";
 import type { SessionUser } from "./auth";
 import { db } from "./db";
-import { visibleJobIds } from "./hiring";
+import { canSeeCandidate, visibleJobIds } from "./hiring";
 import { can } from "./permissions";
 import { RECOMMENDATION_LABELS, type Recommendation } from "./scorecards";
-import { getPrivacySettings } from "./privacy";
+import { rediscoveryEligibility, rediscoveryReadScope, rediscoveryUuidList as uuidList } from "./rediscovery-eligibility";
 import {
   DEFAULT_WINDOW_MONTHS,
   buildReasons,
@@ -55,11 +55,9 @@ export type RediscoveryCandidate = {
   reasons: Reason[];
 };
 
-/** The exact expression the GIN index (migration 0036) is built on. Keep the two in step. */
-const searchVector = sql`to_tsvector('english', pennyats_candidate_search_text(c.resume_text, c.tags))`;
+// Checkpoint only. Switch matching and ranking to #250's shared indexed vector before shipping.
+const searchVector = sql`to_tsvector('english', coalesce(c.resume_text, '') || ' ' || coalesce(array_to_string(c.tags, ' '), ''))`;
 
-/** `a, b, c` as separately bound uuid params; arrays do not bind reliably inside raw sql templates. */
-const uuidList = (ids: readonly string[]) => sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
 const textArray = (items: readonly string[]) => sql`array[${sql.join(items.map((t) => sql`${t}`), sql`, `)}]::text[]`;
 
 function clampWindow(months: number | undefined): number {
@@ -100,14 +98,11 @@ export async function findRediscoveryCandidates(opts: {
   const query = toWebSearchQuery(terms);
   if (!query) return [];
 
-  const visible = await visibleJobIds(user);
-  if (visible !== null && visible.length === 0) return [];
+  const visible = rediscoveryReadScope(user, job.id, await visibleJobIds(user));
+  if (visible === false || visible?.length === 0) return [];
 
-  // Consent is only recorded when the workspace's privacy notice requires it; then it is required here too.
-  const { requireConsent } = await getPrivacySettings();
   const months = clampWindow(filters.windowMonths);
   const since = new Date(now.getTime() - months * 30 * 24 * 60 * 60 * 1000);
-  const visibleSql = visible === null ? sql`true` : sql`pa.job_id in (${uuidList(visible)})`;
 
   const pool = await db().execute<MatchRow>(sql`
     select c.id, c.full_name, c.email, c.source, c.tags,
@@ -115,21 +110,9 @@ export async function findRediscoveryCandidates(opts: {
       ts_rank_cd(${searchVector}, websearch_to_tsquery('english', ${query})) as rank
     from candidates c
     where ${searchVector} @@ websearch_to_tsquery('english', ${query})
-      ${requireConsent ? sql`and c.consented_at is not null` : sql``}
+      and ${rediscoveryEligibility({ jobId: job.id, visible, since, priorJobId: filters.priorJobId, stage: filters.stage })}
       ${filters.source ? sql`and lower(c.source) = ${filters.source.toLowerCase()}` : sql``}
       ${filters.tag ? sql`and exists (select 1 from unnest(c.tags) t(v) where lower(t.v) = ${filters.tag.toLowerCase()})` : sql``}
-      and exists (
-        select 1 from applications pa
-        left join stages ps on ps.id = pa.stage_id
-        where pa.candidate_id = c.id
-          and pa.job_id <> ${job.id}
-          and pa.applied_at >= ${since.toISOString()}::timestamptz
-          and ${visibleSql}
-          ${filters.priorJobId ? sql`and pa.job_id = ${filters.priorJobId}` : sql``}
-          ${filters.stage ? sql`and lower(ps.name) = ${filters.stage.toLowerCase()}` : sql``}
-      )
-      and not exists (select 1 from applications a where a.candidate_id = c.id and (a.job_id = ${job.id} or a.status = 'hired'))
-      and not exists (select 1 from rediscovery_dismissals d where d.candidate_id = c.id and d.job_id = ${job.id})
     order by rank desc, c.id
     limit ${POOL_SIZE}
   `);
@@ -201,7 +184,7 @@ async function loadPriorApplications(
   user: SessionUser,
   candidateIds: string[],
   thisJobId: string,
-  visible: string[] | null,
+  visible: readonly string[] | null,
 ): Promise<Map<string, PriorRow[]>> {
   const rows = await db()
     .select({
@@ -213,7 +196,6 @@ async function loadPriorApplications(
       stageName: stages.name,
       rejectionReason: applications.rejectionReason,
       appliedAt: applications.appliedAt,
-      hasScorecard: sql<boolean>`exists (select 1 from ${scorecards} s where s.application_id = ${applications.id})`,
     })
     .from(applications)
     .innerJoin(jobs, eq(jobs.id, applications.jobId))
@@ -225,7 +207,7 @@ async function loadPriorApplications(
         visible === null ? undefined : inArray(applications.jobId, visible),
       ),
     )
-    .orderBy(desc(applications.appliedAt));
+    .orderBy(desc(applications.appliedAt), applications.id);
 
   // Latest scorecard recommendation per application, only where the viewer may read all scorecards.
   const readable = rows.filter((r) => can(user, "scorecards.view_all", { jobId: r.jobId })).map((r) => r.applicationId);
@@ -234,7 +216,7 @@ async function loadPriorApplications(
     const latest = await db().execute<{ application_id: string; recommendation: string }>(sql`
       select distinct on (application_id) application_id, recommendation::text as recommendation
       from scorecards where application_id in (${uuidList(readable)})
-      order by application_id, updated_at desc
+      order by application_id, updated_at desc, id
     `);
     for (const r of latest) recs.set(r.application_id, RECOMMENDATION_LABELS[r.recommendation as Recommendation] ?? r.recommendation);
   }
@@ -250,7 +232,7 @@ async function loadPriorApplications(
         status: r.status,
         stageName: r.stageName,
         rejectionReason: r.rejectionReason,
-        hasScorecard: r.hasScorecard,
+        hasScorecard: recs.has(r.applicationId),
         appliedAt: r.appliedAt,
       },
     });
@@ -259,14 +241,26 @@ async function loadPriorApplications(
   return byCandidate;
 }
 
+async function canChangeDismissal(user: SessionUser, jobId: string, candidateId: string): Promise<boolean> {
+  if (!can(user, "applications.move", { jobId })) return false;
+  const visible = await visibleJobIds(user);
+  if (rediscoveryReadScope(user, jobId, visible) === false) return false;
+  return canSeeCandidate(user, candidateId);
+}
+
 /** Hide a past applicant from this job's suggestions. Safe to repeat. */
-export async function dismissCandidate(jobId: string, candidateId: string, userId: string): Promise<void> {
-  await db().insert(rediscoveryDismissals).values({ jobId, candidateId, dismissedBy: userId }).onConflictDoNothing();
+export async function dismissCandidate(user: SessionUser, jobId: string, candidateId: string): Promise<boolean> {
+  if (!(await canChangeDismissal(user, jobId, candidateId))) return false;
+  await db().insert(rediscoveryDismissals).values({ jobId, candidateId, dismissedBy: user.id })
+    .onConflictDoNothing({ target: [rediscoveryDismissals.jobId, rediscoveryDismissals.candidateId] });
+  return true;
 }
 
 /** Bring a dismissed applicant back. Safe to repeat. */
-export async function undismissCandidate(jobId: string, candidateId: string): Promise<void> {
+export async function undismissCandidate(user: SessionUser, jobId: string, candidateId: string): Promise<boolean> {
+  if (!(await canChangeDismissal(user, jobId, candidateId))) return false;
   await db()
     .delete(rediscoveryDismissals)
     .where(and(eq(rediscoveryDismissals.jobId, jobId), eq(rediscoveryDismissals.candidateId, candidateId)));
+  return true;
 }

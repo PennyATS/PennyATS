@@ -5,9 +5,41 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
-import { applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, rediscoveryDismissals, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
+
+test("rediscovery dismissals enforce job and candidate visibility and write permission", async () => {
+  const reader = { actorId: people.interviewer.id, flags: INTERVIEWER };
+  const writer = { ...reader, flags: ["move_applications"] };
+  const [own] = await db.select({ candidateId: applications.candidateId }).from(applications).where(eq(applications.id, theirApp));
+  const [hidden] = await db.insert(rediscoveryDismissals)
+    .values({ jobId: otherJob, candidateId: otherCandidate }).returning({ id: rediscoveryDismissals.id });
+  const [ownJobHiddenCandidate] = await db.insert(rediscoveryDismissals)
+    .values({ jobId: theirJob, candidateId: otherCandidate }).returning({ id: rediscoveryDismissals.id });
+  const insert = (sql: postgres.TransactionSql) => sql`
+    insert into rediscovery_dismissals (job_id, candidate_id, dismissed_by)
+    values (${theirJob}, ${own.candidateId}, ${writer.actorId})
+    on conflict (job_id, candidate_id) do nothing
+  `;
+  try {
+    expect(await as(writer, (sql) => sql`select id from rediscovery_dismissals where id in (${hidden.id}, ${ownJobHiddenCandidate.id})`)).toHaveLength(0);
+    expect((await as(writer, (sql) => sql`delete from rediscovery_dismissals where id in (${hidden.id}, ${ownJobHiddenCandidate.id})`)).count).toBe(0);
+    await expect(as(reader, insert)).rejects.toThrow(/row-level security/);
+    await expect(as(writer, (sql) => sql`
+      insert into rediscovery_dismissals (job_id, candidate_id, dismissed_by)
+      values (${theirJob}, ${own.candidateId}, ${people.admin.id})
+    `)).rejects.toThrow(/row-level security/);
+    expect((await as(writer, insert)).count).toBe(1);
+    expect((await as(writer, insert)).count).toBe(0);
+    expect(await as(reader, (sql) => sql`select id from rediscovery_dismissals where job_id = ${theirJob} and candidate_id = ${own.candidateId}`)).toHaveLength(1);
+    expect((await as(reader, (sql) => sql`delete from rediscovery_dismissals where job_id = ${theirJob} and candidate_id = ${own.candidateId}`)).count).toBe(0);
+    expect((await as(writer, (sql) => sql`delete from rediscovery_dismissals where job_id = ${theirJob} and candidate_id = ${own.candidateId}`)).count).toBe(1);
+  } finally {
+    await db.delete(rediscoveryDismissals).where(inArray(rediscoveryDismissals.id, [hidden.id, ownJobHiddenCandidate.id]));
+    await db.delete(rediscoveryDismissals).where(and(eq(rediscoveryDismissals.jobId, theirJob), eq(rediscoveryDismissals.candidateId, own.candidateId)));
+  }
+});
 
 test.describe.configure({ mode: "serial" });
 

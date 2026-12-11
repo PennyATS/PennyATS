@@ -1,6 +1,7 @@
 import {
   pgTable,
   pgEnum,
+  pgPolicy,
   uuid,
   text,
   timestamp,
@@ -300,6 +301,16 @@ export const jobTeam = pgTable(
   (t) => [primaryKey({ columns: [t.jobId, t.userId] }), index("job_team_user_idx").on(t.userId)],
 );
 
+const rediscoveryDismissalVisible = sql`pennyats_can_see_job(job_id) AND pennyats_can_see_candidate(candidate_id)`;
+const rediscoveryDismissalWritable = sql`
+  ${rediscoveryDismissalVisible}
+  AND (
+    pennyats_is_system()
+    OR pennyats_flag('move_applications')
+    OR pennyats_team_role(job_id) IN ('hiring_manager', 'recruiter', 'coordinator')
+  )
+`;
+
 /** Past applicants a person dismissed from one job's "Past candidates who may fit" panel (#251). */
 export const rediscoveryDismissals = pgTable(
   "rediscovery_dismissals",
@@ -317,8 +328,14 @@ export const rediscoveryDismissals = pgTable(
   (t) => [
     uniqueIndex("rediscovery_dismissals_job_candidate_idx").on(t.jobId, t.candidateId),
     index("rediscovery_dismissals_candidate_idx").on(t.candidateId),
+    pgPolicy("rediscovery_dismissals_select", { for: "select", using: rediscoveryDismissalVisible }),
+    pgPolicy("rediscovery_dismissals_insert", {
+      for: "insert",
+      withCheck: sql`${rediscoveryDismissalWritable} AND (pennyats_is_system() OR dismissed_by = pennyats_actor())`,
+    }),
+    pgPolicy("rediscovery_dismissals_delete", { for: "delete", using: rediscoveryDismissalWritable }),
   ],
-);
+).enableRLS();
 
 /* ---------- Candidates and applications ---------- */
 
