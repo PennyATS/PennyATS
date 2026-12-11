@@ -17,7 +17,7 @@ type Tx = postgres.TransactionSql;
 export function createRlsDb(url: string, settings: () => RlsSettings) {
   const pool = postgres(url, { max: 10 });
   const prime = (tx: Tx, s: RlsSettings) =>
-    tx`select set_config('pennyats.actor_id', ${s.actorId ?? ""}, true), set_config('pennyats.flags', ${s.flags.join(",")}, true)`;
+    tx`select set_config('pennyats.actor_id', ${s.actorId ?? ""}, true), set_config('pennyats.flags', ${s.flags.join(",")}, true), set_config('pennyats.agency_recruiter_id', '', true)`;
 
   // The subset of the postgres-js client that drizzle's postgres-js driver uses.
   const client = {
@@ -44,6 +44,7 @@ export function createRlsDb(url: string, settings: () => RlsSettings) {
         return cb(tx);
       });
     },
+    end: () => pool.end(),
   };
   return drizzle(client as unknown as postgres.Sql, { schema });
 }
