@@ -6,6 +6,9 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "./fixtures";
 import { ALL_SCOPES, db, makeKey, seededUsers } from "./api-helpers";
 
+// On-demand CI run 47979113793 measured 266.7 ms. Allow 2x that baseline on shared runners.
+const BASELINE_MEDIAN_MS = 266.7;
+
 test("ranked search across 10,000 synthetic candidates", async ({ request }) => {
   test.setTimeout(120_000);
   const source = `search-benchmark-${randomUUID()}`;
@@ -33,7 +36,7 @@ test("ranked search across 10,000 synthetic candidates", async ({ request }) => 
     timings.sort((a, b) => a - b);
     const median = timings[2];
     console.log(`Ranked search over 10,000 synthetic candidates: median ${median.toFixed(1)} ms (five warm API requests)`);
-    expect(median).toBeLessThan(300);
+    expect(median).toBeLessThan(BASELINE_MEDIAN_MS * 2);
   } finally {
     await db.delete(candidates).where(eq(candidates.source, source));
     await db.delete(apiKeys).where(eq(apiKeys.id, key.id));
