@@ -6,6 +6,7 @@ import {
   agencyJobAssignments,
   agencyRecruiters,
   agencySessions,
+  hashPassword,
   jobs,
   settings,
 } from "@pennyats/db";
@@ -623,6 +624,7 @@ export async function createAgencyApiKeyAdmin(
   }
 
   const generated = generateAgencyApiKey();
+  const keyHash = await hashPassword(generated.key);
   const [created] = await asSystem(() =>
     db()
       .insert(agencyApiKeys)
@@ -630,7 +632,7 @@ export async function createAgencyApiKeyAdmin(
         recruiterId,
         name,
         prefix: generated.prefix,
-        keyHash: generated.hash,
+        keyHash,
         expiresAt,
         createdBy: actor.actorId,
       })

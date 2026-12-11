@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 export const DEFAULT_AGENCY_OWNERSHIP_DAYS = 90;
 export const MIN_AGENCY_OWNERSHIP_DAYS = 1;
@@ -140,15 +140,11 @@ export function parseAgencyPortalSettings(raw: unknown): { ownershipDays: number
   return { ownershipDays: DEFAULT_AGENCY_OWNERSHIP_DAYS };
 }
 
-export function generateAgencyApiKey(): { key: string; prefix: string; hash: string } {
+export function generateAgencyApiKey(): { key: string; prefix: string } {
   const prefix = randomBytes(4).toString("hex");
   const secret = randomBytes(32).toString("base64url");
   const key = `pata_${prefix}_${secret}`;
-  return { key, prefix, hash: hashAgencyApiKey(key) };
-}
-
-export function hashAgencyApiKey(key: string): string {
-  return createHash("sha256").update(key).digest("hex");
+  return { key, prefix };
 }
 
 export function parseAgencyApiKey(key: string): { prefix: string } | null {

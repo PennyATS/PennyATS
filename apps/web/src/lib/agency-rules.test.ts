@@ -5,7 +5,6 @@ import {
   agencyKeyUsable,
   DEFAULT_AGENCY_OWNERSHIP_DAYS,
   generateAgencyApiKey,
-  hashAgencyApiKey,
   parseAgencyApiKey,
   parseAgencyPortalSettings,
   validateAgencyFee,
@@ -82,11 +81,10 @@ test("ownership duration defaults to 90 days and requires a positive integer", (
 });
 
 test("agency API keys use pata_ prefix and are never parsed as employee pats_ keys", () => {
-  const { key, prefix, hash } = generateAgencyApiKey();
+  const { key, prefix } = generateAgencyApiKey();
   assert.match(key, /^pata_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/);
   assert.equal(parseAgencyApiKey(key)?.prefix, prefix);
   assert.equal(parseApiKey(key), null);
-  assert.equal(hash, hashAgencyApiKey(key));
   assert.equal(agencyKeyLabel(prefix), `pata_${prefix}_…`);
   assert.equal(agencyKeyUsable({ revokedAt: null, expiresAt: null }), "ok");
   assert.equal(agencyKeyUsable({ revokedAt: new Date(), expiresAt: null }), "revoked");

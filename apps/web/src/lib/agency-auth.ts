@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -13,7 +12,7 @@ import {
   verifyPassword,
 } from "@pennyats/db";
 import { hashToken, newToken, secureCookie } from "./auth";
-import { agencyKeyUsable, hashAgencyApiKey, parseAgencyApiKey } from "./agency-rules";
+import { agencyKeyUsable, parseAgencyApiKey } from "./agency-rules";
 import { recordAgencyAudit } from "./agency-audit";
 import { db } from "./db";
 import { asSystem } from "./db-context";
@@ -345,7 +344,6 @@ export type AgencyApiKeyLookup =
 export async function lookupAgencyApiKey(token: string, now: Date = new Date()): Promise<AgencyApiKeyLookup> {
   const parsed = parseAgencyApiKey(token);
   if (!parsed) return { ok: false, reason: "malformed" };
-  const hash = hashAgencyApiKey(token);
 
   const [row] = await asSystem(() =>
     db()
@@ -377,10 +375,12 @@ export async function lookupAgencyApiKey(token: string, now: Date = new Date()):
       .where(eq(agencyApiKeys.prefix, parsed.prefix)),
   );
 
-  if (!row) return { ok: false, reason: "unknown" };
-  const a = Buffer.from(row.key.keyHash);
-  const b = Buffer.from(hash);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, reason: "unknown" };
+  if (!row) {
+    await verifyPassword(token, DUMMY_HASH);
+    return { ok: false, reason: "unknown" };
+  }
+  const valid = await verifyPassword(token, row.key.keyHash);
+  if (!valid) return { ok: false, reason: "unknown" };
 
   const usable = agencyKeyUsable(row.key, now);
   if (usable !== "ok") {
