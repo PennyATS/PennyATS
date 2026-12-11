@@ -310,6 +310,15 @@ export const candidates = pgTable(
      */
     resumeScanStatus: text("resume_scan_status"),
     resumeScannedAt: timestamp("resume_scanned_at", { withTimezone: true }),
+    /**
+     * Local resume text parsing outcome for the current resume (#315):
+     * pending, parsed, unparsed (e.g. scanned PDF with no text layer), failed, or skipped (held by scan).
+     * Null means no resume or a legacy upload from before parsing existed.
+     */
+    resumeParseStatus: text("resume_parse_status"),
+    /** Short machine code explaining why parsing did not produce text (never raw bytes or stack traces). */
+    resumeParseError: text("resume_parse_error"),
+    resumeParsedAt: timestamp("resume_parsed_at", { withTimezone: true }),
     /** When the candidate agreed to the privacy notice on the apply form, if one was required. */
     consentedAt: timestamp("consented_at", { withTimezone: true }),
     resumeText: text("resume_text"),
@@ -321,6 +330,10 @@ export const candidates = pgTable(
     check(
       "candidates_resume_scan_status_check",
       sql`${t.resumeScanStatus} is null or ${t.resumeScanStatus} in ('clean', 'quarantined', 'failed', 'skipped')`,
+    ),
+    check(
+      "candidates_resume_parse_status_check",
+      sql`${t.resumeParseStatus} is null or ${t.resumeParseStatus} in ('pending', 'parsed', 'unparsed', 'failed', 'skipped')`,
     ),
   ],
 );
