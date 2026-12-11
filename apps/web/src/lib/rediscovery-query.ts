@@ -115,6 +115,25 @@ export function buildRediscoveryPoolQuery(opts: {
   const canReadPhoneScreens = phoneScreenJobs === null || phoneScreenJobs.length > 0;
   const psVisible = phoneScreenVisibility(phoneScreenJobs);
 
+  if (!canReadNotes && !canReadPhoneScreens) {
+    return sql`
+      select c.id, c.full_name, c.email, c.source, c.tags,
+        array(
+          select t from unnest(${textArray(terms)}) t
+          where c.search_vector @@ phraseto_tsquery('simple', t)
+        ) as matched,
+        ts_rank_cd(c.search_vector, websearch_to_tsquery('simple', ${query})) as rank
+      from candidates c
+      where c.search_vector @@ websearch_to_tsquery('simple', ${query})
+        and ${rediscoveryEligibility({ jobId, visible, since, priorJobId: filters.priorJobId, stage: filters.stage })}
+        ${filters.source ? sql`and lower(c.source) = ${filters.source.toLowerCase()}` : sql``}
+        ${filters.tag ? sql`and exists (select 1 from unnest(c.tags) t(v) where lower(t.v) = ${filters.tag.toLowerCase()})` : sql``}
+        ${filters.location ? sql`and c.location ilike ${likePattern(filters.location)}` : sql``}
+      order by rank desc, c.id
+      limit ${POOL_SIZE}
+    `;
+  }
+
   return sql`
     with matched_ids as (
       select c.id
@@ -225,6 +244,32 @@ export async function findRediscoveryCandidates(opts: {
   const canReadPhoneScreens = phoneScreenJobs === null || phoneScreenJobs.length > 0;
   const psVisible = phoneScreenVisibility(phoneScreenJobs);
 
+  // Mirror #250's probe pattern: skip note/phone-screen branches and correlated subplans when
+  // no authorized note matches the job's terms, avoiding extra scans under RLS.
+  const [hasNoteHits, hasPhoneScreenHits] = await Promise.all([
+    canReadNotes
+      ? db()
+          .execute<{ x: number }>(sql`
+            select 1 as x from notes n
+            where n.search_vector @@ websearch_to_tsquery('simple', ${query})
+            limit 1
+          `)
+          .then((r) => r.length > 0)
+      : Promise.resolve(false),
+    canReadPhoneScreens
+      ? db()
+          .execute<{ x: number }>(sql`
+            select 1 as x from application_notes an
+            join applications ana on ana.id = an.application_id
+            where an.search_vector @@ websearch_to_tsquery('simple', ${query})
+              and ana.job_id <> ${job.id}
+              and ${psVisible}
+            limit 1
+          `)
+          .then((r) => r.length > 0)
+      : Promise.resolve(false),
+  ]);
+
   const months = clampWindow(filters.windowMonths);
   const since = new Date(now.getTime() - months * 30 * 24 * 60 * 60 * 1000);
 
@@ -235,8 +280,8 @@ export async function findRediscoveryCandidates(opts: {
     visible,
     since,
     filters,
-    canReadNotes,
-    phoneScreenJobs,
+    canReadNotes: hasNoteHits,
+    phoneScreenJobs: hasPhoneScreenHits ? phoneScreenJobs : [],
   }));
   if (pool.length === 0) return [];
 
@@ -276,7 +321,7 @@ export async function findRediscoveryCandidates(opts: {
           'MaxFragments=2, MinWords=6, MaxWords=16, StartSel="", StopSel=""')
         else null
       end as resume_snippet,
-      ${canReadNotes ? sql`(
+      ${hasNoteHits ? sql`(
         select ts_headline('simple', n.body, websearch_to_tsquery('simple', ${query}),
           'MaxFragments=1, MinWords=6, MaxWords=16, StartSel="", StopSel=""')
         from notes n
@@ -284,7 +329,7 @@ export async function findRediscoveryCandidates(opts: {
         order by ts_rank_cd(n.search_vector, websearch_to_tsquery('simple', ${query})) desc, n.id
         limit 1
       )` : sql`null::text`} as note_snippet,
-      ${canReadPhoneScreens ? sql`(
+      ${hasPhoneScreenHits ? sql`(
         select ts_headline('simple', an.body, websearch_to_tsquery('simple', ${query}),
           'MaxFragments=1, MinWords=6, MaxWords=16, StartSel="", StopSel=""')
         from application_notes an

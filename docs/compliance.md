@@ -10,6 +10,7 @@ PennyATS is self-hosted software with privacy and recordkeeping tools. It is not
 | Retention | [Eligibility rule and purge](../apps/web/src/lib/privacy.ts), [retention setting](../apps/web/src/lib/privacy-rules.ts), [scheduler instructions](deploy.md#retention-scheduling) | Set a lawful period and schedule/monitor `pnpm privacy:purge`. The default is no period; active and hired applications are excluded from this purge. |
 | Access/deletion request tracking | [Request ledger schema](../packages/db/src/schema.ts), [request page](../apps/web/src/app/(app)/compliance/requests/page.tsx), [server actions](../apps/web/src/app/(app)/compliance/requests/actions.ts), [integration test](../apps/web/tests/integration/compliance.spec.ts) | At `/compliance/requests`, record the candidate ID, request type, and a due date you calculate. Verify identity, assess exceptions, send the response, and mark the outcome. The page does not calculate statutory deadlines or send responses. Completing a deletion request requires the candidate record to be gone. The ledger keeps status and dates but clears its candidate link on deletion. |
 | Activity and audit evidence | [Hiring activity writes](../apps/web/src/lib/hiring.ts), [privacy audit writes](../apps/web/src/lib/privacy.ts), [API write audit](../apps/web/src/lib/api/handler.ts) | Preserve logs and response/delivery evidence under your own policy. An audit event or a completed ledger row does not prove a person received a response. |
+| Talent pool rediscovery | [Eligibility SQL](../apps/web/src/lib/rediscovery-eligibility.ts), [rediscovery query](../apps/web/src/lib/rediscovery-query.ts), [dismissals RLS](../packages/db/migrations/0043_rediscovery_dismissals.sql) | Ensure your privacy notice covers consideration for future openings before relying on `consented_at`, and review whether local hiring-automation rules apply to your workflow. |
 
 ## Voluntary demographic data
 
@@ -28,6 +29,15 @@ The [notice, export, deletion, and retention tools](#compliance-support-and-oper
 PennyATS has [AI job-description drafting and interview-feedback summarization](../apps/web/src/lib/ai-rules.ts). The [feedback prompt](../apps/web/src/lib/ai-rules.ts) instructs the model not to make or recommend a hiring decision. AI calls require a configured provider and an enabled feature, as shown in [the AI gate](../apps/web/src/lib/ai.ts). The [REST API](api.md) and [MCP server](mcp.md) can also be used in an operator's automated workflow. Whether a particular deployment or workflow is an “automated employment decision tool” is a use-specific legal determination; PennyATS does not provide a bias audit or a Local Law 144 compliance report.
 
 If a workflow is covered, the operator must address the [NYC DCWP requirements](https://www.nyc.gov/site/dca/about/automated-employment-decision-tools.page), including an independent bias audit within one year of use, public audit information, and advance candidate notices. Review the [DCWP FAQ](https://www.nyc.gov/site/dca/businesses/faq-automated-employment-decision-tools.page) before using automation for screening or decisions.
+
+## Talent pool rediscovery (#251)
+
+Phase 1 talent pool rediscovery suggests past applicants for an open job using deterministic Postgres full-text matching over records the viewer is allowed to read:
+
+- **Consent required.** Only candidates with a recorded `consented_at` timestamp qualify. Operators are responsible for ensuring their careers-page notice covers future-role consideration under applicable privacy law.
+- **Immediate removal on deletion or anonymization.** Candidate deletion cascades through applications and dismissals, and clearing `consented_at` removes a candidate from suggestions immediately (verified in the [rediscovery benchmark and privacy test](../apps/web/tests/integration/rediscovery.benchmark.spec.ts)).
+- **No EEO inputs.** Voluntary demographic data (`candidate_eeo_responses`) is never read, matched, ranked, or returned by rediscovery queries.
+- **Explainable human review only.** Suggestions show plain-language reasons (matched terms, snippets from permitted fields, prior job/stage, shared tags, and scorecard recommendation only when `scorecards.view_all` and `scorecards:read` apply). No numeric fit score is exposed, and rediscovery never automatically adds, advances, rejects, or contacts a candidate. As with other features, whether an operator's hiring process triggers Local Law 144 or similar rules remains a deployment-specific legal question.
 
 ## Health information
 
