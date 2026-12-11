@@ -230,6 +230,9 @@ export const COVERAGE: Coverage[] = [
 
 /** Tables that hold hiring data but aren't in v1 at all, with the reason. */
 export const NOT_IN_V1: Record<string, string> = {
+  agencies: "Workspace partner directory. External access is configured by the destination administrator.",
+  agency_recruiters: "External identities are provisioned locally.",
+  agency_job_assignments: "Importing hiring data must never grant a partner access to a job.",
   roles: "Workspace configuration. People carry their role as people[].role_key; custom roles (#99) are not transferred, so their members import with the 1.0 fallback in people[].role (interviewer, the least access).",
   emails: "Email history. Planned for a later minor version.",
   email_templates: "Workspace configuration, not hiring records.",

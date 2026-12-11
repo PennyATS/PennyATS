@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
-import { applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { agencies, agencyJobAssignments, agencyRecruiters, applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, createRlsDb, hires, jobTeam, listAgencyJobs, notes, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
@@ -528,4 +528,402 @@ test("custom application answers follow job visibility and cannot be rewritten b
     expect(changed).toHaveLength(0);
     await expect(as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (sql) => sql`insert into application_answers(application_id, question) values (${theirApp}, ${JSON.stringify(question)}::jsonb)`)).rejects.toThrow(/row-level security/);
   } finally { await db.delete(applicationAnswers).where(inArray(applicationAnswers.id, rows.map((r) => r.id))); }
+});
+
+test.describe("agency portal database isolation (#358)", () => {
+  const tag = randomUUID().slice(0, 8);
+  let agencyA = "";
+  let agencyB = "";
+  let agencyEmpty = "";
+  let recruiterA = "";
+  let recruiterB = "";
+  let recruiterEmpty = "";
+  let recruiterAEmail = "";
+  let sharedJob = "";
+  let privateJobA = "";
+  let privateJobB = "";
+  let unassignedJob = "";
+  let confidentialAssignedJob = "";
+  let canaryCandidate = "";
+  let canaryApp = "";
+  let canaryHire = "";
+  const createdJobs: string[] = [];
+  const createdAgencies: string[] = [];
+  let rlsDb: ReturnType<typeof createRlsDb>;
+
+  function asAgency<T>(recruiterId: string, fn: (sql: postgres.TransactionSql) => Promise<T>): Promise<T> {
+    return app.begin(async (sql) => {
+      await sql`select set_config('pennyats.actor_id', '', true), set_config('pennyats.flags', 'agency_recruiter', true), set_config('pennyats.agency_recruiter_id', ${recruiterId}, true)`;
+      return fn(sql);
+    }) as Promise<T>;
+  }
+
+  test.beforeAll(async () => {
+    rlsDb = createRlsDb(appUrl!, () => ({ actorId: null, flags: [] }));
+    const [a, b, empty] = await db
+      .insert(agencies)
+      .values([
+        { name: `Agency Alpha ${tag}`, active: true },
+        { name: `Agency Beta ${tag}`, active: true },
+        { name: `Agency Empty ${tag}`, active: true },
+      ])
+      .returning({ id: agencies.id });
+    agencyA = a.id;
+    agencyB = b.id;
+    agencyEmpty = empty.id;
+    createdAgencies.push(agencyA, agencyB, agencyEmpty);
+
+    recruiterAEmail = `recruiter-a-${tag}@agency-alpha.example.test`;
+    const [ra, rb, re] = await db
+      .insert(agencyRecruiters)
+      .values([
+        { agencyId: agencyA, email: recruiterAEmail, active: true },
+        { agencyId: agencyB, email: `recruiter-b-${tag}@agency-beta.example.test`, active: true },
+        { agencyId: agencyEmpty, email: `recruiter-empty-${tag}@agency-empty.example.test`, active: true },
+      ])
+      .returning({ id: agencyRecruiters.id });
+    recruiterA = ra.id;
+    recruiterB = rb.id;
+    recruiterEmpty = re.id;
+
+    const insertedJobs = await db
+      .insert(jobs)
+      .values([
+        {
+          title: `Agency Shared ${tag}`,
+          slug: `agency-shared-${tag}`,
+          status: "open" as const,
+          confidential: false,
+          compCurrency: "USD",
+          compMin: 180000,
+          compMax: 220000,
+          internalNotes: `CANARY_SHARED_NOTE_${tag}`,
+        },
+        {
+          title: `Agency Private A ${tag}`,
+          slug: `agency-private-a-${tag}`,
+          status: "open" as const,
+          confidential: false,
+          compCurrency: "USD",
+          compMin: 190000,
+          compMax: 240000,
+          internalNotes: `CANARY_PRIVATE_A_${tag}`,
+        },
+        {
+          title: `Agency Private B ${tag}`,
+          slug: `agency-private-b-${tag}`,
+          status: "open" as const,
+          confidential: false,
+          compCurrency: "USD",
+          compMin: 170000,
+          compMax: 210000,
+          internalNotes: `CANARY_PRIVATE_B_${tag}`,
+        },
+        {
+          title: `Agency Unassigned ${tag}`,
+          slug: `agency-unassigned-${tag}`,
+          status: "open" as const,
+          confidential: false,
+          compCurrency: "USD",
+          compMin: 200000,
+          compMax: 250000,
+          internalNotes: `CANARY_UNASSIGNED_${tag}`,
+        },
+        {
+          title: `Agency Confidential A ${tag}`,
+          slug: `agency-confidential-a-${tag}`,
+          status: "open" as const,
+          confidential: true,
+          compCurrency: "USD",
+          compMin: 300000,
+          compMax: 400000,
+          internalNotes: `CANARY_CONFIDENTIAL_${tag}`,
+        },
+      ])
+      .returning({ id: jobs.id, title: jobs.title });
+    sharedJob = insertedJobs[0].id;
+    privateJobA = insertedJobs[1].id;
+    privateJobB = insertedJobs[2].id;
+    unassignedJob = insertedJobs[3].id;
+    confidentialAssignedJob = insertedJobs[4].id;
+    createdJobs.push(...insertedJobs.map((j) => j.id));
+
+    await db.insert(agencyJobAssignments).values([
+      { agencyId: agencyA, jobId: sharedJob },
+      { agencyId: agencyA, jobId: privateJobA },
+      { agencyId: agencyA, jobId: confidentialAssignedJob },
+      { agencyId: agencyB, jobId: sharedJob },
+      { agencyId: agencyB, jobId: privateJobB },
+    ]);
+
+    const [cand] = await db
+      .insert(candidates)
+      .values({
+        fullName: `Canary Candidate ${tag}`,
+        email: `canary-${tag}@example.test`,
+      })
+      .returning({ id: candidates.id });
+    canaryCandidate = cand.id;
+    const [appRow] = await db
+      .insert(applications)
+      .values({ candidateId: canaryCandidate, jobId: sharedJob, status: "active" })
+      .returning({ id: applications.id });
+    canaryApp = appRow.id;
+    await db.insert(notes).values({
+      candidateId: canaryCandidate,
+      authorId: people.recruiter.id,
+      body: `CANARY_CANDIDATE_NOTE_${tag}`,
+    });
+    await db.insert(applicationNotes).values({
+      applicationId: canaryApp,
+      kind: "phone_screen",
+      body: `CANARY_PHONE_SCREEN_${tag}`,
+    });
+    await db.insert(scorecards).values({
+      applicationId: canaryApp,
+      authorId: people.recruiter.id,
+      stageName: "Screen",
+      recommendation: "strong_yes",
+      summary: `CANARY_SCORECARD_${tag}`,
+    });
+    const [hireRow] = await db
+      .insert(hires)
+      .values({
+        applicationId: canaryApp,
+        candidateId: canaryCandidate,
+        jobId: sharedJob,
+        fullName: `Canary Candidate ${tag}`,
+        jobTitle: `Agency Shared ${tag}`,
+      })
+      .returning({ id: hires.id });
+    canaryHire = hireRow.id;
+  });
+
+  test.afterAll(async () => {
+    await (rlsDb?.$client as { end?: () => Promise<void> } | undefined)?.end?.();
+    if (canaryHire) await db.delete(hires).where(eq(hires.id, canaryHire));
+    if (canaryCandidate) await db.delete(candidates).where(eq(candidates.id, canaryCandidate));
+    if (createdAgencies.length) await db.delete(agencies).where(inArray(agencies.id, createdAgencies));
+    if (createdJobs.length) await db.delete(jobs).where(inArray(jobs.id, createdJobs));
+  });
+
+  test("enforces unique normalized recruiter emails and unique agency-job grants", async () => {
+    const pgCode = async (p: Promise<unknown>) => {
+      try {
+        await p;
+        return null;
+      } catch (e) {
+        const err = e as { code?: string; cause?: { code?: string } };
+        return err.cause?.code ?? err.code ?? null;
+      }
+    };
+    expect(
+      await pgCode(
+        db.insert(agencyRecruiters).values({
+          agencyId: agencyB,
+          email: `  ${recruiterAEmail.toUpperCase()}  `,
+        }),
+      ),
+    ).toBe("23505");
+    expect(
+      await pgCode(db.insert(agencyJobAssignments).values({ agencyId: agencyA, jobId: sharedJob })),
+    ).toBe("23505");
+    expect(
+      await pgCode(db.insert(agencies).values({ name: "   " })),
+    ).toBe("23514");
+    expect(
+      await pgCode(db.insert(agencyRecruiters).values({ agencyId: agencyA, email: "   " })),
+    ).toBe("23514");
+  });
+
+  test("returns exact assigned job IDs and titles only, defaulting to zero jobs", async () => {
+    const emptyRows = await listAgencyJobs(rlsDb, recruiterEmpty);
+    expect(emptyRows).toEqual([]);
+
+    const rowsA = await listAgencyJobs(rlsDb, recruiterA);
+    expect(rowsA).toEqual([
+      { id: confidentialAssignedJob, title: `Agency Confidential A ${tag}` },
+      { id: privateJobA, title: `Agency Private A ${tag}` },
+      { id: sharedJob, title: `Agency Shared ${tag}` },
+    ]);
+    for (const row of rowsA) {
+      expect(Object.keys(row).sort()).toEqual(["id", "title"]);
+    }
+
+    const rowsB = await listAgencyJobs(rlsDb, recruiterB);
+    expect(rowsB).toEqual([
+      { id: privateJobB, title: `Agency Private B ${tag}` },
+      { id: sharedJob, title: `Agency Shared ${tag}` },
+    ]);
+    for (const row of rowsB) {
+      expect(Object.keys(row).sort()).toEqual(["id", "title"]);
+    }
+
+    expect(await listAgencyJobs(rlsDb, "not-a-uuid")).toEqual([]);
+  });
+
+  test("denies direct reads and writes to raw jobs, candidates, notes, scorecards, hires, and agency directory tables", async () => {
+    const protectedTables = [
+      "jobs",
+      "stages",
+      "candidates",
+      "applications",
+      "notes",
+      "application_notes",
+      "scorecards",
+      "hires",
+      "interviews",
+      "emails",
+      "activity",
+      "application_answers",
+      "agencies",
+      "agency_recruiters",
+      "agency_job_assignments",
+    ];
+    await asAgency(recruiterA, async (sql) => {
+      for (const table of protectedTables) {
+        const [{ n }] = await sql.unsafe<{ n: number }[]>(`select count(*)::int as n from ${table}`);
+        expect(n, `agency_recruiter direct SELECT on ${table}`).toBe(0);
+      }
+      expect((await sql`update jobs set title = 'tampered' where id = ${sharedJob}`).count).toBe(0);
+      expect((await sql`delete from agency_job_assignments where agency_id = ${agencyA}`).count).toBe(0);
+    });
+    const denied = /row-level security/;
+    await expect(
+      asAgency(recruiterA, (sql) => sql`insert into notes (candidate_id, body, author_id) values (${canaryCandidate}, 'tampered', ${people.recruiter.id})`),
+    ).rejects.toThrow(denied);
+    await expect(
+      asAgency(recruiterA, (sql) => sql`insert into agency_job_assignments (agency_id, job_id) values (${agencyA}, ${unassignedJob})`),
+    ).rejects.toThrow(denied);
+    await expect(
+      asAgency(recruiterA, (sql) => sql`insert into agencies (name) values ('Rogue Agency')`),
+    ).rejects.toThrow(denied);
+  });
+
+  test("rejects spoofed or mismatched contexts on pennyats_agency_jobs and keeps agency tables system-only", async () => {
+    // No context
+    expect(await as({ actorId: null, flags: [] }, (sql) => sql`select * from public.pennyats_agency_jobs()`)).toEqual([]);
+    // Employee actor set alongside agency_recruiter_id and flag -> denied
+    const spoofed = await app.begin(async (sql) => {
+      await sql`select set_config('pennyats.actor_id', ${people.admin.id}, true), set_config('pennyats.flags', 'agency_recruiter', true), set_config('pennyats.agency_recruiter_id', ${recruiterA}, true)`;
+      return sql`select * from public.pennyats_agency_jobs()`;
+    });
+    expect(Array.from(spoofed)).toEqual([]);
+    // Extra flags mixed in -> denied (strict equality on 'agency_recruiter')
+    const extraFlags = await app.begin(async (sql) => {
+      await sql`select set_config('pennyats.actor_id', '', true), set_config('pennyats.flags', 'agency_recruiter,view_all_jobs', true), set_config('pennyats.agency_recruiter_id', ${recruiterA}, true)`;
+      return sql`select * from public.pennyats_agency_jobs()`;
+    });
+    expect(Array.from(extraFlags)).toEqual([]);
+    // System flag alongside agency_recruiter_id -> denied
+    const sysFlags = await app.begin(async (sql) => {
+      await sql`select set_config('pennyats.actor_id', '', true), set_config('pennyats.flags', 'system', true), set_config('pennyats.agency_recruiter_id', ${recruiterA}, true)`;
+      return sql`select * from public.pennyats_agency_jobs()`;
+    });
+    expect(Array.from(sysFlags)).toEqual([]);
+    // listAgencyJobs safely overrides both system-primed and employee-primed createRlsDb instances
+    for (const primed of [
+      { actorId: null, flags: ["system"] as const },
+      { actorId: people.admin.id, flags: ADMIN },
+    ]) {
+      const primedDb = createRlsDb(appUrl!, () => primed);
+      try {
+        expect(await listAgencyJobs(primedDb, recruiterB)).toEqual([
+          { id: privateJobB, title: `Agency Private B ${tag}` },
+          { id: sharedJob, title: `Agency Shared ${tag}` },
+        ]);
+      } finally {
+        await (primedDb.$client as { end?: () => Promise<void> }).end?.();
+      }
+    }
+    // Employees cannot read or mutate agency directory tables directly; system can
+    for (const actor of [
+      { actorId: people.interviewer.id, flags: INTERVIEWER },
+      { actorId: people.recruiter.id, flags: RECRUITER },
+      { actorId: people.admin.id, flags: ADMIN },
+    ]) {
+      for (const table of ["agencies", "agency_recruiters", "agency_job_assignments"]) {
+        const [{ n }] = await as(actor, (sql) => sql.unsafe<{ n: number }[]>(`select count(*)::int as n from ${table}`));
+        expect(n, `employee SELECT on ${table}`).toBe(0);
+      }
+      await expect(as(actor, (sql) => sql`insert into agencies (name) values ('Nope')`)).rejects.toThrow(/row-level security/);
+    }
+    const sysCount = await as({ actorId: null, flags: ["system"] }, (sql) => sql`select count(*)::int as n from agencies where id = ${agencyA}`);
+    expect(sysCount[0].n).toBe(1);
+    // Confidential job assigned to agencyA remains hidden from employees without view_confidential
+    const recruiterConf = await as({ actorId: people.recruiter.id, flags: RECRUITER }, (sql) => sql`select count(*)::int as n from jobs where id = ${confidentialAssignedJob}`);
+    expect(recruiterConf[0].n).toBe(0);
+  });
+
+  test("unassignment and disablement take effect on the next query", async () => {
+    try {
+      // Unassign privateJobA and confidentialAssignedJob -> immediately gone
+      await db.delete(agencyJobAssignments).where(and(eq(agencyJobAssignments.agencyId, agencyA), inArray(agencyJobAssignments.jobId, [privateJobA, confidentialAssignedJob])));
+      expect(await listAgencyJobs(rlsDb, recruiterA)).toEqual([{ id: sharedJob, title: `Agency Shared ${tag}` }]);
+
+      // Disable recruiter -> immediately empty
+      await db.update(agencyRecruiters).set({ active: false }).where(eq(agencyRecruiters.id, recruiterA));
+      expect(await listAgencyJobs(rlsDb, recruiterA)).toEqual([]);
+
+      // Re-enable recruiter, disable agency -> immediately empty
+      await db.update(agencyRecruiters).set({ active: true }).where(eq(agencyRecruiters.id, recruiterA));
+      expect(await listAgencyJobs(rlsDb, recruiterA)).toEqual([{ id: sharedJob, title: `Agency Shared ${tag}` }]);
+      await db.update(agencies).set({ active: false }).where(eq(agencies.id, agencyA));
+      expect(await listAgencyJobs(rlsDb, recruiterA)).toEqual([]);
+    } finally {
+      await db.update(agencies).set({ active: true }).where(eq(agencies.id, agencyA));
+      await db.update(agencyRecruiters).set({ active: true }).where(eq(agencyRecruiters.id, recruiterA));
+      await db
+        .insert(agencyJobAssignments)
+        .values([
+          { agencyId: agencyA, jobId: privateJobA },
+          { agencyId: agencyA, jobId: confidentialAssignedJob },
+        ])
+        .onConflictDoNothing();
+    }
+  });
+
+  test("pooled connection reuse never leaks agency or employee context across transactions", async () => {
+    const single = postgres(appUrl!, { max: 1, onnotice: () => {} });
+    try {
+      const a1 = await single.begin(async (sql) => {
+        await sql`select set_config('pennyats.actor_id', '', true), set_config('pennyats.flags', 'agency_recruiter', true), set_config('pennyats.agency_recruiter_id', ${recruiterA}, true)`;
+        return sql`select id, title from public.pennyats_agency_jobs()`;
+      });
+      expect(a1.map((r) => r.id)).toContain(privateJobA);
+
+      // Next query on the exact same connection with no settings sees nothing
+      const bare = await single`select id from public.pennyats_agency_jobs()`;
+      expect(Array.from(bare)).toEqual([]);
+      const bareJobs = await single`select count(*)::int as n from jobs`;
+      expect(bareJobs[0].n).toBe(0);
+
+      // Rolled-back agency transaction also leaves no state on the connection
+      await single
+        .begin(async (sql) => {
+          await sql`select set_config('pennyats.actor_id', '', true), set_config('pennyats.flags', 'agency_recruiter', true), set_config('pennyats.agency_recruiter_id', ${recruiterA}, true)`;
+          throw new Error("rollback-agency");
+        })
+        .catch((e: Error) => expect(e.message).toBe("rollback-agency"));
+      expect(Array.from(await single`select id from public.pennyats_agency_jobs()`)).toEqual([]);
+
+      // Agency B on the same connection never sees Agency A's private job
+      const b1 = await single.begin(async (sql) => {
+        await sql`select set_config('pennyats.actor_id', '', true), set_config('pennyats.flags', 'agency_recruiter', true), set_config('pennyats.agency_recruiter_id', ${recruiterB}, true)`;
+        return sql`select id from public.pennyats_agency_jobs()`;
+      });
+      expect(b1.map((r) => r.id)).toEqual([privateJobB, sharedJob]);
+
+      // Employee on the same connection sees zero agency jobs and cannot see confidentialAssignedJob
+      const emp = await single.begin(async (sql) => {
+        await sql`select set_config('pennyats.actor_id', ${people.interviewer.id}, true), set_config('pennyats.flags', '', true), set_config('pennyats.agency_recruiter_id', '', true)`;
+        const ag = await sql`select id from public.pennyats_agency_jobs()`;
+        const conf = await sql`select id from jobs where id = ${confidentialAssignedJob}`;
+        return { ag: Array.from(ag), conf: Array.from(conf) };
+      });
+      expect(emp).toEqual({ ag: [], conf: [] });
+    } finally {
+      await single.end();
+    }
+  });
 });

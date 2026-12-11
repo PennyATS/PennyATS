@@ -59,6 +59,12 @@ For small teams the overhead is a few milliseconds per page. A very large instan
 
 `apps/web/tests/integration/rls.spec.ts` connects as `pennyats_app` and, for interviewer, recruiter, coordinator, and admin flags, attempts cross-job reads, updates, deletes, and inserts and expects them to be denied or to touch nothing, checks blind review before and after submitting, and checks that confidential jobs stay hidden. The rest of the integration suite (`pnpm test:integration`) runs the whole app as `pennyats_app`, so every browser and API test also exercises the policies.
 
+### Agency job access (#358)
+
+Agency recruiters have their own identity table. Employee sessions, API keys and job-team memberships reference employee users. A partner job assignment therefore grants no employee permissions. The three agency directory tables allow system-scoped administration and withhold raw directory and grant rows from an external request.
+
+The application calls `listAgencyJobs` with the authenticated recruiter ID. Its transaction clears the employee actor, sets the external recruiter context and calls `pennyats_agency_jobs()`. This fixed database function joins active membership and current job grants, then returns job ID and title. It reads assignments and jobs as the migration owner to keep raw jobs, compensation and other applications inaccessible to the external scope. Run `pnpm db:app-role` after migrating to grant the restricted application role permission to call the function. As with employee request settings, clients never receive database credentials or supply their own actor context.
+
 ### Application answers (#325)
 
 `application_answers` uses the application visibility helper for reads, including confidential-job boundaries. Only the system scope can write submitted answers (public apply, workspace import, and the already-authorized candidate merge). Candidate/application deletion cascades to answer rows. Job question definitions are a column on `jobs` and inherit its policies; editor actions additionally require `jobs.edit` and check the source job when copying.

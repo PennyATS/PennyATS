@@ -171,7 +171,8 @@ Parent: [#249](https://github.com/PennyATS/PennyATS/issues/249), under the umbre
 - Access and administration: [#93](https://github.com/PennyATS/PennyATS/issues/93) to [#105](https://github.com/PennyATS/PennyATS/issues/105)
 - Scheduling suite: [#43](https://github.com/PennyATS/PennyATS/issues/43)
 - Before launch: [#8](https://github.com/PennyATS/PennyATS/issues/8), [#6](https://github.com/PennyATS/PennyATS/issues/6) (the public demo, #10, is in section 6)
-- Proposals still to scope: agency portal [#24](https://github.com/PennyATS/PennyATS/issues/24), sourcing extension [#26](https://github.com/PennyATS/PennyATS/issues/26), expanded analytics [#28](https://github.com/PennyATS/PennyATS/issues/28)
+- [Agency portal #24](https://github.com/PennyATS/PennyATS/issues/24) gives external firms access to assigned jobs and limited progress on their own submissions. Delivery order is [external identities and RLS #358](https://github.com/PennyATS/PennyATS/issues/358), [admin setup, fee terms and assigned jobs #359](https://github.com/PennyATS/PennyATS/issues/359), [submission and time-limited ownership #360](https://github.com/PennyATS/PennyATS/issues/360), then [progress tracking and end-to-end verification #361](https://github.com/PennyATS/PennyATS/issues/361).
+- Proposals still to scope: sourcing extension [#26](https://github.com/PennyATS/PennyATS/issues/26), expanded analytics [#28](https://github.com/PennyATS/PennyATS/issues/28)
 
 ## For agents
 

@@ -6,6 +6,7 @@ export * from "./schema";
 export * from "./password";
 export * from "./defaults";
 export * from "./roles";
+export { listAgencyJobs } from "./agency-jobs";
 export * from "./rls";
 export { schema };
 
