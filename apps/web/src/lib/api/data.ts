@@ -6,6 +6,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL, count } 
 import { withScorecardFacts } from "../db-context";
 import {
   applications,
+  applicationAnswers,
   candidates,
   emailTemplates,
   interviewInterviewers,
@@ -98,6 +99,7 @@ export function serializeJob(j: JobRow, jobStages: StageRow[]) {
     confidential: j.confidential,
     hiring_manager_id: j.hiringManagerId,
     recruiter_id: j.recruiterId,
+    application_questions: j.applicationQuestions,
     stages: jobStages.filter((s) => s.jobId === j.id).sort((a, b) => a.position - b.position).map(serializeStage),
     created_at: iso(j.createdAt),
     updated_at: iso(j.updatedAt),
@@ -214,7 +216,7 @@ export async function listApplications(
 export async function loadApplication(user: SessionUser, applicationId: string) {
   const [row] = await applicationQuery().where(eq(applications.id, applicationId));
   if (!row || !(await canSeeJob(user, row.jobId))) throw notFound("Application");
-  return serializeApplication(row);
+  return { ...serializeApplication(row), answers: await answersFor(row.id) };
 }
 
 export async function loadCandidate(user: SessionUser, requestedId: string) {
@@ -227,7 +229,12 @@ export async function loadCandidate(user: SessionUser, requestedId: string) {
   const apps = await applicationQuery()
     .where(and(eq(applications.candidateId, candidateId), ids ? inArray(applications.jobId, ids) : undefined))
     .orderBy(desc(applications.appliedAt));
-  return { ...serializeCandidate(row), applications: apps.map(serializeApplication) };
+  return { ...serializeCandidate(row), applications: await Promise.all(apps.map(async (a) => ({ ...serializeApplication(a), answers: await answersFor(a.id) }))) };
+}
+
+async function answersFor(applicationId: string) {
+  const rows = await db().select().from(applicationAnswers).where(eq(applicationAnswers.applicationId, applicationId)).orderBy(asc(applicationAnswers.createdAt), asc(applicationAnswers.id));
+  return rows.map((r) => ({ id: r.id, question: r.question, values: r.values, file_name: r.fileName, has_file: Boolean(r.fileKey), created_at: iso(r.createdAt) }));
 }
 
 /* ---------- Notes ---------- */

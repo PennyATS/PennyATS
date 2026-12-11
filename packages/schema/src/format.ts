@@ -9,7 +9,7 @@
 import { z } from "zod";
 
 /** Bump per the compatibility policy, and add a CHANGELOG entry. */
-export const SCHEMA_VERSION = "1.1.0";
+export const SCHEMA_VERSION = "1.2.0";
 export const SCHEMA_ID_BASE = "https://github.com/PennyATS/PennyATS/blob/main/docs/schema/v1";
 
 export const registry = z.registry<{ id: string; title: string; description: string }>();
@@ -44,6 +44,22 @@ export const Stage = z.object({
   position: z.number().int().meta({ description: "Order in the pipeline, starting at 0." }),
 });
 
+/** Ordered per-job questions. Answers retain this snapshot after a question is edited or removed. */
+export const ApplicationQuestion = z.object({
+  id: Id,
+  type: z.enum(["short_text", "long_text", "yes_no", "single_select", "multi_select", "file"]),
+  label: z.string().trim().min(1).max(300),
+  help_text: z.string().max(1000),
+  required: z.boolean(),
+  options: z.array(z.string().trim().min(1).max(200)).max(30),
+});
+export const ApplicationAnswer = z.object({
+  question: ApplicationQuestion,
+  values: z.array(z.string().max(10000)).max(30),
+  file_name: z.string().max(200).nullable(),
+  created_at: Time,
+});
+
 export const Job = z.object({
   id: Id,
   slug: z.string().meta({ description: "URL name on the careers page. Unique." }),
@@ -72,6 +88,7 @@ export const Job = z.object({
   confidential: z.boolean().meta({ description: "Hidden from the public careers page." }),
   internal_notes: nullable(z.string()),
   scorecard_attributes: z.array(z.string()),
+  application_questions: z.array(ApplicationQuestion).max(20).optional(),
   hiring_manager_email: nullable(Email),
   recruiter_email: nullable(Email),
   hiring_team_emails: z.array(Email),
@@ -132,6 +149,7 @@ export const Application = z.object({
   stage_changed_at: Time,
   events: z.array(ApplicationEvent).meta({ description: "Oldest first." }),
   notes: z.array(ApplicationNote),
+  answers: z.array(ApplicationAnswer).optional(),
 });
 
 export const Interview = z.object({

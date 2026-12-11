@@ -11,6 +11,7 @@ import { inArray } from "drizzle-orm";
 import {
   activity,
   applicationNotes,
+  applicationAnswers,
   applications,
   candidates,
   interviewInterviewers,
@@ -191,6 +192,7 @@ export async function importWorkspace(db: Db, input: unknown): Promise<ImportSum
         confidential: j.confidential,
         internalNotes: j.internal_notes,
         scorecardAttributes: j.scorecard_attributes,
+        applicationQuestions: j.application_questions ?? [],
         hiringManagerId: uid(j.hiring_manager_email),
         recruiterId: uid(j.recruiter_email),
         createdBy: uid(j.created_by_email),
@@ -285,6 +287,11 @@ export async function importWorkspace(db: Db, input: unknown): Promise<ImportSum
     summary.skipped_existing.applications += pending.length - inserted.size;
     const fresh = doc.applications.filter((a) => inserted.has(a.id));
 
+    const answerRows = fresh.flatMap((a) => (a.answers ?? []).map((r) => ({
+      applicationId: a.id, question: r.question, values: r.values, fileName: r.file_name, createdAt: new Date(r.created_at),
+      // Portable exports contain file metadata, never local keys or a trusted scanner verdict.
+    })));
+    await insertChunks(answerRows, (chunk) => tx.insert(applicationAnswers).values(chunk));
     const eventRows = fresh.flatMap((a) =>
       a.events.map((e) => ({ applicationId: a.id, actorId: uid(e.actor_email), type: e.type, data: e.data, createdAt: new Date(e.at) })),
     );

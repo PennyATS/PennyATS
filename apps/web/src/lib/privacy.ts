@@ -2,6 +2,7 @@ import { asc, count, eq, inArray, lt, sql } from "drizzle-orm";
 import {
   activity,
   applicationNotes,
+  applicationAnswers,
   applications,
   auditLog,
   candidates,
@@ -139,6 +140,8 @@ export async function deleteCandidates(
     // Merged-away profiles keep their old resume file on an alias row (#311); those files go too.
     const aliasFiles = await tx.select({ resumeKey: candidateAliases.resumeKey }).from(candidateAliases)
       .where(inArray(candidateAliases.candidateId, ids));
+    const answerFiles = await tx.select({ resumeKey: applicationAnswers.fileKey }).from(applicationAnswers)
+      .innerJoin(applications, eq(applications.id, applicationAnswers.applicationId)).where(inArray(applications.candidateId, ids));
     // Related rows go with the candidate through ON DELETE CASCADE foreign keys.
     const rows = await tx
       .delete(candidates)
@@ -153,7 +156,7 @@ export async function deleteCandidates(
         data: { count: rows.length, ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.via ? { key: opts.via.keyLabel } : {}) },
       });
     }
-    return { count: rows.length, keys: [...rows, ...aliasFiles].map((r) => r.resumeKey) };
+    return { count: rows.length, keys: [...rows, ...aliasFiles, ...answerFiles].map((r) => r.resumeKey) };
   });
 
   // Files are removed after the database commit. If this fails, the files are orphaned
@@ -212,6 +215,7 @@ export async function exportCandidate(candidateId: string) {
     .where(eq(applications.candidateId, candidateId))
     .orderBy(asc(applications.appliedAt));
   const appIds = apps.map((a) => a.id);
+  const answers = appIds.length ? await db().select().from(applicationAnswers).where(inArray(applicationAnswers.applicationId, appIds)) : [];
   // The EEO table is system-only under RLS. This one read is used only after the
   // caller has checked privacy.export; hiring views and API serializers never join it.
   const [eeo] = await asSystem(() => db().select().from(candidateEeoResponses).where(eq(candidateEeoResponses.candidateId, candidateId)));
@@ -322,6 +326,7 @@ export async function exportCandidate(candidateId: string) {
     } : null,
     applications: apps.map(({ id, ...a }) => ({
       ...a,
+      answers: answers.filter((r) => r.applicationId === id).map((r) => ({ question: r.question, values: r.values, fileName: r.fileName, fileOnFile: Boolean(r.fileKey), createdAt: r.createdAt })),
       hire: hireRows.filter((h) => h.applicationId === id).map(({ applicationId, ...h }) => h)[0] ?? null,
       scorecards: cards.filter((c) => c.applicationId === id).map(({ applicationId, ...c }) => c),
       history: history.filter((h) => h.applicationId === id).map(({ applicationId, ...h }) => h),

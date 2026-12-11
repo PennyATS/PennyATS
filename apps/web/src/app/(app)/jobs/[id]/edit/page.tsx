@@ -1,7 +1,10 @@
 import Link from "next/link";
+import { visibleJobIds } from "@/lib/hiring";
+import { QuestionEditor } from "../../question-editor";
+import { saveQuestionsAction } from "../../question-actions";
 import { asc, count, eq, inArray } from "drizzle-orm";
 import { TEAM_ROLE_PRESETS, TEAM_ROLES, can } from "@/lib/permissions";
-import { applications, jobTeam, users, roles } from "@pennyats/db";
+import { applications, jobTeam, users, roles, jobs } from "@pennyats/db";
 import { requireJobAccess } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { loadJob } from "@/lib/loaders";
@@ -47,6 +50,9 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
       .orderBy(asc(users.name)),
     db().select({ id: users.id, name: users.name, role: roles.name, active: users.active }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).orderBy(asc(users.name)),
   ]);
+  const visible = await visibleJobIds(user);
+  const sources = visible?.length === 0 ? [] : await db().select({ id: jobs.id, title: jobs.title }).from(jobs)
+    .where(visible ? inArray(jobs.id, visible) : undefined).orderBy(asc(jobs.title));
   const inStage = new Map(stageCounts.map((r) => [r.stageId, r.n]));
   const teamIds = new Set(team.map((t) => t.id));
   const addable = everyone.filter((u) => !teamIds.has(u.id));
@@ -62,6 +68,10 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
         people={everyone.filter((u) => u.active || u.id === job.hiringManagerId || u.id === job.recruiterId)}
         submitLabel="Save"
       />
+
+      <QuestionEditor key={job.updatedAt.toISOString()} questions={job.applicationQuestions}
+        action={saveQuestionsAction.bind(null, job.id, job.updatedAt.toISOString())}
+        sources={sources.filter((s) => s.id !== job.id)} />
 
       <section className="card mt-6" aria-labelledby="scorecard-title">
         <div className="card-header">
