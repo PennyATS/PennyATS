@@ -6,6 +6,7 @@
 import {
   activity,
   applicationNotes,
+  applicationAnswers,
   applications,
   candidates,
   interviewInterviewers,
@@ -25,6 +26,16 @@ const f = (field: string) => ({ field });
 const x = (excluded: string) => ({ excluded });
 
 export const COVERAGE: Coverage[] = [
+  { table: applicationAnswers, name: "application_answers", columns: {
+    id: x("Answers are nested in their application; import creates new row ids."),
+    application_id: f("(nested in applications[])"),
+    position: x("Preserved by array order in applications[].answers."),
+    question: f("applications[].answers[].question"),
+    values: f("applications[].answers[].values"), file_name: f("applications[].answers[].file_name"),
+    created_at: f("applications[].answers[].created_at"),
+    file_key: x("Private instance storage key; file bytes are outside the portable format, like resumes."),
+    file_scan_status: x("Instance-local scanner verdict; never trust an imported verdict."),
+  } },
   {
     table: users,
     name: "users",
@@ -76,6 +87,7 @@ export const COVERAGE: Coverage[] = [
       confidential: f("jobs[].confidential"),
       internal_notes: f("jobs[].internal_notes"),
       scorecard_attributes: f("jobs[].scorecard_attributes"),
+      application_questions: f("jobs[].application_questions"),
       created_by: f("jobs[].created_by_email"),
       created_at: f("jobs[].created_at"),
       updated_at: f("jobs[].updated_at"),
@@ -107,6 +119,9 @@ export const COVERAGE: Coverage[] = [
       resume_name: f("candidates[].resume_name"),
       resume_scan_status: x("Operational malware-scan metadata for the current resume; not hiring interchange data."),
       resume_scanned_at: x("Operational malware-scan metadata for the current resume; not hiring interchange data."),
+      resume_parse_status: x("Operational resume-parsing status for the current resume; extracted text itself is exported in resume_text."),
+      resume_parse_error: x("Operational resume-parsing reason code for the current resume; not hiring interchange data."),
+      resume_parsed_at: x("Operational resume-parsing timestamp for the current resume; not hiring interchange data."),
       consented_at: f("candidates[].consented_at"),
       resume_text: f("candidates[].resume_text"),
       search_vector: x("Generated search index rebuilt from exported candidate fields."),
@@ -242,6 +257,7 @@ export const NOT_IN_V1: Record<string, string> = {
   integrity_reviews: "Candidate integrity (#215): reviewer decisions on instance-local findings, tied to this instance's users. Human review history is not part of v1. Included in the per-candidate data export instead.",
   candidate_document_fingerprints: "Candidate integrity (#215): SHA-256 of an uploaded file, derived from bytes stored on this instance. Recomputed on upload, not hiring content. Included in the per-candidate data export instead.",
   candidate_text_fingerprints: "Candidate integrity (#217): short hashes derived from resume text, rebuilt from candidates.resume_text on every check. Not transferred; the text itself is. Included in the per-candidate data export instead.",
+  candidate_aliases: "Merged candidates (#311): an operational redirect from a merged-away candidate id to the surviving one, plus a snapshot of what that record held. The surviving candidate already carries the union of the history, so the redirect is not transferred. Included in the per-candidate data export instead.",
   integrity_submission_events: "Candidate integrity (#215): short-retention submission log with keyed IP hashes that are only meaningful with this instance's secret. Never transferred. Included in the per-candidate data export instead.",
   hires: "Hire to Day 1 (#265, #268): logistics for a hired application (status, start date, manager). Not part of open format 1.x; a later minor version can carry it once the onboarding suite settles. Included in the per-candidate data export instead.",
   onboarding_events: "Hire to Day 1 (#265, #268): per-hire timeline (ids, enums, dates). Not part of open format 1.x; a later minor version can carry it once the onboarding suite settles. Included in the per-candidate data export instead.",

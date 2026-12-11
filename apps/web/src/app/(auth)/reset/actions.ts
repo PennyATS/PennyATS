@@ -6,7 +6,8 @@ import type { FormState } from "@/components/form";
 import { hashToken } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { completePasswordSignIn } from "@/lib/mfa-service";
-import { isResetToken, readPassword } from "@/lib/password";
+import { getAccountSecurityPolicy } from "@/lib/account-security-data";
+import { isResetToken, passwordContext, readPassword } from "@/lib/password";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/request";
 
@@ -18,7 +19,12 @@ export async function resetPasswordAction(token: string, _: FormState, form: For
   if (!isResetToken(token)) return { error: INVALID_LINK };
   if (!resetLimiter(await clientIp())) return { error: "Too many attempts. Try again later." };
 
-  const parsed = readPassword(form);
+  const [owner] = await db()
+    .select({ name: users.name, email: users.email })
+    .from(passwordResets)
+    .innerJoin(users, eq(users.id, passwordResets.userId))
+    .where(and(eq(passwordResets.tokenHash, hashToken(token)), gt(passwordResets.expiresAt, new Date())));
+  const parsed = readPassword(form, await getAccountSecurityPolicy(), passwordContext(owner?.name, owner?.email));
   if ("error" in parsed) return parsed;
   const passwordHash = await hashPassword(parsed.password);
 

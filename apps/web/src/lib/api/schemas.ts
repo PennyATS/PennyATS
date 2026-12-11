@@ -1,3 +1,4 @@
+import { ApplicationQuestion, ApplicationAnswer } from "@pennyats/schema";
 /**
  * Request and response schemas for the public API. The route table (routes.ts) points at
  * these, the handlers validate with them, and `pnpm api:spec` turns them into the OpenAPI
@@ -91,6 +92,7 @@ export const Job = named(
     confidential: z.boolean(),
     hiring_manager_id: Id.nullable(),
     recruiter_id: Id.nullable(),
+    application_questions: z.array(ApplicationQuestion),
     stages: z.array(Stage),
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -141,6 +143,7 @@ export const Application = named(
     rejection_reason: z.string().nullable(),
     applied_at: Timestamp,
     stage_changed_at: Timestamp,
+    answers: z.array(ApplicationAnswer.extend({ id: Id, has_file: z.boolean() })).optional().describe("Submitted answers on application detail and candidate detail reads."),
   }),
   "One candidate's application to one job.",
 );
@@ -529,3 +532,25 @@ export const Me = named(
 );
 
 export const Deleted = z.object({ deleted: z.literal(true) });
+
+const MergeSide = z.enum(["keep", "merge"]);
+export const MergeCandidates = z.strictObject({
+  merge_candidate_id: Id.describe("The duplicate profile. It is merged into the profile in the path and removed."),
+  fields: z.strictObject({
+    full_name: MergeSide.optional(), email: MergeSide.optional(), phone: MergeSide.optional(),
+    linkedin_url: MergeSide.optional(), location: MergeSide.optional(), source: MergeSide.optional(),
+  }).optional().describe("Which profile each contact detail comes from. Default: the profile in the path, falling back to the other when empty."),
+  winners: z.record(Id, MergeSide).optional().describe("For a job both profiles applied to, which application stays, by job id. Default: hired, then active, then most recent."),
+  dry_run: z.boolean().optional().describe("Report what would happen without changing anything."),
+});
+export const MergeCandidatesResult = named(
+  "MergeCandidatesResult",
+  z.object({
+    candidate_id: Id.describe("The surviving candidate."),
+    merged_candidate_id: Id.describe("The removed profile. Its id keeps resolving to the survivor."),
+    moved_applications: z.number().int(),
+    combined_applications: z.number().int().describe("Jobs both profiles applied to: one application stays and receives the other's history."),
+    dry_run: z.boolean(),
+    blockers: z.array(z.string()),
+  }),
+);

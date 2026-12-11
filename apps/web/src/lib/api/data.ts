@@ -6,6 +6,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL, count } 
 import { withScorecardFacts } from "../db-context";
 import {
   applications,
+  applicationAnswers,
   candidates,
   emailTemplates,
   interviewInterviewers,
@@ -26,6 +27,7 @@ import { missingHireFields } from "../hire-rules";
 import { can } from "../permissions";
 import { canSeeOthersScorecards } from "../scorecards";
 import { ApiError, notFound } from "./handler";
+import { resolveCandidateId } from "../candidate-merge";
 
 const iso = (d: Date) => d.toISOString();
 const isoOrNull = (d: Date | null) => (d ? d.toISOString() : null);
@@ -97,6 +99,7 @@ export function serializeJob(j: JobRow, jobStages: StageRow[]) {
     confidential: j.confidential,
     hiring_manager_id: j.hiringManagerId,
     recruiter_id: j.recruiterId,
+    application_questions: j.applicationQuestions,
     stages: jobStages.filter((s) => s.jobId === j.id).sort((a, b) => a.position - b.position).map(serializeStage),
     created_at: iso(j.createdAt),
     updated_at: iso(j.updatedAt),
@@ -213,10 +216,12 @@ export async function listApplications(
 export async function loadApplication(user: SessionUser, applicationId: string) {
   const [row] = await applicationQuery().where(eq(applications.id, applicationId));
   if (!row || !(await canSeeJob(user, row.jobId))) throw notFound("Application");
-  return serializeApplication(row);
+  return { ...serializeApplication(row), answers: await answersFor(row.id) };
 }
 
-export async function loadCandidate(user: SessionUser, candidateId: string) {
+export async function loadCandidate(user: SessionUser, requestedId: string) {
+  // A merged-away candidate id keeps resolving to the surviving candidate (#311).
+  const candidateId = await resolveCandidateId(requestedId);
   if (!(await canSeeCandidate(user, candidateId))) throw notFound("Candidate");
   const [row] = await db().select().from(candidates).where(eq(candidates.id, candidateId));
   if (!row) throw notFound("Candidate");
@@ -224,7 +229,12 @@ export async function loadCandidate(user: SessionUser, candidateId: string) {
   const apps = await applicationQuery()
     .where(and(eq(applications.candidateId, candidateId), ids ? inArray(applications.jobId, ids) : undefined))
     .orderBy(desc(applications.appliedAt));
-  return { ...serializeCandidate(row), applications: apps.map(serializeApplication) };
+  return { ...serializeCandidate(row), applications: await Promise.all(apps.map(async (a) => ({ ...serializeApplication(a), answers: await answersFor(a.id) }))) };
+}
+
+async function answersFor(applicationId: string) {
+  const rows = await db().select().from(applicationAnswers).where(eq(applicationAnswers.applicationId, applicationId)).orderBy(asc(applicationAnswers.position), asc(applicationAnswers.createdAt), asc(applicationAnswers.id));
+  return rows.map((r) => ({ id: r.id, question: r.question, values: r.values, file_name: r.fileName, has_file: Boolean(r.fileKey), created_at: iso(r.createdAt) }));
 }
 
 /* ---------- Notes ---------- */

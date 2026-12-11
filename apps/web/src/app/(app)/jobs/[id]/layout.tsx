@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { loadJob } from "@/lib/loaders";
 import { can } from "@/lib/permissions";
 import { EMPLOYMENT_TYPES, PRIORITIES, WORKPLACE_TYPES, formatCompensation } from "@/lib/job-fields";
+import { jobPublicUrl } from "@/lib/origins";
 import { DetailsButton, JobDrawer, JobRail } from "./job-chrome";
 
 /** Header, sub-navigation, and details drawer shared by every page of one job. */
@@ -72,7 +73,7 @@ export default async function JobLayout({ children, params }: { children: React.
             <DetailsButton className="btn btn-secondary">Job details</DetailsButton>
           </Suspense>
           {job.status === "open" && !job.confidential && (
-            <Link href={`/careers/${job.slug}`} className="btn btn-secondary">Job board ↗</Link>
+            <a href={jobPublicUrl(job.slug)} className="btn btn-secondary">Job board ↗</a>
           )}
           {manage && <Link href={`${base}/add-candidate`} className="btn">Add candidate</Link>}
         </div>

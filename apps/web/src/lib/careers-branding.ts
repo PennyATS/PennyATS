@@ -92,7 +92,7 @@ export async function loadCareersBrandingView(): Promise<CareersBrandingView> {
   return {
     ...branding,
     companyName,
-    logoUrl: branding.logoKey ? "/api/careers/branding/logo" : null,
+    logoUrl: branding.logoKey ? "/careers/branding/logo" : null,
   };
 }
 

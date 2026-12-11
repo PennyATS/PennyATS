@@ -58,3 +58,7 @@ For small teams the overhead is a few milliseconds per page. A very large instan
 ## Tests
 
 `apps/web/tests/integration/rls.spec.ts` connects as `pennyats_app` and, for interviewer, recruiter, coordinator, and admin flags, attempts cross-job reads, updates, deletes, and inserts and expects them to be denied or to touch nothing, checks blind review before and after submitting, and checks that confidential jobs stay hidden. The rest of the integration suite (`pnpm test:integration`) runs the whole app as `pennyats_app`, so every browser and API test also exercises the policies.
+
+### Application answers (#325)
+
+`application_answers` uses the application visibility helper for reads, including confidential-job boundaries. Only the system scope can write submitted answers (public apply, workspace import, and the already-authorized candidate merge). Candidate/application deletion cascades to answer rows. Job question definitions are a column on `jobs` and inherit its policies; editor actions additionally require `jobs.edit` and check the source job when copying.

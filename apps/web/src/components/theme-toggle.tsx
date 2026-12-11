@@ -5,6 +5,18 @@ import { useEffect, useState } from "react";
 type Theme = "light" | "dark";
 const storageKey = "pennyats:theme";
 
+/** Flip between light and dark and remember the choice. Also used by the command palette. */
+export function toggleTheme() {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  window.dispatchEvent(new Event("pennyats:theme-change"));
+  try {
+    localStorage.setItem(storageKey, next);
+  } catch {
+    // A session-only choice still works when storage is unavailable.
+  }
+}
+
 export function ThemeToggle({ className = "", inMenu = false }: { className?: string; inMenu?: boolean }) {
   const [theme, setTheme] = useState<Theme>("light");
 
@@ -30,21 +42,10 @@ export function ThemeToggle({ className = "", inMenu = false }: { className?: st
     };
   }, []);
 
-  function toggle() {
-    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    window.dispatchEvent(new Event("pennyats:theme-change"));
-    try {
-      localStorage.setItem(storageKey, next);
-    } catch {
-      // A session-only choice still works when storage is unavailable.
-    }
-  }
-
   return (
     <button
       type="button"
-      onClick={toggle}
+      onClick={toggleTheme}
       aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
       role={inMenu ? "menuitemcheckbox" : undefined}
       aria-checked={inMenu ? theme === "dark" : undefined}

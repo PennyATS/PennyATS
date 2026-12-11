@@ -1,11 +1,15 @@
 name: CI
 
+# Pre-launch CI split (#295, #301): every PR runs the fast gate (typecheck / test / build).
+# Deep jobs (Docker, demo, one-click image) run nightly, on demand, or on ready PRs labelled run-deep-ci.
+# The browser/database suite also runs on every ready (non-draft), non-docs-only PR (#241).
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
-    - cron: "23 7 * * *" # nightly: the browser and database integration suite runs here (see below)
+    - cron: "23 7 * * *" # nightly deep suite
   workflow_dispatch:
 
 permissions:
@@ -43,6 +47,12 @@ jobs:
 
   docker:
     name: Docker Compose smoke test
+    # Deep suite (#295, #301). Skipped on ordinary PRs and on push to main.
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
+         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -105,6 +115,11 @@ jobs:
 
   demo:
     name: Public demo smoke test
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
+         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -159,6 +174,11 @@ jobs:
 
   platform:
     name: One-click deploy image smoke test
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        (contains(github.event.pull_request.labels.*.name, 'run-deep-ci') ||
+         contains(github.event.pull_request.labels.*.name, 'run-integration')))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -227,13 +247,36 @@ jobs:
         if: failure()
         run: docker logs app || true
 
+  changes:
+    name: Detect code changes
+    # Docs-only PRs skip the browser suite (#241); everything else runs it once the PR is ready for review.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api "repos/$GH_REPO/pulls/$PR/files" --paginate --jq '.[].filename')
+          if printf '%s\n' "$files" | grep -qvE '(^docs/|\.md$|^LICENSE)'; then echo code=true >> "$GITHUB_OUTPUT"; else echo code=false >> "$GITHUB_OUTPUT"; fi
+
   integration:
     name: Browser and database integration
-    # Temporary (pre-launch, tracked in #241): this ~15 minute suite runs nightly and on demand
-    # (Actions > CI > Run workflow), and on a pull request only when it carries the `run-integration` label when the
-    # PR is opened or updated. Add that label to PRs that touch auth, permissions, the pipeline, or the apply flow.
-    # A skipped job counts as passing for required checks.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    # Deep suite (#241, #295, #301): nightly, on demand, or ready PRs labelled
+    # run-integration / run-deep-ci. Not on every push to main. Drafts skip (#289).
+    # A skipped job counts as passing.
+    needs: changes
+    if: >-
+      always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.changes.outputs.code == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     services:
@@ -268,14 +311,38 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Install Chromium
+        timeout-minutes: 5
         run: pnpm --filter @pennyats/web exec playwright install --with-deps chromium
 
+      # Stub main sites for the two-origin careers scenario (#333): Caddy and Nginx forward only
+      # /careers* to PennyATS. The Caddy download is pinned to its published SHA-512.
+      - name: Install Caddy and Nginx
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          version=2.11.9
+          file="caddy_${version}_linux_amd64.tar.gz"
+          curl -fsSLO "https://github.com/caddyserver/caddy/releases/download/v${version}/${file}"
+          echo "0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75  ${file}" | sha512sum -c -
+          mkdir -p "$RUNNER_TEMP/caddy"
+          tar -xzf "${file}" -C "$RUNNER_TEMP/caddy" caddy
+          sudo apt-get install -y --no-install-recommends nginx
+          sudo systemctl stop nginx
+          {
+            echo "CADDY_BIN=$RUNNER_TEMP/caddy/caddy"
+            echo "NGINX_BIN=/usr/sbin/nginx"
+            echo "ORIGINS_PROXIES=caddy,nginx"
+          } >> "$GITHUB_ENV"
+
       - name: Verify personal settings browser flow
+        timeout-minutes: 8
         run: pnpm test:integration personal-settings.spec.ts
 
       - name: Run browser and database flow
+        timeout-minutes: 20
         run: pnpm test:integration
       - name: Verify personal settings are blocked in demo mode
+        timeout-minutes: 5
         run: pnpm --filter @pennyats/web exec playwright test personal-settings-demo.spec.ts
         env:
           DEMO_MODE: "true"
@@ -311,3 +378,54 @@ jobs:
           path: docs/screenshots/hiring-cycle/*.png
           if-no-files-found: ignore
           retention-days: 7
+
+  benchmark:
+    name: Benchmarks (not required)
+    # Wall-clock timings on shared runners are noisy, so they never gate a merge (#304). Nightly and on demand only;
+    # specs are *.benchmark.spec.ts, record timings as an artifact, and compare to a baseline with a wide tolerance
+    # (fail only at about 2x the recorded median) rather than asserting a fixed number.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: pennyats
+          POSTGRES_PASSWORD: pennyats
+          POSTGRES_DB: pennyats_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pennyats -d pennyats_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://pennyats:pennyats@127.0.0.1:5432/pennyats_test
+      INTEGRATION_SERVER: production
+      PLAYWRIGHT_BENCHMARK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run benchmarks
+        run: pnpm test:integration --pass-with-no-tests
+
+      - name: Upload timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-results
+          path: apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 14

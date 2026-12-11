@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
-import { applicationNotes, applications, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
@@ -42,7 +42,11 @@ let confidentialJob = "";
 test.beforeAll(async () => {
   people = await seededUsers();
   theirJob = people.interviewerJobIds[0];
-  const [other] = await db.select({ id: jobs.id }).from(jobs).where(and(notInArray(jobs.id, people.interviewerJobIds), eq(jobs.confidential, false))).limit(1);
+  const recruiterJobs = (await db.select({ jobId: jobTeam.jobId }).from(jobTeam).where(eq(jobTeam.userId, people.recruiter.id))).map((r) => r.jobId);
+  const [other] = await db.select({ id: jobs.id }).from(jobs)
+    .innerJoin(applications, eq(applications.jobId, jobs.id))
+    .where(and(notInArray(jobs.id, [...people.interviewerJobIds, ...recruiterJobs]), eq(jobs.confidential, false)))
+    .limit(1);
   otherJob = other.id;
   // An application on the interviewer's job with other people's scorecards and none of theirs.
   const withCards = await db
@@ -94,7 +98,7 @@ test("with no acting user and no system flag, every protected table is empty", a
   expect(system[0].n).toBeGreaterThan(0);
 });
 
-test("stored search vectors backfill, refresh on write, and remain behind candidate RLS", async () => {
+test("stored search vectors populate and refresh on write behind candidate RLS", async () => {
   const id = randomUUID();
   const term = `vector${randomUUID().replace(/-/g, "")}`;
   const [candidate] = await db.insert(candidates).values({ id, fullName: `Search ${term}` }).returning({ id: candidates.id });
@@ -144,6 +148,24 @@ test("voluntary EEO is system-only; request ledger needs the privacy flag", asyn
   } finally {
     await db.delete(privacyRequests).where(eq(privacyRequests.id, requestId));
     await db.delete(candidateEeoResponses).where(eq(candidateEeoResponses.candidateId, eeoCandidate));
+  }
+});
+
+test("merged-candidate aliases follow the surviving candidate's visibility; only the system writes them (#311)", async () => {
+  const aliasId = randomUUID();
+  await db.insert(candidateAliases).values({ id: aliasId, candidateId: otherCandidate, snapshot: { note: "synthetic" } });
+  try {
+    const interviewer = await as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (sql) => sql`select count(*)::int as n from candidate_aliases where id = ${aliasId}`);
+    expect(interviewer[0].n).toBe(0);
+    for (const actor of [{ actorId: people.recruiter.id, flags: RECRUITER }, { actorId: people.admin.id, flags: ADMIN }]) {
+      const rows = await as(actor, (sql) => sql`select count(*)::int as n from candidate_aliases where id = ${aliasId}`);
+      expect(rows[0].n).toBe(1);
+      await expect(as(actor, (sql) => sql`insert into candidate_aliases (id, candidate_id) values (${randomUUID()}, ${otherCandidate})`)).rejects.toThrow(/row-level security/);
+      const del = await as(actor, (sql) => sql`delete from candidate_aliases where id = ${aliasId} returning id`);
+      expect(del.length).toBe(0);
+    }
+  } finally {
+    await db.delete(candidateAliases).where(eq(candidateAliases.id, aliasId));
   }
 });
 
@@ -515,4 +537,22 @@ test.describe("hires", () => {
     expect((await as({ actorId: people.admin.id, flags: [...ADMIN, ...MANAGE] }, (sql) => sql`delete from hires where id = ${mineHire}`)).count).toBe(0);
     await as({ actorId: null, flags: ["system"] }, (sql) => sql`delete from hires where id = ${inserted[0].id}`);
   });
+});
+
+
+test("custom application answers follow job visibility and cannot be rewritten by reviewers", async () => {
+  const question = { id: randomUUID(), type: "short_text" as const, label: "Synthetic question", help_text: "", required: true, options: [] };
+  const rows = await db.insert(applicationAnswers).values([
+    { applicationId: theirApp, question, values: ["visible"] },
+    { applicationId: otherApp, question, values: ["hidden"] },
+  ]).returning();
+  try {
+    const read = await as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (sql) => sql`select id from application_answers`);
+    expect(read.some((r) => r.id === rows[0].id)).toBe(true);
+    expect(read.some((r) => r.id === rows[1].id)).toBe(false);
+    expect(await as({ actorId: null, flags: [] }, (sql) => sql`select id from application_answers`)).toHaveLength(0);
+    const changed = await as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (sql) => sql`update application_answers set "values" = ARRAY['tampered'] where id = ${rows[0].id} returning id`);
+    expect(changed).toHaveLength(0);
+    await expect(as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (sql) => sql`insert into application_answers(application_id, question) values (${theirApp}, ${JSON.stringify(question)}::jsonb)`)).rejects.toThrow(/row-level security/);
+  } finally { await db.delete(applicationAnswers).where(inArray(applicationAnswers.id, rows.map((r) => r.id))); }
 });

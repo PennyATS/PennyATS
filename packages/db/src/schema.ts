@@ -90,6 +90,8 @@ export const sessions = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     reauthenticatedAt: timestamp("reauthenticated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Last request on this session, for the idle timeout (#234). Written at most once a minute. */
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -205,6 +207,15 @@ export const googleCalendarConnections = pgTable("google_calendar_connections", 
 
 /* ---------- Jobs and pipeline ---------- */
 
+export type ApplicationQuestion = {
+  id: string;
+  type: "short_text" | "long_text" | "yes_no" | "single_select" | "multi_select" | "file";
+  label: string;
+  help_text: string;
+  required: boolean;
+  options: string[];
+};
+
 export const jobs = pgTable(
   "jobs",
   {
@@ -238,6 +249,7 @@ export const jobs = pgTable(
     /** Hidden from the public careers page even while open. */
     confidential: boolean("confidential").notNull().default(false),
     internalNotes: text("internal_notes"),
+    applicationQuestions: jsonb("application_questions").$type<ApplicationQuestion[]>().notNull().default([]),
     /** What interviewers rate on this job's scorecards, 1 to 4 each. */
     scorecardAttributes: text("scorecard_attributes")
       .array()
@@ -311,6 +323,15 @@ export const candidates = pgTable(
      */
     resumeScanStatus: text("resume_scan_status"),
     resumeScannedAt: timestamp("resume_scanned_at", { withTimezone: true }),
+    /**
+     * Local resume text parsing outcome for the current resume (#315):
+     * pending, parsed, unparsed (e.g. scanned PDF with no text layer), failed, or skipped (held by scan).
+     * Null means no resume or a legacy upload from before parsing existed.
+     */
+    resumeParseStatus: text("resume_parse_status"),
+    /** Short machine code explaining why parsing did not produce text (never raw bytes or stack traces). */
+    resumeParseError: text("resume_parse_error"),
+    resumeParsedAt: timestamp("resume_parsed_at", { withTimezone: true }),
     /** When the candidate agreed to the privacy notice on the apply form, if one was required. */
     consentedAt: timestamp("consented_at", { withTimezone: true }),
     resumeText: text("resume_text"),
@@ -328,6 +349,10 @@ export const candidates = pgTable(
     check(
       "candidates_resume_scan_status_check",
       sql`${t.resumeScanStatus} is null or ${t.resumeScanStatus} in ('clean', 'quarantined', 'failed', 'skipped')`,
+    ),
+    check(
+      "candidates_resume_parse_status_check",
+      sql`${t.resumeParseStatus} is null or ${t.resumeParseStatus} in ('pending', 'parsed', 'unparsed', 'failed', 'skipped')`,
     ),
   ],
 );
@@ -702,6 +727,30 @@ export const schedulingDeliveries = pgTable("scheduling_deliveries", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("scheduling_deliveries_due_idx").on(t.status, t.scheduledFor),
   index("scheduling_deliveries_application_idx").on(t.applicationId)]);
+
+/**
+ * A candidate record that was merged into another (#311). Its old id keeps resolving to the surviving
+ * candidate (API, links), and what the merged-away record held is kept so a person can see or restore it.
+ * The snapshot holds the same person's details, so it goes with the candidate on delete, export, and purge.
+ */
+export const candidateAliases = pgTable(
+  "candidate_aliases",
+  {
+    /** The merged-away candidate's old id. */
+    id: uuid("id").primaryKey(),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    mergedBy: uuid("merged_by").references(() => users.id, { onDelete: "set null" }),
+    mergedAt: timestamp("merged_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Contact details, tags, and counts of what moved. Never shown outside the candidate's own profile and export. */
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull().default({}),
+    /** The merged-away profile's resume file, kept when the surviving profile already had one. */
+    resumeKey: text("resume_key"),
+    resumeName: text("resume_name"),
+  },
+  (t) => [index("candidate_aliases_candidate_idx").on(t.candidateId)],
+);
 
 /** Audit trail of stage moves and status changes. */
 export const activity = pgTable(
@@ -1119,3 +1168,16 @@ export const onboardingEvents = pgTable(
     check("onboarding_events_actor_type_check", sql`${t.actorType} in ('user', 'new_hire', 'external', 'api_key', 'agent', 'system')`),
   ],
 );
+
+/** Immutable submitted question snapshots; application deletion cascades from the candidate. */
+export const applicationAnswers = pgTable("application_answers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  applicationId: uuid("application_id").notNull().references(() => applications.id, { onDelete: "cascade" }),
+  position: integer("position").notNull().default(0),
+  question: jsonb("question").$type<ApplicationQuestion>().notNull(),
+  values: text("values").array().notNull().default([]),
+  fileKey: text("file_key"),
+  fileName: text("file_name"),
+  fileScanStatus: text("file_scan_status"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("application_answers_application_idx").on(t.applicationId)]);

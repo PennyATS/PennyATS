@@ -7,7 +7,7 @@ It talks to PennyATS only through the [public REST API](api.md) with a scoped AP
 ## Safe by default
 
 - **Read-only unless you say otherwise.** Without `--read-write`, the server only offers read tools. Write tools aren't listed at all, so an assistant can't call them.
-- **Destructive actions need an explicit confirm.** `reject_application`, `send_email`, `cancel_hire`, `start_hire`, and `delete_candidate` return a preview and change nothing unless called with `confirm: true`. The server tells the assistant to show you the preview and ask first. Clients that read MCP tool annotations (`destructiveHint`) will usually ask you too.
+- **Destructive actions need an explicit confirm.** `reject_application`, `send_email`, `cancel_hire`, `start_hire`, `merge_candidates`, and `delete_candidate` return a preview and change nothing unless called with `confirm: true`. The server tells the assistant to show you the preview and ask first. Clients that read MCP tool annotations (`destructiveHint`) will usually ask you too.
 - **The key decides.** A key acts as one teammate. An interviewer's key only sees that person's jobs, scorecards stay hidden until they submit their own, and a recruiter's key can't delete candidates even in read-write mode. Give the assistant a key with only the scopes it needs.
 - **Contact details are redacted.** Emails, phone numbers, and links in results are replaced with placeholders like `[EMAIL_1]` before the model sees them, with the same pattern-based redaction `@pennyats/ai` uses. It does not catch names or other free text. Ids and timestamps are left alone so tools keep working. Turn it off with `--no-redact` if you need the assistant to see addresses.
 - **Audited as agent activity.** Every request sends `X-PennyATS-Agent: pennyats-mcp/<version> (<client name>)`. Writes appear in **Settings > Privacy** and **Settings > API and webhooks** as made by an agent, through which key, as which person.
@@ -37,6 +37,7 @@ It talks to PennyATS only through the [public REST API](api.md) with a scoped AP
 | `start_hire` | destructive | `hires:write` | Confirm Day 1 (preview first). Sends the `hire.started` webhook, which other systems may act on |
 | `reject_application` | destructive | `applications:write` | Reject with a standard reason |
 | `send_email` | destructive | `emails:send` | Send a template email (needs SMTP on the server) |
+| `merge_candidates` | destructive | `candidates:merge` | Merge a duplicate profile into the surviving one (preview first; only after a person confirmed they are the same human) |
 | `delete_candidate` | destructive | `candidates:delete` | Permanently delete a candidate (admin keys only) |
 
 Agents that don't speak MCP can use the same definitions: `toolDefinitions()` from `@pennyats/mcp` returns each tool's name, description, and JSON Schema input, for example for OpenAI function calling. Run them against the same API endpoints.
@@ -162,4 +163,4 @@ The integration test starts the real server over stdio (read-only and read-write
 Not covered by automated tests: the setup steps for each assistant above. They follow each client's documented MCP configuration, but this repository doesn't test those apps.
 
 ### Ranked candidate search (#250)
-`search_candidates` accepts `sort` (`relevance` or `newest`). Positive Boolean terms default to relevance. Results include permission-scoped `match_reasons`; the REST API determines access and pagination. Phone screen evidence requires both `notes:read` and `applications:read` on the key and the user's application and phone screen permissions. Keep query, sort and filters unchanged between cursor pages. No embeddings or AI provider are required. Do not interpret search rank as hiring suitability. Indexed search and permissions passed the integration suite; the 10,000-candidate benchmark measured 298.9 ms median in CI.
+`search_candidates` accepts `sort` (`relevance` or `newest`). Positive Boolean terms default to relevance. Results include permission-scoped `match_reasons`; the REST API determines access and pagination. Phone screen evidence requires both `notes:read` and `applications:read` on the key and the user's application and phone screen permissions. Keep query, sort and filters unchanged between cursor pages. No embeddings or AI provider are required. Do not interpret search rank as hiring suitability. Indexed search and permissions passed the integration suite; the 10,000-candidate benchmark measured 266.7 ms median in on-demand CI before rebasing.

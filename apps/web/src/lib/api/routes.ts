@@ -175,6 +175,21 @@ export const routes = {
     response: s.Deleted,
     audit: { resourceIdFrom: "none" },
   }),
+  mergeCandidates: route({
+    operationId: "mergeCandidates",
+    method: "POST",
+    path: "/candidates/{id}/merge",
+    tag: "Candidates",
+    summary: "Merge a duplicate candidate into this one",
+    description:
+      "Merges the profile named in the body into the candidate in the path (the one that survives). Applications, notes, emails, interviews, scorecards, tags and resumes from both are kept; the merged profile's old id keeps resolving to the survivor. Merging is never automatic: only a person or an explicit call like this one does it. The key's user must be able to edit and see every candidate and every job either profile applied to. Use dry_run first. Cannot be undone through the API.",
+    scope: "candidates:merge",
+    permission: "candidates.edit",
+    params: s.IdParams,
+    body: s.MergeCandidates,
+    response: s.MergeCandidatesResult,
+    audit: { resourceIdFrom: "params" },
+  }),
   listTags: route({
     operationId: "listTags",
     method: "GET",

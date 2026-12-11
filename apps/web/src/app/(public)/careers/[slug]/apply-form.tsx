@@ -2,7 +2,11 @@
 
 import { useActionState, useEffect, useId, useRef } from "react";
 import { Field, SubmitButton, type FormAction } from "@/components/form";
+import { useResumePrefill } from "@/components/use-resume-prefill";
 import { EEO_GENDERS, EEO_RACE_ETHNICITIES } from "@/lib/eeo";
+
+import type { ApplicationQuestion } from "@pennyats/db";
+import { ApplicationQuestionFields } from "@/components/application-question-fields";
 
 type Notice = { text: string | null; url: string | null; requireConsent: boolean };
 
@@ -11,15 +15,20 @@ export function ApplyForm({
   notice,
   maxResume,
   jobId,
+  source,
   eeoEnabled,
+  questions,
 }: {
   action: FormAction;
   notice: Notice;
   maxResume: string;
   jobId: string;
+  source: string | null;
   eeoEnabled: boolean;
+  questions: ApplicationQuestion[];
 }) {
   const [state, formAction] = useActionState(action, undefined);
+  const prefill = useResumePrefill("/careers/parse-resume");
   const started = useRef(false);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const hintId = useId();
@@ -28,7 +37,7 @@ export function ApplyForm({
   function markStart() {
     if (started.current) return;
     started.current = true;
-    void fetch("/api/careers/funnel", {
+    void fetch("/careers/funnel/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jobId, kind: "start" }),
@@ -58,6 +67,7 @@ export function ApplyForm({
       action={formAction}
       className="card space-y-5"
       onFocus={markStart}
+      onSubmit={prefill.cancelPrefill}
       aria-describedby={describedBy}
     >
       <p id={hintId} className="muted text-sm">
@@ -78,12 +88,43 @@ export function ApplyForm({
 
       <fieldset className="space-y-4 border-0 p-0">
         <legend className="mb-1 text-sm font-semibold">Your details</legend>
-        <Field label="Full name" name="fullName" autoComplete="name" required />
-        <Field label="Email" name="email" type="email" autoComplete="email" required />
-        <Field label="Phone" name="phone" type="tel" autoComplete="tel" />
-        <Field label="LinkedIn URL" name="linkedinUrl" type="url" placeholder="https://www.linkedin.com/in/..." />
+        <Field
+          label="Full name"
+          name="fullName"
+          autoComplete="name"
+          value={prefill.values.fullName}
+          onChange={(e) => prefill.updateField("fullName", e.target.value)}
+          required
+        />
+        <Field
+          label="Email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          value={prefill.values.email}
+          onChange={(e) => prefill.updateField("email", e.target.value)}
+          required
+        />
+        <Field
+          label="Phone"
+          name="phone"
+          type="tel"
+          autoComplete="tel"
+          value={prefill.values.phone}
+          onChange={(e) => prefill.updateField("phone", e.target.value)}
+        />
+        <Field
+          label="LinkedIn URL"
+          name="linkedinUrl"
+          type="url"
+          placeholder="https://www.linkedin.com/in/..."
+          value={prefill.values.linkedinUrl}
+          onChange={(e) => prefill.updateField("linkedinUrl", e.target.value)}
+        />
         <Field label="Location" name="location" autoComplete="address-level2" />
       </fieldset>
+
+      <ApplicationQuestionFields questions={questions} errors={state?.fieldErrors} maxSizeLabel={maxResume} />
 
       {eeoEnabled && (
         <fieldset className="space-y-3 border-0 p-0">
@@ -118,9 +159,28 @@ export function ApplyForm({
             type="file"
             accept=".pdf,.doc,.docx,.txt,.rtf"
             className="careers-file"
+            onChange={(e) => void prefill.parseFile(e.currentTarget.files?.[0] ?? null)}
           />
+          <p className="muted mt-1 text-xs">
+            PDF, DOCX, and TXT resumes can prefill empty contact fields locally without overwriting anything you typed.
+          </p>
+          {prefill.notice.kind !== "idle" && (
+            <p
+              role="status"
+              aria-live="polite"
+              className={
+                prefill.notice.kind === "warning"
+                  ? "error mt-2 rounded-md border border-[var(--error-border)] bg-[var(--error-bg)] px-3 py-2 text-xs"
+                  : "muted mt-2 text-xs"
+              }
+            >
+              {prefill.notice.text}
+            </p>
+          )}
         </div>
       </fieldset>
+
+      {source && <input type="hidden" name="source" value={source} />}
 
       {/* Honeypot for bots. Hidden from people and screen readers. */}
       <div aria-hidden="true" className="careers-honeypot">

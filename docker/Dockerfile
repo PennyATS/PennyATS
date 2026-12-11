@@ -8,6 +8,10 @@ WORKDIR /app
 RUN npm install --global pnpm@10.28.0
 COPY . .
 RUN pnpm install --frozen-lockfile
+# Fixed at build time (docs/careers.md): the careers asset prefix, and the public origin that may post forms.
+ARG CAREERS_ASSET_PREFIX=
+ARG PUBLIC_CAREERS_URL=
+ENV CAREERS_ASSET_PREFIX=$CAREERS_ASSET_PREFIX PUBLIC_CAREERS_URL=$PUBLIC_CAREERS_URL
 RUN pnpm --filter @pennyats/web build
 
 # Migrations need the source files, migration SQL, and the tsx CLI.

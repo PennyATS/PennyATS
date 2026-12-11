@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { MIN_PASSWORD_LENGTH } from "@pennyats/db";
+import { passwordHint } from "@/lib/account-security";
+import { getAccountSecurityPolicy } from "@/lib/account-security-data";
 import { ActionForm, Field, SubmitButton } from "@/components/form";
 import { isDemoMode } from "@/lib/demo";
 import { isSetupComplete } from "@/lib/instance";
@@ -8,6 +9,7 @@ import { setupAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function SetupPage() {
+  const policy = await getAccountSecurityPolicy();
   if (await isSetupComplete()) redirect("/login");
   // The demo is loaded by demo:reset; nobody may claim it as its first admin.
   if (isDemoMode()) {
@@ -26,7 +28,7 @@ export default async function SetupPage() {
       <ActionForm action={setupAction}>
         <Field label="Your name" name="name" autoComplete="name" required />
         <Field label="Email" name="email" type="email" autoComplete="email" required />
-        <Field label={`Password (${MIN_PASSWORD_LENGTH}+ characters)`} name="password" type="password" autoComplete="new-password" required />
+        <Field label={`Password (${passwordHint(policy)})`} name="password" type="password" autoComplete="new-password" required />
         <Field label="Confirm password" name="confirm" type="password" autoComplete="new-password" required />
         <SubmitButton>Create admin account</SubmitButton>
       </ActionForm>

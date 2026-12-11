@@ -108,7 +108,7 @@ export const TOOLS: ToolDef[] = [
     name: "get_candidate",
     title: "View a candidate",
     kind: "read",
-    description: "A candidate's profile, every application you can see (job, stage, status, rejection reason), tags, and their most recent notes.",
+    description: "A candidate's profile, every application you can see (job, stage, status, rejection reason, submitted question answers), tags, and their most recent notes.",
     input: { candidate_id: id("candidate") },
     run: async (client, a) => {
       const candidate = await client.get(`/candidates/${seg(a.candidate_id)}`);
@@ -421,6 +421,28 @@ export const TOOLS: ToolDef[] = [
       };
     },
     run: async (client, a) => client.delete(`/candidates/${seg(a.candidate_id)}`),
+  },
+  {
+    name: "merge_candidates",
+    title: "Merge a duplicate candidate profile",
+    kind: "destructive",
+    description:
+      "Merge a duplicate profile into the one that stays. Applications, notes, emails, interviews, scorecards, tags and resumes from both are kept, and the removed profile's old id keeps resolving to the survivor. Only do this when a person has confirmed the two are the same human; an integrity observation is never enough on its own. Needs a key with candidates:merge.",
+    input: {
+      candidate_id: id("surviving candidate"),
+      merge_candidate_id: id("duplicate candidate to merge in and remove"),
+      confirm,
+    },
+    preview: async (client, a) => {
+      const r = await client.post(`/candidates/${seg(a.candidate_id)}/merge`, { merge_candidate_id: a.merge_candidate_id, dry_run: true });
+      return {
+        would: "merge the second profile into the first and remove it. This cannot be undone through the API.",
+        applications_moved: r.moved_applications,
+        same_job_applications_combined: r.combined_applications,
+        blockers: r.blockers,
+      };
+    },
+    run: async (client, a) => client.post(`/candidates/${seg(a.candidate_id)}/merge`, { merge_candidate_id: a.merge_candidate_id }),
   },
 ];
 

@@ -46,16 +46,53 @@ function docxContainer(bytes: Uint8Array): boolean {
     names.has("word/document.xml") && !names.has("word/vbaproject.bin");
 }
 
+const OLE_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+function hasOleSignature(bytes: Uint8Array): boolean {
+  return bytes.length >= 8 && OLE_SIGNATURE.every((byte, index) => bytes[index] === byte);
+}
+
+/** True when a `.docx` upload is password-protected (either OLE EncryptedPackage or encrypted ZIP entry). */
+export function isEncryptedDocx(bytes: Uint8Array): boolean {
+  const data = Buffer.from(bytes);
+  if (hasOleSignature(bytes)) {
+    const utf16 = data.toString("utf16le");
+    return utf16.includes("EncryptedPackage") || utf16.includes("EncryptionInfo");
+  }
+  if (data.length < 22 || data.readUInt32LE(0) !== 0x04034b50) return false;
+  let end = -1;
+  for (let i = data.length - 22; i >= Math.max(0, data.length - 65_557); i--) {
+    if (data.readUInt32LE(i) === 0x06054b50 && i + 22 + data.readUInt16LE(i + 20) === data.length) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) return false;
+  const count = data.readUInt16LE(end + 10);
+  const size = data.readUInt32LE(end + 12);
+  const offset = data.readUInt32LE(end + 16);
+  if (!count || count > 1000 || offset + size > end) return false;
+  let cursor = offset;
+  for (let i = 0; i < count; i++) {
+    if (cursor + 46 > offset + size || data.readUInt32LE(cursor) !== 0x02014b50) return false;
+    if (data.readUInt16LE(cursor + 8) & 1) return true;
+    cursor += 46 + data.readUInt16LE(cursor + 28) + data.readUInt16LE(cursor + 30) + data.readUInt16LE(cursor + 32);
+  }
+  return false;
+}
+
 /** Extension and size are checked separately before reading the upload. */
 export function checkResumeContent(name: string, bytes: Uint8Array): string | null {
   const extension = name.slice(name.lastIndexOf(".")).toLowerCase();
+  if (extension === ".docx" && isEncryptedDocx(bytes)) {
+    return "This Word file is password-protected. Remove the password or upload an unprotected copy.";
+  }
   let valid = false;
   if (extension === ".pdf") {
     valid = prefix(bytes, "%PDF-") &&
       Buffer.from(bytes.subarray(Math.max(0, bytes.length - 1024))).includes("%%EOF");
   } else if (extension === ".doc") {
-    valid = bytes.length >= 8 && [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
-      .every((byte, index) => bytes[index] === byte);
+    valid = hasOleSignature(bytes);
   } else if (extension === ".docx") {
     valid = docxContainer(bytes);
   } else if (extension === ".rtf") {

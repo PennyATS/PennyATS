@@ -42,6 +42,7 @@ curl -H "Authorization: Bearer $PENNYATS_API_KEY" https://ats.example.com/api/v1
 | `candidates:read` | Search and view candidates | `candidates.view` |
 | `candidates:write` | Add candidates | `candidates.create` |
 | `candidates:delete` | Permanently delete candidates | `privacy.delete` |
+| `candidates:merge` | Merge two profiles that are the same person | `candidates.edit` (and every candidate and job visible) |
 | `applications:read` | List and view applications | `applications.view` |
 | `applications:write` | Add applications, move stages, hire, reject, withdraw, reopen | `applications.move` |
 | `scorecards:read` | Read scorecards, blind until the key's user submits | `scorecards.view` |
@@ -113,6 +114,7 @@ Each key may make 300 requests a minute by default (`API_RATE_LIMIT_PER_MINUTE`)
 | GET, POST | `/jobs/{id}/stages` | `stages:read`, `stages:write` |
 | GET, POST | `/candidates` | `candidates:read`, `candidates:write` |
 | GET, DELETE | `/candidates/{id}` | `candidates:read`, `candidates:delete` |
+| POST | `/candidates/{id}/merge` | `candidates:merge` |
 | GET, POST | `/candidates/{id}/tags` | `tags:read`, `tags:write` |
 | DELETE | `/candidates/{id}/tags/{tag}` | `tags:write` |
 | GET, POST | `/candidates/{id}/notes` | `notes:read`, `notes:write` |
@@ -192,6 +194,7 @@ An admin adds webhook endpoints in **Settings > API and webhooks** and picks the
 | `hire.completed` | A hire was marked completed |
 | `hire.no_show` | A hire did not show up |
 | `hire.cancelled` | A hire was cancelled (reason code only) |
+| `candidate.merged` | Two candidate profiles were merged (ids only) |
 
 Events fire whether the change came from the app, the careers page, or the API.
 
@@ -235,6 +238,7 @@ Hire events carry ids, enums, dates, and the department label only, exactly:
 | `hire.completed` | `hire_id`, `application_id`, `job_id`, `completed_at` |
 | `hire.no_show` | `hire_id`, `application_id`, `job_id`, `start_date` |
 | `hire.cancelled` | `hire_id`, `application_id`, `candidate_id`, `job_id`, `reason_code` |
+| `candidate.merged` | `candidate_id` (the survivor), `merged_candidate_id` (still resolves through the API) |
 
 `GET /hires/{id}/events` returns the hire's timeline, the same events with who did it. Webhooks for `hire.started` and `hire.cancelled` can trigger automation in other systems, so connect them deliberately; PennyATS itself emails and contacts nobody.
 
@@ -284,4 +288,4 @@ Signing secrets are encrypted in the database with `AUTH_SECRET` (HMAC needs the
 - **Why zod.** The API needed one schema per endpoint for validation and documentation. zod 4 converts to JSON Schema itself, so that is one small dependency instead of a validator plus an OpenAPI generator.
 
 ### Ranked candidate search (#250)
-`GET /candidates` accepts `sort=relevance|newest`; positive Boolean search terms default to relevance. Searches without positive terms remain newest-first. Results include `match_reasons` (field and plain-text excerpt); note and application evidence also require the corresponding key scope and user permissions. Phone screen evidence requires both `notes:read` and `applications:read`, plus the user's `applications.view` and `notes.phone_screen.read` permissions. Reuse the returned opaque `next_cursor` only with the same query, sort and filters; restart pagination after changing any of them. Relevance is query matching, not a candidate suitability assessment. Stored GIN-indexed search vectors refresh when source records change and inherit each table's RLS. Restricted-role regression tests passed, and the 10,000-candidate benchmark measured 298.9 ms median in CI.
+`GET /candidates` accepts `sort=relevance|newest`; positive Boolean search terms default to relevance. Searches without positive terms remain newest-first. Results include `match_reasons` (field and plain-text excerpt); note and application evidence also require the corresponding key scope and user permissions. Phone screen evidence requires both `notes:read` and `applications:read`, plus the user's `applications.view` and `notes.phone_screen.read` permissions. Reuse the returned opaque `next_cursor` only with the same query, sort and filters; restart pagination after changing any of them. Relevance is query matching, not a candidate suitability assessment. Stored GIN-indexed search vectors refresh when source records change and inherit each table's RLS. Restricted-role regression tests passed, and the 10,000-candidate benchmark measured 266.7 ms median in on-demand CI before rebasing.

@@ -1,11 +1,13 @@
 name: Security
 
-# Supply-chain and code scanning that gates pull requests (#120): new dependencies with known
-# vulnerabilities, CodeQL static analysis, and leaked secrets in the changes.
+# Every-PR security gate (#120, #295): dependency review, CodeQL, and secret scan.
+# These are required status checks on main. Heavier Docker/demo/Playwright jobs live in ci.yml
+# and are deep-suite only.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   schedule:
     - cron: "17 5 * * 1"
 
@@ -52,6 +54,8 @@ jobs:
 
   secrets:
     name: Secret scanning
+    # On the weekly schedule TruffleHog would compare main with itself and fail; pushes and PRs are already scanned (#289).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

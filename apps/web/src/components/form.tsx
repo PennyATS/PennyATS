@@ -3,7 +3,7 @@
 import { Fragment, useActionState } from "react";
 import { useFormStatus } from "react-dom";
 
-export type FormState = { error?: string; message?: string } | undefined;
+export type FormState = { error?: string; fieldErrors?: Record<string, string>; message?: string } | undefined;
 export type FormAction = (state: FormState, form: FormData) => Promise<FormState>;
 
 /**
@@ -68,6 +68,8 @@ export function Field({
   type = "text",
   required,
   defaultValue,
+  value,
+  onChange,
   autoComplete,
   placeholder,
   list,
@@ -78,6 +80,8 @@ export function Field({
   type?: string;
   required?: boolean;
   defaultValue?: string | null;
+  value?: string;
+  onChange?: React.ChangeEventHandler<HTMLInputElement>;
   autoComplete?: string;
   placeholder?: string;
   /** Suggestions from a `<datalist>` with this id. */
@@ -94,7 +98,7 @@ export function Field({
         name={name}
         type={type}
         required={required}
-        defaultValue={defaultValue ?? undefined}
+        {...(value !== undefined ? { value, onChange } : { defaultValue: defaultValue ?? undefined })}
         autoComplete={autoComplete}
         placeholder={placeholder}
         list={list}

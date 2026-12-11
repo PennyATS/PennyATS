@@ -1,5 +1,5 @@
 {
-  "id": "3744f789-97a0-4928-bd64-2174a0cfb718",
+  "id": "9c0cb01a-af85-4b1d-aa7e-4caf80fb0217",
   "prevId": "ba82dbac-0e8b-4bec-b6a8-912a322aac69",
   "version": "7",
   "dialect": "postgresql",
@@ -275,16 +275,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "search_vector": {
-          "name": "search_vector",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "setweight(to_tsvector('simple', \"body\"), 'C')",
-            "type": "stored"
-          }
-        },
         "author_id": {
           "name": "author_id",
           "type": "uuid",
@@ -326,21 +316,6 @@
           "isUnique": true,
           "concurrently": false,
           "method": "btree",
-          "with": {}
-        },
-        "application_notes_search_vector_idx": {
-          "name": "application_notes_search_vector_idx",
-          "columns": [
-            {
-              "expression": "search_vector",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
           "with": {}
         }
       },
@@ -421,16 +396,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "search_vector": {
-          "name": "search_vector",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "setweight(to_tsvector('simple', coalesce(\"rejection_reason\", '')), 'C')",
-            "type": "stored"
-          }
-        },
         "applied_at": {
           "name": "applied_at",
           "type": "timestamp with time zone",
@@ -487,21 +452,6 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
-          "with": {}
-        },
-        "applications_search_vector_idx": {
-          "name": "applications_search_vector_idx",
-          "columns": [
-            {
-              "expression": "search_vector",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
           "with": {}
         }
       },
@@ -1330,16 +1280,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "search_vector": {
-          "name": "search_vector",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "\n      setweight(to_tsvector('simple', coalesce(\"full_name\", '')), 'A') ||\n      setweight(to_tsvector('simple', coalesce(pennyats_search_tags(\"tags\"), '')), 'A') ||\n      setweight(to_tsvector('simple', coalesce(\"resume_text\", '')), 'B')",
-            "type": "stored"
-          }
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1362,21 +1302,6 @@
           "isUnique": true,
           "concurrently": false,
           "method": "btree",
-          "with": {}
-        },
-        "candidates_search_vector_idx": {
-          "name": "candidates_search_vector_idx",
-          "columns": [
-            {
-              "expression": "search_vector",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
           "with": {}
         }
       },
@@ -4052,16 +3977,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "search_vector": {
-          "name": "search_vector",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "setweight(to_tsvector('simple', \"body\"), 'C')",
-            "type": "stored"
-          }
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4084,21 +3999,6 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
-          "with": {}
-        },
-        "notes_search_vector_idx": {
-          "name": "notes_search_vector_idx",
-          "columns": [
-            {
-              "expression": "search_vector",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
           "with": {}
         }
       },
@@ -5065,6 +4965,13 @@
         },
         "reauthenticated_at": {
           "name": "reauthenticated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,

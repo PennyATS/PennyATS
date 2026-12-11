@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { CandidateTabs } from "@/components/candidate-tabs";
 import { openFindingCount } from "@/lib/integrity";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { resolveCandidateId } from "@/lib/candidate-merge";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   activity,
   applicationNotes,
+  applicationAnswers,
   applications,
   candidates,
+  candidateAliases,
   candidateAvailabilityLinks,
   candidateAvailabilityWindows,
   emails,
@@ -40,6 +43,8 @@ import { getOrgLists } from "@/lib/org-lists-data";
 import { filtersQuery, readFilters, reviewNeighbors } from "@/lib/candidate-search";
 import { ReviewNav } from "./review-nav";
 import { RESUME_EXTENSIONS } from "@/lib/validation";
+import { parseStatusMessage } from "@/lib/resume-parser/types";
+import { resumeDownloadAllowed } from "@/lib/malware-scan";
 import {
   addNoteAction,
   addTagsAction,
@@ -66,8 +71,11 @@ export default async function CandidatePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { id } = await params;
+  const { id: requestedId } = await params;
   const user = await requireUser("candidates.view");
+  // A profile that was merged into another keeps working: its old link opens the surviving one (#311).
+  const id = await resolveCandidateId(requestedId);
+  if (id !== requestedId) redirect(`/candidates/${id}`);
   if (!isUuid(id) || !(await canSeeCandidate(user, id))) notFound();
   const manage = can(user, "candidates.edit");
   // Summaries cover every scorecard, so only people who may see them all get the button.
@@ -75,6 +83,8 @@ export default async function CandidatePage({
 
   const [candidate] = await db().select().from(candidates).where(eq(candidates.id, id));
   if (!candidate) notFound();
+  const mergedProfiles = await db().select({ id: candidateAliases.id, resumeKey: candidateAliases.resumeKey, resumeName: candidateAliases.resumeName })
+    .from(candidateAliases).where(eq(candidateAliases.candidateId, id));
 
   // The list this profile was opened from, for previous / next while reviewing.
   const listFilters = readFilters(await searchParams);
@@ -153,6 +163,10 @@ export default async function CandidatePage({
   ]);
   // Phone screen notes need their own read permission (#97), checked per job so team roles count.
   // Each control on an application follows the permission its action checks, on that job (#105).
+  const answers = appIds.length
+    ? await db().select().from(applicationAnswers).where(inArray(applicationAnswers.applicationId, appIds))
+      .orderBy(asc(applicationAnswers.position), asc(applicationAnswers.createdAt), asc(applicationAnswers.id))
+    : [];
   const acts = new Map(apps.map((a) => [a.id, applicationActions(user, a.jobId)]));
   // Hired applications whose hire record is still open: they cannot be reopened, rejected, or withdrawn until the hire is cancelled (#268).
   const openHireApps = new Set(
@@ -320,6 +334,13 @@ export default async function CandidatePage({
           listLabel={listQuery ? "Back to list" : "All candidates"}
         />
       </div>
+      {mergedProfiles.length > 0 && (
+        <p className="muted mt-1 text-sm">
+          {mergedProfiles.length === 1 ? "1 duplicate profile was merged into this one." : `${mergedProfiles.length} duplicate profiles were merged into this one.`}
+          {mergedProfiles.filter((m) => m.resumeKey).map((m) => <span key={m.id}> <a className="link" href={`/api/resumes/${candidate.id}?previous=${m.id}`}>Previous resume ({m.resumeName ?? "file"})</a></span>)}
+        </p>
+      )}
+      {manage && can(user, "candidates.view_all") && <p className="mt-1 text-sm"><Link href={`/candidates/merge?keep=${candidate.id}`} className="link">Merge duplicate</Link></p>}
       <CandidateTabs candidateId={candidate.id} current="profile" query={listQuery} showIntegrity={showIntegrity} openCount={integrityOpen.open} />
       <div className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Tags">
         {candidate.tags.map((tag) => (
@@ -395,8 +416,13 @@ export default async function CandidatePage({
             {/* Plain text, never HTML. */}
             <pre className="inset mt-2 max-h-[32rem] overflow-auto whitespace-pre-wrap font-sans text-sm leading-relaxed">{candidate.resumeText}</pre>
           </details>
+        ) : candidate.resumeKey ? (
+          <p className={candidate.resumeParseStatus === "failed" ? "error text-xs" : "muted text-xs"}>
+            {parseStatusMessage(candidate.resumeParseStatus, candidate.resumeParseError) ??
+              "Resume text has not been extracted yet. Run pnpm resumes:backfill or re-upload the file."}
+          </p>
         ) : (
-          !candidate.resumeKey && <p className="muted">Upload a resume to keep it with this candidate. Plain-text files also become searchable.</p>
+          <p className="muted">Upload a resume to keep it with this candidate. PDF, DOCX, and TXT resumes are automatically extracted for search.</p>
         )}
       </section>
 
@@ -414,6 +440,17 @@ export default async function CandidatePage({
                   <span className="capitalize">{app.status}</span> · applied {app.appliedAt.toLocaleDateString()}
                 </span>
               </div>
+              {answers.some((r) => r.applicationId === app.id) && <details className="inset p-3" open>
+                <summary className="cursor-pointer font-medium">Application answers</summary>
+                <dl className="mt-3 space-y-3">
+                  {answers.filter((r) => r.applicationId === app.id).map((r) => <div key={r.id}>
+                    <dt className="font-medium">{r.question.label}</dt>
+                    <dd className="mt-1 whitespace-pre-wrap break-words">{r.values.join("; ")}
+                      {r.fileKey && resumeDownloadAllowed(r.fileScanStatus) ? <a className="link" href={`/api/application-answers/${r.id}/file`}>{r.fileName || "Download file"}</a> : r.fileName ? `${r.fileName} (${r.fileKey ? "file unavailable" : "file not transferred"})` : null}
+                    </dd>
+                  </div>)}
+                </dl>
+              </details>}
               {app.status === "rejected" && app.rejectionReason && (
                 <p className="muted">Reason: {app.rejectionReason}</p>
               )}
@@ -719,6 +756,10 @@ function describe(type: string, data: Record<string, unknown>, stageName: Map<st
       return `marked ${String(data.interview)} as held`;
     case "interview_cancelled":
       return `cancelled ${String(data.interview)}`;
+    case "candidate_merged": {
+      const n = Number(data.movedApplications ?? 0) + Number(data.combinedApplications ?? 0);
+      return `merged a duplicate profile into this one (${n} application${n === 1 ? "" : "s"})`;
+    }
     default:
       return type;
   }

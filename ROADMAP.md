@@ -19,7 +19,7 @@ PennyATS aims to be a near one-to-one open source alternative to Ashby and Green
 
 - [#115](https://github.com/PennyATS/PennyATS/issues/115) Public REST API with OpenAPI spec, scoped API keys, and webhooks. **Shipped** in [#127](https://github.com/PennyATS/PennyATS/pull/127): see [docs/api.md](docs/api.md).
 - [#116](https://github.com/PennyATS/PennyATS/issues/116) MCP server so Claude, ChatGPT, and Cursor can operate PennyATS (read-only mode, confirmation for destructive actions, audit logged). **Shipped**: see [docs/mcp.md](docs/mcp.md). Follow-up: OAuth on the HTTP endpoint for clients that can't send an API key header.
-- [#114](https://github.com/PennyATS/PennyATS/issues/114) Open, versioned data schema the ecosystem can build on. **Shipped**: see [docs/schema](docs/schema/README.md) (JSON Schema, compatibility policy, workspace export and import).
+- [#114](https://github.com/PennyATS/PennyATS/issues/114) Open, versioned data schema the ecosystem can build on. **Shipped**: see [docs/schema](docs/schema/README.md) (JSON Schema, compatibility policy, workspace export and import). Follow-ups from [#253](https://github.com/PennyATS/PennyATS/issues/253) exit-path review: portable binary attachment bundle ([#291](https://github.com/PennyATS/PennyATS/issues/291)), email history / interview plans / hire records in `1.x` ([#292](https://github.com/PennyATS/PennyATS/issues/292)), and custom role definitions / organization lists in `1.x` ([#293](https://github.com/PennyATS/PennyATS/issues/293)).
 - [#117](https://github.com/PennyATS/PennyATS/issues/117) Integration points for sourcing tools, schedulers, and AI assistants (relates to #26 and #43). **Shipped**: see [docs/integrations.md](docs/integrations.md) and the reference integrations in [`examples/`](examples).
 
 ## 2. Security and access
@@ -47,12 +47,14 @@ Builds on the privacy tools that already ship: notice and consent, export, perma
 ## 4. Candidate experience and careers page
 
 - [#123](https://github.com/PennyATS/PennyATS/issues/123) Near one-to-one parity with the Ashby and Greenhouse apply flow, served from the company's own domain or subpath (for example acme.com/careers), with job posting structured data for search
-- Related: custom branding [#25](https://github.com/PennyATS/PennyATS/issues/25) (careers company name, accent with contrast checks, logo), resume parsing in deferred ideas [#21](https://github.com/PennyATS/PennyATS/issues/21)
+- [#333](https://github.com/PennyATS/PennyATS/issues/333) Separate public careers origin from staff origin: careers on acme.com/careers (or careers.acme.com) while the ATS runs on its own host, enforced by host and covered by a proxy scenario test
+- Related: custom branding [#25](https://github.com/PennyATS/PennyATS/issues/25) (careers company name, accent with contrast checks, logo), local PDF/DOCX resume parsing [#315](https://github.com/PennyATS/PennyATS/issues/315) (see [docs/resume-parsing.md](docs/resume-parsing.md); OCR is out of scope)
 
 ## 5. Proof and credibility
 
 - [#125](https://github.com/PennyATS/PennyATS/issues/125) End-to-end hiring-cycle test matrix with published screenshots and a demo video
-- [#124](https://github.com/PennyATS/PennyATS/issues/124) Why switch: dated, cited cost comparison, tradeoffs, and a migration guide (uses CSV import [#20](https://github.com/PennyATS/PennyATS/issues/20))
+- [#124](https://github.com/PennyATS/PennyATS/issues/124) Why switch: dated, cited cost comparison, tradeoffs, and a migration guide (uses CSV import [#20](https://github.com/PennyATS/PennyATS/issues/20) and ATS migration importers [#253](https://github.com/PennyATS/PennyATS/issues/253))
+- [#253](https://github.com/PennyATS/PennyATS/issues/253) Migration importers for Ashby and Lever exports, full-history import (stage transitions, rejection reasons, notes, batch tags, dry-run preview), and switching guide ([docs/migrating.md](docs/migrating.md)): **in progress** in [#288](https://github.com/PennyATS/PennyATS/pull/288)
 
 ## 6. Onboarding for non-technical founders
 
@@ -74,7 +76,7 @@ Work ships in separately reviewed PRs. A capability is described as implemented 
 Use **planned** for an issue without merged implementation, **in progress** for active work, **implemented on a branch** for an open PR, **merged** for code on `main`, **verified** only for a stated passing test and environment, and **production ready** only after the applicable operational evidence is complete. These states are not interchangeable. [The gap matrix](docs/production-readiness.md) is a starting inventory; it does not certify a deployment.
 
 - [#102](https://github.com/PennyATS/PennyATS/issues/102): access and configuration audit logging, filters, CSV export, and retention **merged** in [#188](https://github.com/PennyATS/PennyATS/pull/188); a browser selector fix **merged** in [#192](https://github.com/PennyATS/PennyATS/pull/192). Deployment-specific verification remains an operator task.
-- [#103](https://github.com/PennyATS/PennyATS/issues/103): session revocation **merged** in [#184](https://github.com/PennyATS/PennyATS/pull/184). Optional TOTP and recovery codes **merged** in [#187](https://github.com/PennyATS/PennyATS/pull/187) with green browser CI. Required MFA, password policy, and configurable timeouts remain **planned** in [#234](https://github.com/PennyATS/PennyATS/issues/234); #103 is closed.
+- [#103](https://github.com/PennyATS/PennyATS/issues/103): session revocation **merged** in [#184](https://github.com/PennyATS/PennyATS/pull/184). Optional TOTP and recovery codes **merged** in [#187](https://github.com/PennyATS/PennyATS/pull/187) with green browser CI. Required MFA, password policy, and configurable timeouts are **implemented on a branch** ([#234](https://github.com/PennyATS/PennyATS/issues/234), draft PR [#248](https://github.com/PennyATS/PennyATS/pull/248)); #103 is closed.
 - [#118](https://github.com/PennyATS/PennyATS/issues/118): voluntary EEO field encryption and key rotation **merged** in [#182](https://github.com/PennyATS/PennyATS/pull/182). Resume/file sealing, rotatable integration secrets, and host at-rest docs are on [#207](https://github.com/PennyATS/PennyATS/pull/207). Contact details stay plaintext for search; host volume encryption remains an operator duty.
 - [#125](https://github.com/PennyATS/PennyATS/issues/125): hiring-cycle Playwright coverage **merged** in [#170](https://github.com/PennyATS/PennyATS/pull/170). Published screenshots, video, and coverage matrix remain outstanding. The issue stays open.
 - [#177](https://github.com/PennyATS/PennyATS/issues/177): portable backup-set tooling and an isolated synthetic restore drill **merged** in [#183](https://github.com/PennyATS/PennyATS/pull/183). Production scheduling, encrypted off-host retention, alerts, provider runbooks, and measured recovery objectives remain open.
@@ -151,6 +153,19 @@ The design for this suite (data model, permissions, event catalog, token design,
 
 Out of scope for this suite: payroll, benefits administration, tax forms, background-check provider integrations (a later provider-neutral issue, gated on legal research like [#220](https://github.com/PennyATS/PennyATS/issues/220)), learning management and IT device management.
 
+## 10. Keyboard-first navigation
+
+Parent: [#249](https://github.com/PennyATS/PennyATS/issues/249), under the umbrella [#113](https://github.com/PennyATS/PennyATS/issues/113). Recruiters live in lists; a command palette and safe bulk actions make everyday hiring feel fast without copying another product's branding or code.
+
+| Phase | Issue | Status |
+|---|---|---|
+| 1. Command palette (Ctrl/Cmd+K, permission-aware destinations, jobs, candidate search, shortcut sheet) | [#249](https://github.com/PennyATS/PennyATS/issues/249) Phase 1 | **Merged** ([#290](https://github.com/PennyATS/PennyATS/pull/290)) |
+| 2. Bulk candidate actions (multi-select, tag/stage/reject/export, API and MCP) | [#249](https://github.com/PennyATS/PennyATS/issues/249) Phase 2 | planned (separate PR after Phase 1) |
+
+## CI velocity (pre-launch)
+
+[#295](https://github.com/PennyATS/PennyATS/issues/295) / [#301](https://github.com/PennyATS/PennyATS/issues/301): every PR runs the fast gate (typecheck, unit tests, build, dependency review, CodeQL, secret scan). Deep suites (Docker, demo, Playwright integration, restore) run nightly, on demand, or on ready PRs labelled `run-deep-ci` / `run-integration` — not on every push to `main`. Agents merge on the fast gate, do not auto-label deep CI, and do not babysit CI. See `AGENTS.md`.
+
 ## Already on the roadmap
 
 - Access and administration: [#93](https://github.com/PennyATS/PennyATS/issues/93) to [#105](https://github.com/PennyATS/PennyATS/issues/105)
@@ -167,4 +182,4 @@ Out of scope for this suite: payroll, benefits administration, tax forms, backgr
 
 ## Ranked candidate search (#250)
 
-- [#250](https://github.com/PennyATS/PennyATS/issues/250): Phase 1 lexical relevance, explanations, sort control, REST/MCP parity and GIN-indexed search columns are implemented in [#287](https://github.com/PennyATS/PennyATS/pull/287). Restricted-role integration passed and the 10,000-candidate search measured 298.9 ms median in on-demand CI. Phase 2 optional embeddings remains planned in a separate PR. No AI provider or pgvector is required for Phase 1.
+- [#250](https://github.com/PennyATS/PennyATS/issues/250): Phase 1 lexical relevance, explanations, sort control, REST/MCP parity and GIN-indexed search columns are implemented in [#287](https://github.com/PennyATS/PennyATS/pull/287). The original branch passed restricted-role integration and measured 266.7 ms median for the 10,000-candidate search in on-demand CI. See the PR for verification after rebasing. Phase 2 optional embeddings remains planned in a separate PR. No AI provider or pgvector is required for Phase 1.

@@ -3,9 +3,10 @@
  * migrated database, export that, and compare. Then import again to prove it's idempotent.
  */
 import { join } from "node:path";
-import { sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { createDb, users } from "@pennyats/db";
+import { applicationAnswers, applications, jobs, createDb, users } from "@pennyats/db";
 import { exportWorkspace, ExportDocument, importWorkspace } from "@pennyats/schema";
 import { expect, test } from "./fixtures";
 
@@ -23,7 +24,18 @@ test("export, import into a clean database, and export again gives the same docu
   try {
     await migrate(clean, { migrationsFolder: join(__dirname, "../../../../packages/db/migrations") });
 
+    const [sample] = await source.select().from(applications).limit(1);
+    const [sampleJob] = await source.select().from(jobs).where(eq(jobs.id, sample.jobId));
+    const question = { id: randomUUID(), type: "short_text" as const, label: "Round-trip question", help_text: "", required: true, options: [] };
+    const fileQuestion = { ...question, id: randomUUID(), type: "file" as const, label: "Work sample" };
+    await source.update(jobs).set({ applicationQuestions: [question, fileQuestion] }).where(eq(jobs.id, sample.jobId));
+    const fixtureAnswers = await source.insert(applicationAnswers).values([
+      { applicationId: sample.id, question, values: ["Plain <text>"], createdAt: new Date("2026-01-01T00:00:00Z") },
+      { applicationId: sample.id, question: fileQuestion, values: [], fileName: "sample.txt", createdAt: new Date("2026-01-01T00:00:00Z") },
+    ]).returning();
     const first = await exportWorkspace(source);
+    await source.update(jobs).set({ applicationQuestions: sampleJob.applicationQuestions }).where(eq(jobs.id, sample.jobId));
+    for (const row of fixtureAnswers) await source.delete(applicationAnswers).where(eq(applicationAnswers.id, row.id));
     expect(ExportDocument.safeParse(first).success).toBe(true);
     expect(first.candidates.length).toBeGreaterThan(100);
     expect(first.applications.some((a) => a.events.some((e) => e.type === "stage_changed"))).toBe(true);

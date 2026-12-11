@@ -10,7 +10,7 @@ and off by default.
 
 **Status: Early preview**
 
-[Quick start](#quick-start) · [Why PennyATS and migrating](docs/why-pennyats.md) · [Starting without an ATS](docs/getting-started-hiring.md) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Why PennyATS](docs/why-pennyats.md) · [Migrating from Greenhouse, Ashby, or Lever](docs/migrating.md) · [Starting without an ATS](docs/getting-started-hiring.md) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md)
 
 ## Preview
 
@@ -28,9 +28,9 @@ These images use fictional candidates from the demo seed.
 
 - **Sign in and roles.** First-run setup creates the admin. Admins invite teammates, change roles, deactivate accounts, and issue one-time password reset links to copy and send. Interviewers only see jobs they're on the hiring team for.
 - **Jobs.** Create and edit jobs as draft, open, or closed. Each job has its own pipeline stages (rename, reorder, add, remove) and hiring team.
-- **Careers page.** Open jobs are listed at `/careers` with an apply form and resume upload. Includes basic spam protection, JobPosting structured data for search, and [docs for serving careers on your own domain or subpath](docs/careers.md).
+- **Careers page.** Open jobs are listed at `/careers` with an apply form, resume upload, and [pure-local PDF/DOCX resume parsing](docs/resume-parsing.md) (searchable text and non-blocking contact prefill; OCR is out of scope). Includes basic spam protection, JobPosting structured data for search, and [docs for serving careers on your own domain or subpath](docs/careers.md).
 - **Applications.** Candidates are matched by email, so someone applying to a second role keeps one profile. Recruiters can add candidates by hand, move them between stages, reject with a reason, or mark them withdrawn.
-- **CSV import.** Map Greenhouse-style or generic candidate CSV columns, preview rows, and import current applications without duplicating a candidate or application. See the [migration guide](docs/why-pennyats.md#moving-from-another-ats) for the supported fields and limits.
+- **CSV import and ATS migration.** Auto-detect or map **Greenhouse**, **Ashby**, **Lever**, or generic spreadsheet CSV columns, preview new vs. duplicate rows and warnings before writing, tag each imported batch (for example `#imported-ashby-2026-12`), and bring over applications, stage history, rejection reasons, and mapped notes without duplicating records on rerun. See the [migration guide](docs/migrating.md) for verified vendor column maps and limits.
 - **Pipeline board.** A kanban view per job. Drag candidates between stages, or use the arrow buttons from the keyboard. Cards show days in stage and scorecard results.
 - **Interview loop.** Plan the interviews for each stage of a job (who runs them, what they cover, and instructions). Candidates get those interviews automatically when they enter the stage, with a status from "to schedule" to "complete", and the job overview flags interviewers whose feedback is overdue.
 - **Scorecards.** Each job has its own list of attributes, rated 1 to 4, plus an overall recommendation from Strong no to Strong yes. Interviewers can't see anyone else's scorecard until they've submitted their own, so earlier feedback doesn't sway them.
@@ -106,7 +106,8 @@ Deleted data still exists in any database or file backups you keep, so expire th
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | Any Postgres connection string. Required. |
-| `APP_URL` | Public URL of the app, used in invite links. Use `https://` in production so the login cookie is marked Secure. |
+| `APP_URL` | Staff origin (where people sign in), used in invite and reset links. An origin with no path. Use `https://` in production so the login cookie is marked Secure. |
+| `PUBLIC_CAREERS_URL` | Optional. Where candidates see careers pages (for example your main site, forwarding `/careers*`). Defaults to `APP_URL`. See [docs/careers.md](docs/careers.md). |
 | `STORAGE_DIR` | Where uploaded resumes are saved. Defaults to `apps/web/.data/uploads`. Back it up along with your database. |
 | `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL` | Optional. `anthropic` or `openai`. Leave blank to keep every AI feature hidden. |
 | `AI_BASE_URL` | Optional. Use an OpenAI-compatible server instead of the public API, for example a local model through Ollama (`http://localhost:11434/v1`). |
@@ -122,6 +123,8 @@ Recruiters can schedule an interview manually from the candidate profile without
 Stage scheduling settings live under each job. Automatic link delivery and reminders use SMTP and are opt-in. Run `pnpm scheduling:mail` regularly (for example every minute with cron) to dispatch due messages. The candidate profile shows queued, sent, failed, and suppressed messages. A failed SMTP attempt requires an explicit recruiter retry after checking the mail server; an uncertain sending claim is not replayed automatically.
 
 With SMTP configured, admins can email team invites and password reset links. They can manage candidate email templates under **Admin → Email delivery**; recruiters can send a template from a candidate profile. Sent messages appear in the candidate timeline. If SMTP is unavailable, admins still receive a copyable invite or reset link.
+
+**What is sent out of the box.** One email: an application-received confirmation to the applicant, right after they apply on the careers page (once per application, and at most one per candidate per hour). It is on by default, can be turned off or overridden per job under **Admin → Email delivery**, and its wording is an ordinary template you can edit. It is never sent for imported or manually added candidates or API-created applications, and without SMTP it is recorded as skipped on the candidate timeline while the application still succeeds. Stage emails only go out if you attach a template to a stage.
 
 Run `pnpm calendar:sync` regularly to pull Google Calendar edits, cancellations, and RSVP changes into PennyATS. Google API credentials and each interviewer's calendar connection are required for live calendar features. Recruiters can also refresh a linked interview from its candidate profile.
 
@@ -209,7 +212,7 @@ For the longer-term direction (agent-ready API and MCP server, security, complia
 ### Proposals still to scope
 
 - [Agency portal](https://github.com/PennyATS/PennyATS/issues/24), [custom branding](https://github.com/PennyATS/PennyATS/issues/25), [sourcing extension](https://github.com/PennyATS/PennyATS/issues/26), [expanded analytics](https://github.com/PennyATS/PennyATS/issues/28), and [a light/dark theme toggle](https://github.com/PennyATS/PennyATS/issues/30).
-- [Deferred ideas](https://github.com/PennyATS/PennyATS/issues/21) include offers and e-signatures (which would fill in the offer acceptance rate on the executive dashboard), job-board posting, resume parsing for PDF and Word files, and multi-tenant hosting.
+- [Deferred ideas](https://github.com/PennyATS/PennyATS/issues/21) include offers and e-signatures (which would fill in the offer acceptance rate on the executive dashboard), job-board posting, and multi-tenant hosting.
 
 ## License
 

@@ -1,12 +1,12 @@
 import { auditCsvTable, parseAuditFilters } from "@/lib/audit";
 import { queryAuditEntries } from "@/lib/audit-query";
-import { getCurrentUser } from "@/lib/auth";
+import { getRouteUser } from "@/lib/auth";
 import { toCsv } from "@/lib/csv";
 import { can } from "@/lib/permissions";
 
 /** Filtered audit log CSV export, gated by `audit.view`. */
 export async function GET(request: Request) {
-  const user = await getCurrentUser();
+  const user = await getRouteUser();
   if (!user || !can(user, "audit.view")) {
     return new Response("Not found", { status: 404 });
   }

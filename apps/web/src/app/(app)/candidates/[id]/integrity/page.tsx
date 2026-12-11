@@ -46,6 +46,8 @@ export default async function CandidateIntegrityPage({
   const reviewQuery = fromReview ? reviewFiltersQuery(readReviewFilters(sp)) : "";
   const tabQuery = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : []))).toString();
   const review = can(user, "integrity.review");
+  // Merging (#311) is a separate permission check from reviewing: it needs to edit and see every candidate.
+  const merge = can(user, "candidates.edit") && can(user, "candidates.view_all");
 
   const open = view.findings.filter((f) => f.status === "open");
   const decided = view.findings.filter((f) => f.status !== "open" && f.status !== "not_observed");
@@ -117,13 +119,13 @@ export default async function CandidateIntegrityPage({
         </section>
       )}
 
-      <FindingGroup title="Open" findings={open} candidateId={id} review={review} empty="No open observations." />
-      {decided.length > 0 && <FindingGroup title="Reviewed" findings={decided} candidateId={id} review={review} />}
+      <FindingGroup title="Open" findings={open} candidateId={id} review={review} merge={merge} empty="No open observations." />
+      {decided.length > 0 && <FindingGroup title="Reviewed" findings={decided} candidateId={id} review={review} merge={merge} />}
       {gone.length > 0 && (
         <details className="mt-6">
           <summary className="link cursor-pointer text-sm">No longer observed ({gone.length})</summary>
           <p className="muted mt-1 text-xs">A later check did not see these again, for example because a record changed. They are kept for history.</p>
-          <FindingGroup title="No longer observed" hideTitle findings={gone} candidateId={id} review={review} />
+          <FindingGroup title="No longer observed" hideTitle findings={gone} candidateId={id} review={review} merge={merge} />
         </details>
       )}
 
@@ -164,6 +166,7 @@ function FindingGroup({
   findings,
   candidateId,
   review,
+  merge,
   empty,
 }: {
   title: string;
@@ -171,6 +174,7 @@ function FindingGroup({
   findings: FindingView[];
   candidateId: string;
   review: boolean;
+  merge: boolean;
   empty?: string;
 }) {
   return (
@@ -182,7 +186,7 @@ function FindingGroup({
         <ul className="mt-3 space-y-3">
           {findings.map((f) => (
             <li key={f.id}>
-              <FindingCard finding={f} candidateId={candidateId} review={review} />
+              <FindingCard finding={f} candidateId={candidateId} review={review} merge={merge} />
             </li>
           ))}
         </ul>
@@ -191,7 +195,7 @@ function FindingGroup({
   );
 }
 
-function FindingCard({ finding: f, candidateId, review }: { finding: FindingView; candidateId: string; review: boolean }) {
+function FindingCard({ finding: f, candidateId, review, merge }: { finding: FindingView; candidateId: string; review: boolean; merge: boolean }) {
   const meta = ruleMeta(f.ruleId);
   const visible = f.related.filter((r): r is Extract<typeof r, { visible: true }> => r.visible);
   const visibleIds = [...new Map(visible.map((r) => [r.candidateId, r])).values()];
@@ -214,6 +218,9 @@ function FindingCard({ finding: f, candidateId, review }: { finding: FindingView
             {visibleIds.map((r) => (
               <li key={r.candidateId}>
                 <Link href={`/candidates/${r.candidateId}/integrity`} className="link">{r.name}</Link>
+                {merge && f.ruleId === "candidate.possible_duplicate" && (
+                  <> · <Link href={`/candidates/merge?keep=${candidateId}&merge=${r.candidateId}`} className="link">Review merge</Link></>
+                )}
               </li>
             ))}
             {hidden > 0 && (

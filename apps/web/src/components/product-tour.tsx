@@ -24,6 +24,39 @@ function sameRect(a: Rect | null, b: Rect | null): boolean {
   return a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
 }
 
+type ViewBox = { left: number; top: number; width: number; height: number };
+
+/**
+ * The part of the page the person can actually see. When they pinch-zoom, `position: fixed` stays
+ * pinned to the layout viewport, so an overlay sized with inset-0 can end up off screen and its
+ * buttons unreachable. Tracking the visual viewport keeps the tour on screen at any zoom.
+ */
+function useViewBox(active: boolean): ViewBox | null {
+  const [box, setBox] = useState<ViewBox | null>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!active || !vv) {
+      setBox(null);
+      return;
+    }
+    const update = () =>
+      setBox((prev) => {
+        const next = { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height };
+        return prev && prev.left === next.left && prev.top === next.top && prev.width === next.width && prev.height === next.height
+          ? prev
+          : next;
+      });
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, [active]);
+  return box;
+}
+
 function withSampleJob(steps: readonly TourStep[], sampleJobId: string | null): TourStep[] {
   return steps.map((step) => {
     if (step.id !== "pipeline" || !sampleJobId) return step;
@@ -68,6 +101,8 @@ export function ProductTour({
   const bodyId = useId();
   const finishing = useRef(false);
   const navigatedFor = useRef<string | null>(null);
+
+  const view = useViewBox(open);
 
   const step = steps[index]!;
   const stepId = step.id;
@@ -195,36 +230,54 @@ export function ProductTour({
   if (!open) return null;
 
   const pad = 6;
+  // The overlay sits at the visible area's corner; element rects are measured from the layout viewport.
+  const offX = view?.left ?? 0;
+  const offY = view?.top ?? 0;
   const highlight = rect
     ? {
-        top: Math.max(0, rect.top - pad),
-        left: Math.max(0, rect.left - pad),
+        top: Math.max(0, rect.top - offY - pad),
+        left: Math.max(0, rect.left - offX - pad),
         width: rect.width + pad * 2,
         height: rect.height + pad * 2,
       }
     : null;
 
-  const popoverStyle: React.CSSProperties = highlight
+  // Positions below are relative to the visible area (`view`), which equals the window unless zoomed.
+  const areaW = view?.width ?? window.innerWidth;
+  const areaH = view?.height ?? window.innerHeight;
+  const popoverW = Math.min(areaW - 24, rect ? 320 : 352);
+
+  // On a phone the spotlighted element is usually hidden or tiny, so the card always sits in the middle.
+  const popoverStyle: React.CSSProperties = highlight && areaW >= 640
     ? {
-        position: "fixed",
-        top: Math.min(highlight.top + highlight.height + 12, window.innerHeight - 220),
-        left: Math.min(Math.max(12, highlight.left), window.innerWidth - 340),
-        width: "min(20rem, calc(100vw - 1.5rem))",
+        position: "absolute",
+        top: Math.max(12, Math.min(highlight.top + highlight.height + 12, areaH - 220)),
+        left: Math.max(12, Math.min(highlight.left, areaW - popoverW - 12)),
+        width: popoverW,
+        maxHeight: areaH - 24,
+        overflowY: "auto",
         zIndex: 60,
       }
     : {
-        position: "fixed",
+        position: "absolute",
         top: "50%",
         left: "50%",
         transform: "translate(-50%, -50%)",
-        width: "min(22rem, calc(100vw - 1.5rem))",
+        width: popoverW,
+        maxHeight: areaH - 24,
+        overflowY: "auto",
         zIndex: 60,
       };
 
   const last = index === steps.length - 1;
 
   return (
-    <div className="fixed inset-0 z-50" data-testid="product-tour" role="presentation">
+    <div
+      className="fixed z-50 overflow-hidden"
+      style={view ? { left: view.left, top: view.top, width: view.width, height: view.height } : { inset: 0 }}
+      data-testid="product-tour"
+      role="presentation"
+    >
       <div className="absolute inset-0 bg-black/45" aria-hidden="true" onClick={() => void finish()} />
       {highlight && (
         <div

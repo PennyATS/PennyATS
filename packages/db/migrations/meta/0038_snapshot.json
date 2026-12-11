@@ -1,6 +1,6 @@
 {
-  "id": "3b578c3e-28c7-4c64-9648-d8878ea2c390",
-  "prevId": "3744f789-97a0-4928-bd64-2174a0cfb718",
+  "id": "d3878a4b-2f26-4f6a-8383-222f36407939",
+  "prevId": "9c0cb01a-af85-4b1d-aa7e-4caf80fb0217",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -62,21 +62,6 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
-          "with": {}
-        },
-        "activity_search_grams_idx": {
-          "name": "activity_search_grams_idx",
-          "columns": [
-            {
-              "expression": "pennyats_search_grams(\"data\"::text)",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
           "with": {}
         }
       },
@@ -290,16 +275,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "search_vector": {
-          "name": "search_vector",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "setweight(to_tsvector('simple', \"body\"), 'C')",
-            "type": "stored"
-          }
-        },
         "author_id": {
           "name": "author_id",
           "type": "uuid",
@@ -341,21 +316,6 @@
           "isUnique": true,
           "concurrently": false,
           "method": "btree",
-          "with": {}
-        },
-        "application_notes_search_vector_idx": {
-          "name": "application_notes_search_vector_idx",
-          "columns": [
-            {
-              "expression": "search_vector",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
           "with": {}
         }
       },
@@ -436,16 +396,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "search_vector": {
-          "name": "search_vector",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "setweight(to_tsvector('simple', coalesce(\"rejection_reason\", '')), 'C')",
-            "type": "stored"
-          }
-        },
         "applied_at": {
           "name": "applied_at",
           "type": "timestamp with time zone",
@@ -502,21 +452,6 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
-          "with": {}
-        },
-        "applications_search_vector_idx": {
-          "name": "applications_search_vector_idx",
-          "columns": [
-            {
-              "expression": "search_vector",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
           "with": {}
         }
       },
@@ -655,6 +590,106 @@
           "tableTo": "api_keys",
           "columnsFrom": [
             "api_key_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.candidate_aliases": {
+      "name": "candidate_aliases",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "candidate_id": {
+          "name": "candidate_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "merged_by": {
+          "name": "merged_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "merged_at": {
+          "name": "merged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "snapshot": {
+          "name": "snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "resume_key": {
+          "name": "resume_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resume_name": {
+          "name": "resume_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "candidate_aliases_candidate_idx": {
+          "name": "candidate_aliases_candidate_idx",
+          "columns": [
+            {
+              "expression": "candidate_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "candidate_aliases_candidate_id_candidates_id_fk": {
+          "name": "candidate_aliases_candidate_id_candidates_id_fk",
+          "tableFrom": "candidate_aliases",
+          "tableTo": "candidates",
+          "columnsFrom": [
+            "candidate_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "candidate_aliases_merged_by_users_id_fk": {
+          "name": "candidate_aliases_merged_by_users_id_fk",
+          "tableFrom": "candidate_aliases",
+          "tableTo": "users",
+          "columnsFrom": [
+            "merged_by"
           ],
           "columnsTo": [
             "id"
@@ -1345,16 +1380,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "search_vector": {
-          "name": "search_vector",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "\n      setweight(to_tsvector('simple', coalesce(\"full_name\", '')), 'A') ||\n      setweight(to_tsvector('simple', coalesce(pennyats_search_tags(\"tags\"), '')), 'A') ||\n      setweight(to_tsvector('simple', coalesce(\"resume_text\", '')), 'B')",
-            "type": "stored"
-          }
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1377,21 +1402,6 @@
           "isUnique": true,
           "concurrently": false,
           "method": "btree",
-          "with": {}
-        },
-        "candidates_search_vector_idx": {
-          "name": "candidates_search_vector_idx",
-          "columns": [
-            {
-              "expression": "search_vector",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
           "with": {}
         }
       },
@@ -4067,16 +4077,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "search_vector": {
-          "name": "search_vector",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": false,
-          "generated": {
-            "as": "setweight(to_tsvector('simple', \"body\"), 'C')",
-            "type": "stored"
-          }
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4099,21 +4099,6 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
-          "with": {}
-        },
-        "notes_search_vector_idx": {
-          "name": "notes_search_vector_idx",
-          "columns": [
-            {
-              "expression": "search_vector",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
           "with": {}
         }
       },
@@ -5080,6 +5065,13 @@
         },
         "reauthenticated_at": {
           "name": "reauthenticated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,

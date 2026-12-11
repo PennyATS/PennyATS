@@ -84,7 +84,8 @@ export type ActivityType =
   | "interview_added"
   | "interview_scheduled"
   | "interview_completed"
-  | "interview_cancelled";
+  | "interview_cancelled"
+  | "candidate_merged";
 
 export async function logActivity(
   ex: Executor,
@@ -108,7 +109,16 @@ export async function addApplication(
   input: {
     jobId: string;
     candidate: CandidateInput & { source: string | null };
-    resume?: { key: string; name: string; scanStatus?: string; scannedAt?: Date };
+    resume?: {
+      key: string;
+      name: string;
+      scanStatus?: string;
+      scannedAt?: Date;
+      parseStatus?: string | null;
+      parseError?: string | null;
+      parsedAt?: Date | null;
+      text?: string | null;
+    };
     /** Set when the applicant agreed to the privacy notice. */
     consentedAt?: Date;
     actorId: string | null;
@@ -124,6 +134,10 @@ export async function addApplication(
         resumeName: resume.name,
         resumeScanStatus: resume.scanStatus ?? null,
         resumeScannedAt: resume.scannedAt ?? null,
+        resumeParseStatus: resume.parseStatus ?? null,
+        resumeParseError: resume.parseError ?? null,
+        resumeParsedAt: resume.parsedAt ?? null,
+        resumeText: resume.text ?? null,
       }
     : null;
 

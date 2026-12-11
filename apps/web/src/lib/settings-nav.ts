@@ -31,11 +31,13 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { href: "/settings/setup", label: "Setup checklist", description: "The steps to get this workspace ready for hiring.", group: "Organization", permission: "settings.manage" },
   { href: "/settings/organization", label: "Organization", description: "Rejection reasons, default stages, departments, and locations.", group: "Organization", permission: "settings.manage" },
   { href: "/settings/branding", label: "Careers branding", description: "Company name, logo, and colors on the careers page.", group: "Organization", permission: "settings.manage" },
+  { href: "/settings/domain", label: "Domain", description: "Staff and careers addresses, and what your proxy sends.", group: "Organization", permission: "settings.manage" },
   { href: "/settings/email", label: "Email", description: "Outgoing email (SMTP) for candidates and invites.", group: "Integrations", permission: "settings.manage" },
   { href: "/settings/ai", label: "AI", description: "Optional AI features, provider, and redaction.", group: "Integrations", permission: "settings.manage" },
   { href: "/settings/api", label: "API and webhooks", description: "API keys, webhooks, and recent API activity.", group: "Integrations", permission: "settings.manage" },
   { href: "/settings/privacy", label: "Privacy and retention", description: "Privacy notice, data requests, and how long data is kept.", group: "Privacy and security", permission: "audit.view" },
   { href: "/settings/audit", label: "Audit log", description: "Who changed what, and when.", group: "Privacy and security", permission: "audit.view" },
+  { href: "/settings/security-policy", label: "Security policy", description: "Password rules, session timeouts, and required two-factor sign-in.", group: "Privacy and security", permission: "settings.manage" },
   { href: "/settings/integrity", label: "Integrity", description: "Which integrity checks run and who sees them.", group: "Privacy and security", permission: "integrity.configure" },
 ];
 
