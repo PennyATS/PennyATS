@@ -1165,3 +1165,44 @@ export const applicationAnswers = pgTable("application_answers", {
   fileScanStatus: text("file_scan_status"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("application_answers_application_idx").on(t.applicationId)]);
+
+/** Each configuration change advances the generation, including pause and re-enable. */
+export const workflowRules = pgTable("workflow_rules", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  jobId: uuid("job_id").references(() => jobs.id, { onDelete: "cascade" }),
+  approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+  generation: integer("generation").notNull().default(1),
+  enabled: boolean("enabled").notNull().default(false),
+  definition: jsonb("definition").notNull(),
+});
+
+/** A run snapshots its matching definition in the producer transaction and doubles as durable queue work. */
+export const workflowRuns = pgTable("workflow_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  eventId: uuid("event_id").notNull(),
+  ruleId: uuid("rule_id").notNull().references(() => workflowRules.id, { onDelete: "cascade" }),
+  generation: integer("generation").notNull(),
+  trigger: text("trigger").notNull(),
+  jobId: uuid("job_id").notNull().references(() => jobs.id, { onDelete: "cascade" }),
+  applicationId: uuid("application_id").references(() => applications.id, { onDelete: "cascade" }),
+  interviewId: uuid("interview_id").references(() => interviews.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("workflow_event_rule").on(t.eventId, t.ruleId), index("workflow_run_history").on(t.ruleId, t.createdAt)]);
+
+export const workflowSteps = pgTable("workflow_steps", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  runId: uuid("run_id").notNull().references(() => workflowRuns.id, { onDelete: "cascade" }),
+  position: integer("position").notNull(),
+  action: jsonb("action").notNull(),
+  status: text("status").notNull().default("queued"),
+  attempts: integer("attempts").notNull().default(0),
+  reason: text("reason"),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("workflow_step_position").on(t.runId, t.position), index("workflow_step_due").on(t.status, t.dueAt)]);
+
+export const workflowBudgets = pgTable("workflow_budgets", {
+  key: text("key").primaryKey(),
+  minute: timestamp("minute", { withTimezone: true }).notNull(),
+  used: integer("used").notNull(),
+});
