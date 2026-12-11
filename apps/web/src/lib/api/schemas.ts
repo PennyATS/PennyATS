@@ -126,6 +126,56 @@ export const JobPage = page(Job);
 export const StageList = z.object({ data: z.array(Stage) });
 export const CreateStage = z.strictObject({ name: text(100) });
 
+export const RediscoveryReason = named(
+  "RediscoveryReason",
+  z.object({
+    kind: z.enum(["match", "prior_job", "stage", "recency", "tags", "scorecard", "silver_medalist"]),
+    text: z.string(),
+  }),
+  "One plain-language reason a past applicant was suggested, derived only from records the viewer may read.",
+);
+
+export const RediscoverySuggestion = named(
+  "RediscoverySuggestion",
+  z.object({
+    candidate_id: Id,
+    full_name: z.string(),
+    email: z.string().nullable(),
+    source: z.string().nullable(),
+    tags: z.array(z.string()),
+    silver_medalist: z.boolean(),
+    prior_job_id: Id.nullable(),
+    prior_job_title: z.string().nullable(),
+    reasons: z.array(RediscoveryReason),
+  }),
+  "A suggested past applicant for a job. Never carries a numeric fit score or EEO data.",
+);
+
+export const RediscoveryQuery = z.object({
+  prior_job_id: Id.optional().describe("Only people who applied to this job before."),
+  stage: z.string().trim().max(120).optional().describe("Stage name reached on a prior job (case-insensitive)."),
+  silver_medalists_only: z
+    .enum(["true", "false", "1", "0"])
+    .optional()
+    .describe("Set to `true` or `1` to return only silver medalists."),
+  source: z.string().trim().max(120).optional().describe("Filter by candidate source."),
+  tag: z.string().trim().max(60).optional().describe("Filter by candidate tag."),
+  location: z.string().trim().max(120).optional().describe("Substring match on candidate location."),
+  window_months: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Look-back window in months (1 to 120, default 24)."),
+  limit: z.coerce.number().int().min(1).max(50).default(25).describe("Maximum suggestions to return, 1 to 50."),
+  offset: z.coerce.number().int().min(0).max(250).default(0).describe("Number of suggestions to skip."),
+});
+
+export const RediscoveryList = z.object({
+  data: z.array(RediscoverySuggestion),
+});
+
 /* ---------- Candidates, tags, notes ---------- */
 
 export const ApplicationStatus = z.enum(["active", "hired", "rejected", "withdrawn"]);

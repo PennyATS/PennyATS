@@ -589,6 +589,210 @@
         }
       }
     },
+    "/jobs/{id}/rediscovery": {
+      "get": {
+        "operationId": "listJobRediscovery",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Suggest past applicants who may fit a job",
+        "description": "Deterministic, read-only talent pool rediscovery. Suggests consented, unhired past applicants from other jobs the key's user can see, with plain reasons and no numeric fit score. Note and scorecard reasons require the matching key scopes and user permissions. Capped at 50.\n\nScope: `candidates:read`. Permission: `candidates.view`.",
+        "security": [
+          {
+            "apiKey": [
+              "candidates:read"
+            ]
+          }
+        ],
+        "x-required-scope": "candidates:read",
+        "x-required-permission": "candidates.view",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "prior_job_id",
+            "in": "query",
+            "required": false,
+            "description": "Only people who applied to this job before.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "description": "Stage name reached on a prior job (case-insensitive).",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "silver_medalists_only",
+            "in": "query",
+            "required": false,
+            "description": "Set to `true` or `1` to return only silver medalists.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1",
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Filter by candidate source.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "description": "Filter by candidate tag.",
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "required": false,
+            "description": "Substring match on candidate location.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "window_months",
+            "in": "query",
+            "required": false,
+            "description": "Look-back window in months (1 to 120, default 24).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum suggestions to return, 1 to 50.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Number of suggestions to skip.",
+            "schema": {
+              "default": 0,
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 250
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RediscoverySuggestion"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request didn't match the schema. `details` lists the problems.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, unknown, expired, or revoked key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks the scope (`missing_scope`), or its user lacks the permission (`forbidden`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the key's user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests for this key. Wait for `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs/{id}/stages": {
       "get": {
         "operationId": "listStages",
@@ -9186,6 +9390,101 @@
           "created_at"
         ],
         "additionalProperties": false
+      },
+      "RediscoveryReason": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "match",
+              "prior_job",
+              "stage",
+              "recency",
+              "tags",
+              "scorecard",
+              "silver_medalist"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "One plain-language reason a past applicant was suggested, derived only from records the viewer may read."
+      },
+      "RediscoverySuggestion": {
+        "type": "object",
+        "properties": {
+          "candidate_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "silver_medalist": {
+            "type": "boolean"
+          },
+          "prior_job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prior_job_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RediscoveryReason"
+            }
+          }
+        },
+        "required": [
+          "candidate_id",
+          "full_name",
+          "email",
+          "source",
+          "tags",
+          "silver_medalist",
+          "prior_job_id",
+          "prior_job_title",
+          "reasons"
+        ],
+        "additionalProperties": false,
+        "description": "A suggested past applicant for a job. Never carries a numeric fit score or EEO data."
       },
       "Report": {
         "type": "object",

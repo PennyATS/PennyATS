@@ -84,6 +84,20 @@ export const routes = {
     params: s.IdParams,
     response: s.Job,
   }),
+  listJobRediscovery: route({
+    operationId: "listJobRediscovery",
+    method: "GET",
+    path: "/jobs/{id}/rediscovery",
+    tag: "Jobs",
+    summary: "Suggest past applicants who may fit a job",
+    description:
+      "Deterministic, read-only talent pool rediscovery. Suggests consented, unhired past applicants from other jobs the key's user can see, with plain reasons and no numeric fit score. Note and scorecard reasons require the matching key scopes and user permissions. Capped at 50.",
+    scope: "candidates:read",
+    permission: "candidates.view",
+    params: s.IdParams,
+    query: s.RediscoveryQuery,
+    response: s.RediscoveryList,
+  }),
   updateJob: route({
     operationId: "updateJob",
     method: "PATCH",
