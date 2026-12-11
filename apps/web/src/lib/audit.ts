@@ -2,6 +2,8 @@ import { MAX_RETENTION_MONTHS } from "./privacy-rules";
 import { isUuid } from "./validation";
 
 export const AUDIT_ACTION_LABELS = {
+  workflow_rule_changed: "Saved a workflow rule",
+  workflow_rule_deleted: "Deleted a workflow rule",
   candidate_deleted: "Deleted a candidate",
   candidate_exported: "Exported a candidate's data",
   retention_purge: "Retention purge",

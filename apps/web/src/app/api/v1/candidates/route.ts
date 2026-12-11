@@ -9,7 +9,6 @@ import { sendStageEntryEmail } from "@/lib/candidate-email";
 import { candidateWhere, readFilters } from "@/lib/candidate-search";
 import { addApplication, canSeeJob } from "@/lib/hiring";
 import { scheduleIntegrityCheck } from "@/lib/integrity";
-import { addTags } from "@/lib/pipeline";
 import { parseCandidate } from "@/lib/validation";
 import { deliverDueWebhooks } from "@/lib/webhooks";
 
@@ -62,6 +61,7 @@ export const POST = apiHandler(routes.createCandidate, async ({ user, key, body 
   const result = await db().transaction((tx) =>
     addApplication(tx, {
       jobId: job.id,
+      tags: body.tags,
       // The request's source, else the key's (e.g. "Gem"), so the sources report credits the integration.
       candidate: { ...parsed.value, source: body.source ?? key.source ?? "API" },
       actorId: user.id,
@@ -71,7 +71,6 @@ export const POST = apiHandler(routes.createCandidate, async ({ user, key, body 
   if (!result.created || !result.applicationId) {
     throw new ApiError("conflict", "This candidate already has an application for this job.", { candidate_id: result.candidateId });
   }
-  if (body.tags?.length) await addTags(result.candidateId, body.tags);
   // Same integrity observations as the add-candidate form (#215). Never throws, never blocks.
   await scheduleIntegrityCheck(result.candidateId, "add", { applicationId: result.applicationId, actorId: user.id });
   await sendStageEntryEmail(result.applicationId, null, user.id);

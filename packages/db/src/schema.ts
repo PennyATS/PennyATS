@@ -1188,7 +1188,7 @@ export const workflowRuns = pgTable("workflow_runs", {
   applicationId: uuid("application_id").references(() => applications.id, { onDelete: "cascade" }),
   interviewId: uuid("interview_id").references(() => interviews.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex("workflow_event_rule").on(t.eventId, t.ruleId), index("workflow_run_history").on(t.ruleId, t.createdAt)]);
+}, (t) => [uniqueIndex("workflow_event_rule").on(t.eventId, t.ruleId), index("workflow_run_history").on(t.ruleId, t.createdAt), index("workflow_run_created").on(t.createdAt)]);
 
 export const workflowSteps = pgTable("workflow_steps", {
   id: uuid("id").primaryKey().defaultRandom(),

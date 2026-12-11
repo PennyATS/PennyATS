@@ -1,5 +1,6 @@
 "use server";
 
+import { publishWorkflowEvent } from "@/lib/workflow-events";
 import { and, eq, sql } from "drizzle-orm";
 import { interviewBookingLinks, interviews } from "@pennyats/db";
 import { db } from "@/lib/db";
@@ -29,7 +30,7 @@ export async function confirmBookingAction(token: string, _: BookingState, form:
       const [link] = await tx.select().from(interviewBookingLinks)
         .where(and(eq(interviewBookingLinks.interviewId, booking.interview.id),
           eq(interviewBookingLinks.tokenHash, bookingTokenHash(token))));
-      const [current] = await tx.select().from(interviews).where(eq(interviews.id, booking.interview.id));
+      const [current] = await tx.select().from(interviews).where(eq(interviews.id, booking.interview.id)).for("update");
       if (!link || link.revokedAt || link.expiresAt <= new Date() || !current || current.cancelledAt || current.completedAt) {
         return { error: "This booking link is no longer available." };
       }
@@ -40,9 +41,10 @@ export async function confirmBookingAction(token: string, _: BookingState, form:
       if (!available.some((item) => item.start === slot)) return { error: "That time is no longer available. Choose another slot." };
       await tx.update(interviews).set({ scheduledAt: new Date(slot), scheduledTimeZone: timeZone })
         .where(eq(interviews.id, booking.interview.id));
-      await logActivity(tx, { applicationId: booking.application.id, actorId: null,
+      const eventId = await logActivity(tx, { applicationId: booking.application.id, actorId: null,
         type: "interview_scheduled", data: { interview: booking.interview.name, at: slot,
           timeZone, source: "candidate_booking" } });
+      await publishWorkflowEvent(tx, { id: eventId, applicationId: booking.application.id, interviewId: booking.interview.id, triggers: [{ type: "interview.scheduled" }] });
       return { error: null };
     });
     if (result.error) return { error: result.error };
