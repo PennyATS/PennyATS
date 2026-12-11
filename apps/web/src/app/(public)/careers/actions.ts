@@ -20,11 +20,12 @@ import { recordResumeFingerprint, recordSubmissionEvent, scheduleIntegrityCheck 
 import { maybeSendVerificationOnApply } from "@/lib/email-verification";
 import { parseEeo } from "@/lib/eeo";
 import { sealSensitiveField } from "@/lib/field-encryption";
+import { resumeDownloadAllowed } from "@/lib/malware-scan";
+import { parseAndPersistCandidateResume } from "@/lib/resume-parsing";
 import { storeResumeUpload, type StoredResume } from "@/lib/resume-upload";
 
 import { parseApplicationAnswers } from "@/lib/application-question-rules";
 import { storage } from "@/lib/storage";
-import { resumeDownloadAllowed } from "@/lib/malware-scan";
 
 const applyLimiter = createRateLimiter({ limit: isDemoMode() ? DEMO_LIMITS.applyPerHour : 5, windowMs: 60 * 60 * 1000 });
 
@@ -73,20 +74,32 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     }
 
     let resume: StoredResume | undefined;
+    let resumeBytes: Uint8Array | undefined;
     const file = form.get("resume");
     if (file instanceof File && file.size > 0) {
-      const stored = await storeResumeUpload(file.name, file.size, new Uint8Array(await file.arrayBuffer()));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const stored = await storeResumeUpload(file.name, file.size, bytes);
       if (!stored.ok) return { error: stored.error };
       resume = stored.resume;
+      resumeBytes = bytes;
       uncommittedFiles.add(resume.key);
     }
 
+    const scanApproved = resume ? resumeDownloadAllowed(resume.scanStatus) : false;
     const eeo = process.env.EEO_COLLECTION_ENABLED === "true" ? parseEeo(form) : null;
     const result = await db().transaction(async (tx) => {
       const added = await addApplication(tx, {
         jobId: job.id,
         candidate: { ...parsed.value, source: careersSource(typeof form.get("source") === "string" ? (form.get("source") as string) : null) },
-        resume,
+        resume: resume
+          ? {
+              ...resume,
+              parseStatus: scanApproved ? "pending" : "skipped",
+              parseError: scanApproved ? null : "scan_blocked",
+              parsedAt: scanApproved ? null : new Date(),
+              text: null,
+            }
+          : undefined,
         consentedAt: privacy.requireConsent && consented ? new Date() : undefined,
         actorId: null,
       });
@@ -120,7 +133,25 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     // None of this throws or changes the application; a failed check is recorded, not shown as clean.
     await recordSubmissionEvent({ candidateId: result.candidateId, jobId: job.id, ip });
     if (resume) await recordResumeFingerprint(result.candidateId, resume);
-    await scheduleIntegrityCheck(result.candidateId, "apply", { applicationId: result.applicationId });
+    if (resume && resumeBytes && scanApproved) {
+      // Extract plain text in a sandboxed worker after the response is sent so parsing never delays
+      // or blocks the apply submit (#315), then run the single "apply" integrity check with the text.
+      const storedResume = resume;
+      const bytesCopy = resumeBytes;
+      after(() =>
+        parseAndPersistCandidateResume({
+          candidateId: result.candidateId,
+          resumeKey: storedResume.key,
+          fileName: storedResume.key,
+          bytes: bytesCopy,
+          scanStatus: storedResume.scanStatus,
+          trigger: "apply",
+          applicationId: result.applicationId,
+        }),
+      );
+    } else {
+      await scheduleIntegrityCheck(result.candidateId, "apply", { applicationId: result.applicationId });
+    }
     if (result.created && result.applicationId) await sendStageEntryEmail(result.applicationId, null, null);
     // Receipt for the applicant (#312): once per application, never for imports or manual adds.
     if (result.created && result.applicationId) await sendApplicationReceivedEmail(result.applicationId);

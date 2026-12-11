@@ -43,6 +43,7 @@ import { getOrgLists } from "@/lib/org-lists-data";
 import { filtersQuery, readFilters, reviewNeighbors } from "@/lib/candidate-search";
 import { ReviewNav } from "./review-nav";
 import { RESUME_EXTENSIONS } from "@/lib/validation";
+import { parseStatusMessage } from "@/lib/resume-parser/types";
 import { resumeDownloadAllowed } from "@/lib/malware-scan";
 import {
   addNoteAction,
@@ -415,8 +416,13 @@ export default async function CandidatePage({
             {/* Plain text, never HTML. */}
             <pre className="inset mt-2 max-h-[32rem] overflow-auto whitespace-pre-wrap font-sans text-sm leading-relaxed">{candidate.resumeText}</pre>
           </details>
+        ) : candidate.resumeKey ? (
+          <p className={candidate.resumeParseStatus === "failed" ? "error text-xs" : "muted text-xs"}>
+            {parseStatusMessage(candidate.resumeParseStatus, candidate.resumeParseError) ??
+              "Resume text has not been extracted yet. Run pnpm resumes:backfill or re-upload the file."}
+          </p>
         ) : (
-          !candidate.resumeKey && <p className="muted">Upload a resume to keep it with this candidate. Plain-text files also become searchable.</p>
+          <p className="muted">Upload a resume to keep it with this candidate. PDF, DOCX, and TXT resumes are automatically extracted for search.</p>
         )}
       </section>
 

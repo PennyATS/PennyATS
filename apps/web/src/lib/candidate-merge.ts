@@ -205,7 +205,8 @@ export async function mergeCandidates(
         consentedAt: keepRow.consentedAt ?? mergeRow.consentedAt,
         ...(takeResume ? {
           resumeKey: mergeRow.resumeKey, resumeName: mergeRow.resumeName, resumeScanStatus: mergeRow.resumeScanStatus,
-          resumeScannedAt: mergeRow.resumeScannedAt, resumeText: mergeRow.resumeText,
+          resumeScannedAt: mergeRow.resumeScannedAt, resumeParseStatus: mergeRow.resumeParseStatus,
+          resumeParseError: mergeRow.resumeParseError, resumeParsedAt: mergeRow.resumeParsedAt, resumeText: mergeRow.resumeText,
         } : {}),
       }).where(eq(candidates.id, req.keepId));
 
