@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { activity, applications, auditLog, candidates, hires, jobTeam, jobs, notes, settings, stages, users, webhookDeliveries, webhooks } from "@pennyats/db";
+import { activity, applicationNotes, applications, auditLog, candidates, hires, jobTeam, jobs, notes, settings, stages, users, webhookDeliveries, webhooks } from "@pennyats/db";
 import { newWebhookSecret, sealWebhookSecret } from "../../src/lib/webhooks";
 import { expect, test } from "./fixtures";
 import { exportCandidate } from "../../src/lib/privacy";
@@ -166,6 +166,80 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
 
     const found = await call(admin, "listCandidates", { query: { q: `"${email}"` } });
     expect(found.body.data.map((c: { id: string }) => c.id)).toEqual([candidateId]);
+    const evidenceTerm = `evidence${suffix.replace(/-/g, "")}`;
+    const [searchNote] = await db.insert(notes).values({ candidateId, authorId: people.admin.id, body: `Handled ${evidenceTerm} safely.` }).returning({ id: notes.id });
+    try {
+      const fullAccess = await call(admin, "listCandidates", { query: { q: evidenceTerm } });
+      expect(fullAccess.body.data.map((c: { id: string }) => c.id)).toContain(candidateId);
+      expect(fullAccess.body.data.find((c: { id: string }) => c.id === candidateId).match_reasons)
+        .toContainEqual(expect.objectContaining({ field: "Note", snippet: expect.stringContaining(evidenceTerm) }));
+      const candidatesOnly = (await key(people.admin.id, ["candidates:read"])).key;
+      const scoped = await call(candidatesOnly, "listCandidates", { query: { q: evidenceTerm } });
+      expect(scoped.body.data.map((c: { id: string }) => c.id)).not.toContain(candidateId);
+    } finally {
+      await db.delete(notes).where(eq(notes.id, searchNote.id));
+    }
+    const screenTerm = `screen${suffix.replace(/-/g, "")}`;
+    const [screenNote] = await db.insert(applicationNotes).values({ applicationId, body: `Discussed ${screenTerm}.` }).returning({ id: applicationNotes.id });
+    try {
+      const fullAccess = await call(admin, "listCandidates", { query: { q: screenTerm } });
+      expect(fullAccess.body.data.find((c: { id: string }) => c.id === candidateId).match_reasons)
+        .toContainEqual(expect.objectContaining({ field: "Phone screen" }));
+      const noteOnly = (await key(people.admin.id, ["candidates:read", "notes:read"])).key;
+      const appOnly = (await key(people.admin.id, ["candidates:read", "applications:read"])).key;
+      for (const scopedKey of [noteOnly, appOnly]) {
+        const scoped = await call(scopedKey, "listCandidates", { query: { q: screenTerm } });
+        expect(scoped.body.data.map((c: { id: string }) => c.id)).not.toContain(candidateId);
+      }
+    } finally {
+      await db.delete(applicationNotes).where(eq(applicationNotes.id, screenNote.id));
+    }
+    const historyTerm = `history${suffix.replace(/-/g, "")}`;
+    const [searchEvent] = await db.insert(activity).values({ applicationId, actorId: people.admin.id, type: "search_test", data: { detail: historyTerm } }).returning({ id: activity.id });
+    try {
+      const history = await call(admin, "listCandidates", { query: { q: historyTerm } });
+      expect(history.body.data.find((c: { id: string }) => c.id === candidateId).match_reasons)
+        .toContainEqual(expect.objectContaining({ field: "Application history" }));
+      const candidatesOnly = (await key(people.admin.id, ["candidates:read"])).key;
+      expect((await call(candidatesOnly, "listCandidates", { query: { q: historyTerm } })).body.data).toHaveLength(0);
+    } finally {
+      await db.delete(activity).where(eq(activity.id, searchEvent.id));
+    }
+    const prefix = `search${suffix.replace(/-/g, "")}`;
+    const searchRows = await db.insert(candidates).values([
+      { fullName: "Synthetic Search A", tags: [prefix], resumeText: `${prefix} engineer` },
+      { fullName: "Synthetic Search B", resumeText: `${prefix} developer` },
+      { fullName: "Synthetic Search C", resumeText: `${prefix} intern` },
+    ]).returning({ id: candidates.id });
+    try {
+      const searchApps = await db.insert(applications).values(searchRows.map((candidate) => ({ candidateId: candidate.id, jobId }))).returning({ id: applications.id, candidateId: applications.candidateId });
+      const boolean = await call(admin, "listCandidates", { query: { q: `${prefix} AND (engineer OR developer) -intern` } });
+      expect(boolean.body.data.map((candidate: { id: string }) => candidate.id).sort())
+        .toEqual(searchRows.slice(0, 2).map((candidate) => candidate.id).sort());
+      const partial = await call(admin, "listCandidates", { query: { q: prefix.slice(0, -3) } });
+      expect(searchRows.every((candidate) => partial.body.data.some((row: { id: string }) => row.id === candidate.id))).toBe(true);
+      const rankedIds: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await call(admin, "listCandidates", { query: { q: prefix, limit: "1", ...(cursor ? { cursor } : {}) } });
+        expect(page.status).toBe(200);
+        rankedIds.push(...page.body.data.map((candidate: { id: string }) => candidate.id));
+        cursor = page.body.next_cursor ?? undefined;
+      } while (cursor && rankedIds.length < 4);
+      expect(rankedIds).toHaveLength(3);
+      expect(new Set(rankedIds).size).toBe(3);
+      expect(rankedIds[0]).toBe(searchRows[0].id);
+      const rejectionTerm = `rejected${suffix.replace(/-/g, "")}`;
+      await db.update(applications).set({ rejectionReason: rejectionTerm })
+        .where(eq(applications.id, searchApps.find((app) => app.candidateId === searchRows[1].id)!.id));
+      const rejection = await call(admin, "listCandidates", { query: { q: rejectionTerm } });
+      expect(rejection.body.data.find((candidate: { id: string }) => candidate.id === searchRows[1].id).match_reasons)
+        .toContainEqual(expect.objectContaining({ field: "Rejection reason" }));
+    } finally {
+      await db.delete(candidates).where(eq(candidates.id, searchRows[0].id));
+      await db.delete(candidates).where(eq(candidates.id, searchRows[1].id));
+      await db.delete(candidates).where(eq(candidates.id, searchRows[2].id));
+    }
     expect((await call(admin, "listCandidates", { query: { tag: "backend", job_id: jobId } })).body.data).toHaveLength(1);
     expect((await call(interviewer, "listCandidates", { query: { q: `"${email}"` } })).body.data).toHaveLength(1);
     await denied("listCandidates");
@@ -453,6 +527,7 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
   await test.step("privacy: API data is exported and deleted like any other", async () => {
     const exported = await exportCandidate(candidateId);
     expect(exported?.profile.email).toBe(email);
+    expect(exported?.profile).not.toHaveProperty("searchVector");
     expect(exported?.notes.map((n) => n.body)).toContain("Strong systems background.");
     expect(exported?.applications.length).toBe(2);
     expect(exported?.applications.flatMap((a) => a.scorecards).length).toBe(3);

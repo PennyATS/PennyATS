@@ -179,3 +179,7 @@ Parent: [#249](https://github.com/PennyATS/PennyATS/issues/249), under the umbre
 - Create or update a GitHub issue for any new request, as `AGENTS.md` requires, and link it here when it changes the direction.
 - Do not describe an item as shipped until its issue is closed and its verification passes.
 - Move your issue to In Progress on the roadmap board as soon as you are assigned it, before writing code, and to Done when its pull request merges. Do not leave an issue in Todo while you work on it.
+
+## Ranked candidate search (#250)
+
+- [#250](https://github.com/PennyATS/PennyATS/issues/250): Phase 1 lexical relevance, explanations, sort control, REST/MCP parity and GIN-indexed search columns are implemented in [#287](https://github.com/PennyATS/PennyATS/pull/287). The original branch passed restricted-role integration and measured 266.7 ms median for the 10,000-candidate search in on-demand CI. See the PR for verification after rebasing. Phase 2 optional embeddings remains planned in a separate PR. No AI provider or pgvector is required for Phase 1.

@@ -1,6 +1,7 @@
 import {
   pgTable,
   pgEnum,
+  pgPolicy,
   uuid,
   text,
   timestamp,
@@ -12,8 +13,11 @@ import {
   primaryKey,
   check,
   date,
+  customType,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
 /* ---------- Enums ---------- */
 
@@ -297,6 +301,42 @@ export const jobTeam = pgTable(
   (t) => [primaryKey({ columns: [t.jobId, t.userId] }), index("job_team_user_idx").on(t.userId)],
 );
 
+const rediscoveryDismissalVisible = sql`pennyats_can_see_job(job_id) AND pennyats_can_see_candidate(candidate_id)`;
+const rediscoveryDismissalWritable = sql`
+  ${rediscoveryDismissalVisible}
+  AND (
+    pennyats_is_system()
+    OR pennyats_flag('move_applications')
+    OR pennyats_team_role(job_id) IN ('hiring_manager', 'recruiter', 'coordinator')
+  )
+`;
+
+/** Past applicants a person dismissed from one job's "Past candidates who may fit" panel (#251). */
+export const rediscoveryDismissals = pgTable(
+  "rediscovery_dismissals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => candidates.id, { onDelete: "cascade" }),
+    dismissedBy: uuid("dismissed_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("rediscovery_dismissals_job_candidate_idx").on(t.jobId, t.candidateId),
+    index("rediscovery_dismissals_candidate_idx").on(t.candidateId),
+    pgPolicy("rediscovery_dismissals_select", { for: "select", using: rediscoveryDismissalVisible }),
+    pgPolicy("rediscovery_dismissals_insert", {
+      for: "insert",
+      withCheck: sql`${rediscoveryDismissalWritable} AND (pennyats_is_system() OR dismissed_by = pennyats_actor())`,
+    }),
+    pgPolicy("rediscovery_dismissals_delete", { for: "delete", using: rediscoveryDismissalWritable }),
+  ],
+).enableRLS();
+
 /* ---------- Candidates and applications ---------- */
 
 export const candidates = pgTable(
@@ -332,11 +372,17 @@ export const candidates = pgTable(
     /** When the candidate agreed to the privacy notice on the apply form, if one was required. */
     consentedAt: timestamp("consented_at", { withTimezone: true }),
     resumeText: text("resume_text"),
+    /** Stored, automatically refreshed search evidence; candidate RLS applies to this column. */
+    searchVector: tsvector("search_vector").generatedAlwaysAs(sql`
+      setweight(to_tsvector('simple', coalesce("full_name", '')), 'A') ||
+      setweight(to_tsvector('simple', coalesce(pennyats_search_tags("tags"), '')), 'A') ||
+      setweight(to_tsvector('simple', coalesce("resume_text", '')), 'B')`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Emails are stored lowercased; one candidate per email. Candidates without an email are allowed.
   (t) => [
     uniqueIndex("candidates_email_idx").on(t.email),
+    index("candidates_search_vector_idx").using("gin", t.searchVector),
     check(
       "candidates_resume_scan_status_check",
       sql`${t.resumeScanStatus} is null or ${t.resumeScanStatus} in ('clean', 'quarantined', 'failed', 'skipped')`,
@@ -361,6 +407,7 @@ export const applications = pgTable(
     stageId: uuid("stage_id").references(() => stages.id),
     status: applicationStatus("status").notNull().default("active"),
     rejectionReason: text("rejection_reason"),
+    searchVector: tsvector("search_vector").generatedAlwaysAs(sql`setweight(to_tsvector('simple', coalesce("rejection_reason", '')), 'C')`),
     appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
     stageChangedAt: timestamp("stage_changed_at", { withTimezone: true })
       .notNull()
@@ -369,6 +416,7 @@ export const applications = pgTable(
   (t) => [
     uniqueIndex("applications_candidate_job_idx").on(t.candidateId, t.jobId),
     index("applications_job_stage_idx").on(t.jobId, t.stageId),
+    index("applications_search_vector_idx").using("gin", t.searchVector),
   ],
 );
 
@@ -589,9 +637,10 @@ export const notes = pgTable(
       .notNull()
       .references(() => users.id),
     body: text("body").notNull(),
+    searchVector: tsvector("search_vector").generatedAlwaysAs(sql`setweight(to_tsvector('simple', "body"), 'C')`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("notes_candidate_idx").on(t.candidateId)],
+  (t) => [index("notes_candidate_idx").on(t.candidateId), index("notes_search_vector_idx").using("gin", t.searchVector)],
 );
 
 /**
@@ -608,11 +657,12 @@ export const applicationNotes = pgTable(
       .references(() => applications.id, { onDelete: "cascade" }),
     kind: text("kind").notNull().default("phone_screen"),
     body: text("body").notNull(),
+    searchVector: tsvector("search_vector").generatedAlwaysAs(sql`setweight(to_tsvector('simple', "body"), 'C')`),
     authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("application_notes_application_kind_idx").on(t.applicationId, t.kind)],
+  (t) => [uniqueIndex("application_notes_application_kind_idx").on(t.applicationId, t.kind), index("application_notes_search_vector_idx").using("gin", t.searchVector)],
 );
 
 /**
@@ -752,7 +802,10 @@ export const activity = pgTable(
     data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("activity_application_idx").on(t.applicationId)],
+  (t) => [
+    index("activity_application_idx").on(t.applicationId),
+    index("activity_search_grams_idx").using("gin", sql`pennyats_search_grams(${t.data}::text)`),
+  ],
 );
 
 /**

@@ -333,7 +333,7 @@ export async function exportCandidate(candidateId: string) {
     return rows.map(({ id, ...row }) => ({ ...row, events: events.filter((e) => e.hireId === id).map((e) => ({ type: e.type, createdAt: e.createdAt })) }));
   });
 
-  const { resumeKey, ...profile } = candidate;
+  const { resumeKey, searchVector: _searchVector, ...profile } = candidate;
   return {
     exportedAt: new Date().toISOString(),
     profile: { ...profile, resumeOnFile: Boolean(resumeKey) },

@@ -4,8 +4,8 @@
  * with and without RLS; the numbers are printed for docs/rls.md.
  */
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
-import { applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+import { applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, rediscoveryDismissals, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
@@ -96,6 +96,33 @@ test("with no acting user and no system flag, every protected table is empty", a
   expect(rows[0]).toEqual({ candidates: 0, applications: 0, scorecards: 0, jobs: 0 });
   const system = await as({ actorId: null, flags: ["system"] }, (sql) => sql`select count(*)::int as n from applications`);
   expect(system[0].n).toBeGreaterThan(0);
+});
+
+test("stored search vectors populate and refresh on write behind candidate RLS", async () => {
+  const id = randomUUID();
+  const term = `vector${randomUUID().replace(/-/g, "")}`;
+  const [candidate] = await db.insert(candidates).values({ id, fullName: `Search ${term}` }).returning({ id: candidates.id });
+  try {
+    await db.insert(applications).values({ candidateId: candidate.id, jobId: theirJob });
+    const visible = await as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (query) => query`
+      select id from candidates where id = ${id} and search_vector @@ plainto_tsquery('simple', ${term})`);
+    expect(visible).toHaveLength(1);
+    const hidden = await as({ actorId: null, flags: [] }, (query) => query`
+      select id from candidates where id = ${id} and search_vector @@ plainto_tsquery('simple', ${term})`);
+    expect(hidden).toHaveLength(0);
+    await db.update(candidates).set({ fullName: "Search changed" }).where(eq(candidates.id, id));
+    const refreshed = await db.select({ found: sql<boolean>`${candidates.searchVector} @@ plainto_tsquery('simple', ${term})` })
+      .from(candidates).where(eq(candidates.id, id));
+    expect(refreshed[0].found).toBe(false);
+    const indexRows = await db.execute(sql`select indexname from pg_indexes where tablename = 'candidates' and indexname = 'candidates_search_vector_idx'`);
+    expect(indexRows).toHaveLength(1);
+    const activityIndex = await db.execute(sql`select indexname from pg_indexes where tablename = 'activity' and indexname = 'activity_search_grams_idx'`);
+    expect(activityIndex).toHaveLength(1);
+    const grams = await db.execute(sql`select pennyats_search_grams('Backend') @> pennyats_search_grams('END') as contains`);
+    expect(grams[0].contains).toBe(true);
+  } finally {
+    await db.delete(candidates).where(eq(candidates.id, id));
+  }
 });
 
 test("voluntary EEO is system-only; request ledger needs the privacy flag", async () => {
@@ -528,4 +555,60 @@ test("custom application answers follow job visibility and cannot be rewritten b
     expect(changed).toHaveLength(0);
     await expect(as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (sql) => sql`insert into application_answers(application_id, question) values (${theirApp}, ${JSON.stringify(question)}::jsonb)`)).rejects.toThrow(/row-level security/);
   } finally { await db.delete(applicationAnswers).where(inArray(applicationAnswers.id, rows.map((r) => r.id))); }
+});
+
+test("rediscovery dismissals enforce job and candidate visibility and write permission", async () => {
+  const reader = { actorId: people.interviewer.id, flags: INTERVIEWER };
+  const writer = { ...reader, flags: ["move_applications"] };
+  const [own] = await db.select({ candidateId: applications.candidateId }).from(applications).where(eq(applications.id, theirApp));
+  const [hidden] = await db.insert(rediscoveryDismissals)
+    .values({ jobId: otherJob, candidateId: otherCandidate }).returning({ id: rediscoveryDismissals.id });
+  const [ownJobHiddenCandidate] = await db.insert(rediscoveryDismissals)
+    .values({ jobId: theirJob, candidateId: otherCandidate }).returning({ id: rediscoveryDismissals.id });
+  const insert = (sql: postgres.TransactionSql) => sql`
+    insert into rediscovery_dismissals (job_id, candidate_id, dismissed_by)
+    values (${theirJob}, ${own.candidateId}, ${writer.actorId})
+    on conflict (job_id, candidate_id) do nothing
+  `;
+  try {
+    expect(await as(writer, (sql) => sql`select id from rediscovery_dismissals where id in (${hidden.id}, ${ownJobHiddenCandidate.id})`)).toHaveLength(0);
+    expect((await as(writer, (sql) => sql`delete from rediscovery_dismissals where id in (${hidden.id}, ${ownJobHiddenCandidate.id})`)).count).toBe(0);
+    await expect(as(reader, insert)).rejects.toThrow(/row-level security/);
+    await expect(as(writer, (sql) => sql`
+      insert into rediscovery_dismissals (job_id, candidate_id, dismissed_by)
+      values (${theirJob}, ${own.candidateId}, ${people.admin.id})
+    `)).rejects.toThrow(/row-level security/);
+    expect((await as(writer, insert)).count).toBe(1);
+    expect((await as(writer, insert)).count).toBe(0);
+    expect(await as(reader, (sql) => sql`select id from rediscovery_dismissals where job_id = ${theirJob} and candidate_id = ${own.candidateId}`)).toHaveLength(1);
+    expect((await as(reader, (sql) => sql`delete from rediscovery_dismissals where job_id = ${theirJob} and candidate_id = ${own.candidateId}`)).count).toBe(0);
+    expect((await as(writer, (sql) => sql`delete from rediscovery_dismissals where job_id = ${theirJob} and candidate_id = ${own.candidateId}`)).count).toBe(1);
+  } finally {
+    await db.delete(rediscoveryDismissals).where(inArray(rediscoveryDismissals.id, [hidden.id, ownJobHiddenCandidate.id]));
+    await db.delete(rediscoveryDismissals).where(and(eq(rediscoveryDismissals.jobId, theirJob), eq(rediscoveryDismissals.candidateId, own.candidateId)));
+  }
+});
+
+test("pennyats_rediscovery_is_unhired suppresses hidden confidential hires and denies unauthorized probes", async () => {
+  const [unhired] = await db.insert(candidates).values({ fullName: `RLS Unhired ${randomUUID().slice(0, 6)}` }).returning({ id: candidates.id });
+  const [secretlyHired] = await db.insert(candidates).values({ fullName: `RLS SecretHire ${randomUUID().slice(0, 6)}` }).returning({ id: candidates.id });
+  try {
+    await db.insert(applications).values([
+      { candidateId: unhired.id, jobId: otherJob, status: "rejected" },
+      { candidateId: secretlyHired.id, jobId: otherJob, status: "rejected" },
+      { candidateId: secretlyHired.id, jobId: confidentialJob, status: "hired" },
+    ]);
+    const recruiter = { actorId: people.recruiter.id, flags: RECRUITER };
+    const check = (actor: Settings, candidateId: string, targetJobId: string) =>
+      as(actor, (q) => q`select pennyats_rediscovery_is_unhired(${candidateId}::uuid, ${targetJobId}::uuid) as ok`).then((r) => r[0].ok);
+    // Visible prior app + visible target job: unhired returns true, confidentially hired returns false.
+    expect(await check(recruiter, unhired.id, theirJob)).toBe(true);
+    expect(await check(recruiter, secretlyHired.id, theirJob)).toBe(false);
+    // Unauthorized actor, invisible target job, or invisible candidate all return false.
+    expect(await check({ actorId: null, flags: [] }, unhired.id, theirJob)).toBe(false);
+    expect(await check(recruiter, unhired.id, confidentialJob)).toBe(false);
+    expect(await check({ actorId: people.interviewer.id, flags: INTERVIEWER }, unhired.id, theirJob)).toBe(false);
+  } finally {
+    await db.delete(candidates).where(inArray(candidates.id, [unhired.id, secretlyHired.id]));
+  }
 });

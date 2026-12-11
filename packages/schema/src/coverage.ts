@@ -124,6 +124,7 @@ export const COVERAGE: Coverage[] = [
       resume_parsed_at: x("Operational resume-parsing timestamp for the current resume; not hiring interchange data."),
       consented_at: f("candidates[].consented_at"),
       resume_text: f("candidates[].resume_text"),
+      search_vector: x("Generated search index rebuilt from exported candidate fields."),
       created_at: f("candidates[].created_at"),
     },
   },
@@ -137,6 +138,7 @@ export const COVERAGE: Coverage[] = [
       stage_id: f("applications[].stage_id"),
       status: f("applications[].status"),
       rejection_reason: f("applications[].rejection_reason"),
+      search_vector: x("Generated search index rebuilt from exported rejection reason."),
       applied_at: f("applications[].applied_at"),
       stage_changed_at: f("applications[].stage_changed_at"),
     },
@@ -161,6 +163,7 @@ export const COVERAGE: Coverage[] = [
       application_id: f("(nested in applications[])"),
       kind: f("applications[].notes[].kind"),
       body: f("applications[].notes[].body"),
+      search_vector: x("Generated search index rebuilt from exported note body."),
       author_id: f("applications[].notes[].author_email"),
       created_at: f("applications[].notes[].created_at"),
       updated_at: f("applications[].notes[].updated_at"),
@@ -223,6 +226,7 @@ export const COVERAGE: Coverage[] = [
       candidate_id: f("notes[].candidate_id"),
       author_id: f("notes[].author_email"),
       body: f("notes[].body"),
+      search_vector: x("Generated search index rebuilt from exported note body."),
       created_at: f("notes[].created_at"),
     },
   },
@@ -230,6 +234,7 @@ export const COVERAGE: Coverage[] = [
 
 /** Tables that hold hiring data but aren't in v1 at all, with the reason. */
 export const NOT_IN_V1: Record<string, string> = {
+  rediscovery_dismissals: "Which suggested past applicants a person hid from one job's rediscovery panel (#251). Working state, not a hiring record.",
   roles: "Workspace configuration. People carry their role as people[].role_key; custom roles (#99) are not transferred, so their members import with the 1.0 fallback in people[].role (interviewer, the least access).",
   emails: "Email history. Planned for a later minor version.",
   email_templates: "Workspace configuration, not hiring records.",
