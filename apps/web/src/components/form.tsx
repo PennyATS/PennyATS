@@ -3,7 +3,7 @@
 import { Fragment, useActionState } from "react";
 import { useFormStatus } from "react-dom";
 
-export type FormState = { error?: string; message?: string } | undefined;
+export type FormState = { error?: string; fieldErrors?: Record<string, string>; message?: string } | undefined;
 export type FormAction = (state: FormState, form: FormData) => Promise<FormState>;
 
 /**

@@ -14,7 +14,7 @@
  */
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
-  activity, applicationNotes, applications, auditLog, candidateAliases, candidateAvailabilityLinks,
+  activity, applicationAnswers, applicationNotes, applications, auditLog, candidateAliases, candidateAvailabilityLinks,
   candidateAvailabilityWindows, candidateEeoResponses, candidates, emails, hires, interviews, notes,
   notifications, privacyRequests, schedulingDeliveries, scorecards,
 } from "@pennyats/db";
@@ -271,6 +271,9 @@ async function combineApplications(tx: Tx, winnerId: string, loserId: string): P
   }
   await tx.update(interviews).set({ applicationId: winnerId }).where(eq(interviews.applicationId, loserId));
   await tx.update(scorecards).set({ applicationId: winnerId }).where(eq(scorecards.applicationId, loserId));
+
+  // Preserve both submitted answer sets, including their original wording and attachments.
+  await tx.update(applicationAnswers).set({ applicationId: winnerId }).where(eq(applicationAnswers.applicationId, loserId));
 
   // One note per kind: when both have one, the loser's text is appended rather than dropped.
   const winnerNotes = await tx.select().from(applicationNotes).where(eq(applicationNotes.applicationId, winnerId));

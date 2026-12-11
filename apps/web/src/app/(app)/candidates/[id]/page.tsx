@@ -7,6 +7,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   activity,
   applicationNotes,
+  applicationAnswers,
   applications,
   candidates,
   candidateAliases,
@@ -43,6 +44,7 @@ import { filtersQuery, readFilters, reviewNeighbors } from "@/lib/candidate-sear
 import { ReviewNav } from "./review-nav";
 import { RESUME_EXTENSIONS } from "@/lib/validation";
 import { parseStatusMessage } from "@/lib/resume-parser/types";
+import { resumeDownloadAllowed } from "@/lib/malware-scan";
 import {
   addNoteAction,
   addTagsAction,
@@ -161,6 +163,10 @@ export default async function CandidatePage({
   ]);
   // Phone screen notes need their own read permission (#97), checked per job so team roles count.
   // Each control on an application follows the permission its action checks, on that job (#105).
+  const answers = appIds.length
+    ? await db().select().from(applicationAnswers).where(inArray(applicationAnswers.applicationId, appIds))
+      .orderBy(asc(applicationAnswers.position), asc(applicationAnswers.createdAt), asc(applicationAnswers.id))
+    : [];
   const acts = new Map(apps.map((a) => [a.id, applicationActions(user, a.jobId)]));
   // Hired applications whose hire record is still open: they cannot be reopened, rejected, or withdrawn until the hire is cancelled (#268).
   const openHireApps = new Set(
@@ -434,6 +440,17 @@ export default async function CandidatePage({
                   <span className="capitalize">{app.status}</span> · applied {app.appliedAt.toLocaleDateString()}
                 </span>
               </div>
+              {answers.some((r) => r.applicationId === app.id) && <details className="inset p-3" open>
+                <summary className="cursor-pointer font-medium">Application answers</summary>
+                <dl className="mt-3 space-y-3">
+                  {answers.filter((r) => r.applicationId === app.id).map((r) => <div key={r.id}>
+                    <dt className="font-medium">{r.question.label}</dt>
+                    <dd className="mt-1 whitespace-pre-wrap break-words">{r.values.join("; ")}
+                      {r.fileKey && resumeDownloadAllowed(r.fileScanStatus) ? <a className="link" href={`/api/application-answers/${r.id}/file`}>{r.fileName || "Download file"}</a> : r.fileName ? `${r.fileName} (${r.fileKey ? "file unavailable" : "file not transferred"})` : null}
+                    </dd>
+                  </div>)}
+                </dl>
+              </details>}
               {app.status === "rejected" && app.rejectionReason && (
                 <p className="muted">Reason: {app.rejectionReason}</p>
               )}

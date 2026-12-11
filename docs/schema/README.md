@@ -1,6 +1,6 @@
 # PennyATS open data format
 
-Version **1.0.0**. A plain, documented JSON format for everything a hiring team keeps in PennyATS: jobs and their pipelines, candidates, applications with their stage history, interviews, scorecards, and notes. Use it to back up or move a workspace, to feed a data warehouse, or to build a tool that reads or writes PennyATS data without reverse-engineering the database.
+Version **1.2.0**. A plain, documented JSON format for everything a hiring team keeps in PennyATS: jobs and their pipelines, candidates, applications with their stage history, interviews, scorecards, and notes. Use it to back up or move a workspace, to feed a data warehouse, or to build a tool that reads or writes PennyATS data without reverse-engineering the database.
 
 - **JSON Schema** (draft 2020-12): [`v1/`](v1/). [`export.schema.json`](v1/export.schema.json) describes a whole export and points at one file per entity.
 - **Changes:** [`CHANGELOG.md`](CHANGELOG.md).

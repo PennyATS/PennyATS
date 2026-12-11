@@ -5504,6 +5504,104 @@
             "type": "string",
             "format": "date-time",
             "description": "ISO 8601 timestamp in UTC."
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "question": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "short_text",
+                        "long_text",
+                        "yes_no",
+                        "single_select",
+                        "multi_select",
+                        "file"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "help_text": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "options": {
+                      "maxItems": 30,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "label",
+                    "help_text",
+                    "required",
+                    "options"
+                  ],
+                  "additionalProperties": false
+                },
+                "values": {
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 10000
+                  }
+                },
+                "file_name": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "has_file": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "question",
+                "values",
+                "file_name",
+                "created_at",
+                "id",
+                "has_file"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Submitted answers on application detail and candidate detail reads."
           }
         },
         "required": [
@@ -6816,6 +6914,59 @@
               }
             ]
           },
+          "application_questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "short_text",
+                    "long_text",
+                    "yes_no",
+                    "single_select",
+                    "multi_select",
+                    "file"
+                  ]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "help_text": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "options": {
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "label",
+                "help_text",
+                "required",
+                "options"
+              ],
+              "additionalProperties": false
+            }
+          },
           "stages": {
             "type": "array",
             "items": {
@@ -6849,6 +7000,7 @@
           "confidential",
           "hiring_manager_id",
           "recruiter_id",
+          "application_questions",
           "stages",
           "created_at",
           "updated_at"

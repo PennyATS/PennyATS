@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq, isNotNull } from "drizzle-orm";
-import { candidates, createDb, settings } from "@pennyats/db";
+import { applicationAnswers, candidateAliases, candidates, createDb, settings } from "@pennyats/db";
 import { storage } from "../src/lib/storage";
 
 const envPath = fileURLToPath(new URL("../../../.env", import.meta.url));
@@ -19,6 +19,13 @@ for (const row of await database
   .from(candidates)
   .where(isNotNull(candidates.resumeKey))) {
   if (row.resumeKey) referenced.add(row.resumeKey);
+}
+
+for (const row of await database.select({ key: applicationAnswers.fileKey }).from(applicationAnswers)) {
+  if (row.key) referenced.add(row.key);
+}
+for (const row of await database.select({ key: candidateAliases.resumeKey }).from(candidateAliases)) {
+  if (row.key) referenced.add(row.key);
 }
 
 const [branding] = await database.select().from(settings).where(eq(settings.key, "careers_branding"));

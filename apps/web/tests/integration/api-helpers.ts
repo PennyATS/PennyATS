@@ -21,7 +21,8 @@ export async function seededUsers() {
   };
   const admin = by("admin@example.com");
   const recruiter = by("recruiter@example.com");
-  const interviewer = rows.find((u) => u.role === "interviewer" && u.active && u.email.endsWith(".interviewer@example.com"));
+  const interviewer = rows.find((u) => u.email === "dana.interviewer@example.com" && u.role === "interviewer" && u.active)
+    ?? rows.find((u) => u.role === "interviewer" && u.active && u.email.endsWith(".interviewer@example.com"));
   if (!interviewer) throw new Error("Seed interviewer is missing.");
   const team = await db.select({ jobId: jobTeam.jobId }).from(jobTeam).where(eq(jobTeam.userId, interviewer.id));
   return { admin, recruiter, interviewer, interviewerJobIds: team.map((t) => t.jobId) };

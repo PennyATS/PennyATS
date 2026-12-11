@@ -1,5 +1,5 @@
 {
-  "id": "2c231e98-f822-4033-8346-0866875d11b2",
+  "id": "8a07cdbb-1196-4a7b-b2ba-7aeb46c8a823",
   "prevId": "d3878a4b-2f26-4f6a-8383-222f36407939",
   "version": "7",
   "dialect": "postgresql",
@@ -236,6 +236,107 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.application_answers": {
+      "name": "application_answers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "application_id": {
+          "name": "application_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "question": {
+          "name": "question",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "values": {
+          "name": "values",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "file_key": {
+          "name": "file_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "file_scan_status": {
+          "name": "file_scan_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "application_answers_application_idx": {
+          "name": "application_answers_application_idx",
+          "columns": [
+            {
+              "expression": "application_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "application_answers_application_id_applications_id_fk": {
+          "name": "application_answers_application_id_applications_id_fk",
+          "tableFrom": "application_answers",
+          "tableTo": "applications",
+          "columnsFrom": [
+            "application_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -1368,24 +1469,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "resume_parse_status": {
-          "name": "resume_parse_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resume_parse_error": {
-          "name": "resume_parse_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "resume_parsed_at": {
-          "name": "resume_parsed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "consented_at": {
           "name": "consented_at",
           "type": "timestamp with time zone",
@@ -1431,10 +1514,6 @@
         "candidates_resume_scan_status_check": {
           "name": "candidates_resume_scan_status_check",
           "value": "\"candidates\".\"resume_scan_status\" is null or \"candidates\".\"resume_scan_status\" in ('clean', 'quarantined', 'failed', 'skipped')"
-        },
-        "candidates_resume_parse_status_check": {
-          "name": "candidates_resume_parse_status_check",
-          "value": "\"candidates\".\"resume_parse_status\" is null or \"candidates\".\"resume_parse_status\" in ('pending', 'parsed', 'unparsed', 'failed', 'skipped')"
         }
       },
       "isRLSEnabled": false
@@ -3887,6 +3966,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "application_questions": {
+          "name": "application_questions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "scorecard_attributes": {
           "name": "scorecard_attributes",

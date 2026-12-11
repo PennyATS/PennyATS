@@ -2,6 +2,15 @@
 
 The compatibility policy is in [README.md](README.md#compatibility-policy).
 
+## 1.2.0
+
+Per-job application questions ([#325](https://github.com/PennyATS/PennyATS/issues/325)).
+
+- Optional `jobs[].application_questions` preserves ordered question definitions.
+- Optional `applications[].answers` preserves submitted question snapshots, text/choice values, file names and submission dates.
+- File bytes, private storage keys and scanner verdicts stay outside the portable format, like resumes. Imported file answers show their name without a download link.
+- Earlier 1.x files remain readable; missing questions and answers become empty lists.
+
 ## 1.1.0
 
 Role presets and hiring team roles ([#95](https://github.com/PennyATS/PennyATS/issues/95), [#96](https://github.com/PennyATS/PennyATS/issues/96)).
