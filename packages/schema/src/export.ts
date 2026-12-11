@@ -147,7 +147,9 @@ export async function exportWorkspace(db: Db, now: Date = new Date()): Promise<E
       events: (eventsByApp.get(a.id) ?? [])
         .map((e) => ({ type: e.type, at: iso(e.createdAt), actor_email: email(e.actorId), data: e.data }))
         .sort((x, y) => x.at.localeCompare(y.at) || x.type.localeCompare(y.type) || JSON.stringify(x.data).localeCompare(JSON.stringify(y.data)) || (x.actor_email ?? "").localeCompare(y.actor_email ?? "")),
-      answers: answers.filter((r) => r.applicationId === a.id).map((r) => ({ question: r.question, values: r.values, file_name: r.fileName, created_at: iso(r.createdAt) })),
+      answers: answers.filter((r) => r.applicationId === a.id)
+        .sort((x, y) => x.position - y.position || iso(x.createdAt).localeCompare(iso(y.createdAt)) || x.question.id.localeCompare(y.question.id))
+        .map((r) => ({ question: r.question, values: r.values, file_name: r.fileName, created_at: iso(r.createdAt) })),
       notes: (notesByApp.get(a.id) ?? []).map((n) => ({
         kind: n.kind,
         body: n.body,

@@ -1144,6 +1144,7 @@ export const onboardingEvents = pgTable(
 export const applicationAnswers = pgTable("application_answers", {
   id: uuid("id").primaryKey().defaultRandom(),
   applicationId: uuid("application_id").notNull().references(() => applications.id, { onDelete: "cascade" }),
+  position: integer("position").notNull().default(0),
   question: jsonb("question").$type<ApplicationQuestion>().notNull(),
   values: text("values").array().notNull().default([]),
   fileKey: text("file_key"),

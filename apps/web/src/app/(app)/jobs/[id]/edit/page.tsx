@@ -69,7 +69,7 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
         submitLabel="Save"
       />
 
-      <QuestionEditor key={job.updatedAt.toISOString()} questions={job.applicationQuestions}
+      <QuestionEditor questions={job.applicationQuestions}
         action={saveQuestionsAction.bind(null, job.id, job.updatedAt.toISOString())}
         sources={sources.filter((s) => s.id !== job.id)} />
 

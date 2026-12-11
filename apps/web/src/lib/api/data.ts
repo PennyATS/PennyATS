@@ -233,7 +233,7 @@ export async function loadCandidate(user: SessionUser, requestedId: string) {
 }
 
 async function answersFor(applicationId: string) {
-  const rows = await db().select().from(applicationAnswers).where(eq(applicationAnswers.applicationId, applicationId)).orderBy(asc(applicationAnswers.createdAt), asc(applicationAnswers.id));
+  const rows = await db().select().from(applicationAnswers).where(eq(applicationAnswers.applicationId, applicationId)).orderBy(asc(applicationAnswers.position), asc(applicationAnswers.createdAt), asc(applicationAnswers.id));
   return rows.map((r) => ({ id: r.id, question: r.question, values: r.values, file_name: r.fileName, has_file: Boolean(r.fileKey), created_at: iso(r.createdAt) }));
 }
 

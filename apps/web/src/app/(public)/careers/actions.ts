@@ -59,16 +59,16 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     const parsedAnswers = parseApplicationAnswers(job.questions, form);
     if (parsedAnswers.error) return { error: parsedAnswers.error, fieldErrors: parsedAnswers.fieldErrors };
     const answerRows: (typeof applicationAnswers.$inferInsert)[] = [];
-    for (const answer of parsedAnswers.answers!) {
+    for (const [position, answer] of parsedAnswers.answers!.entries()) {
       let attachment: StoredResume | undefined;
       if (answer.file) {
         const stored = await storeResumeUpload(answer.file.name, answer.file.size, new Uint8Array(await answer.file.arrayBuffer()));
-        if (!stored.ok) return { error: "Please check the highlighted application questions.", fieldErrors: { [answer.question.id]: stored.error } };
+        if (!stored.ok) return { error: "Please check the highlighted application questions.", fieldErrors: { [answer.question.id]: stored.error.replace(/^Resume\b/, "File") } };
         attachment = stored.resume;
         uncommittedFiles.add(attachment.key);
         if (!resumeDownloadAllowed(attachment.scanStatus)) return { error: "Please choose a different file.", fieldErrors: { [answer.question.id]: "This file could not be accepted. Please try another file." } };
       }
-      answerRows.push({ applicationId: "", question: answer.question, values: answer.values,
+      answerRows.push({ applicationId: "", position, question: answer.question, values: answer.values,
         fileKey: attachment?.key, fileName: attachment?.name, fileScanStatus: attachment?.scanStatus });
     }
 

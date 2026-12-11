@@ -1,5 +1,5 @@
 import type { ApplicationQuestion } from "@pennyats/db";
-import { isUuid, checkResume, resumeMaxBytes } from "./validation";
+import { isUuid, checkResume, resumeMaxBytes, resumeSizeLabel } from "./validation";
 
 export const QUESTION_TYPES = {
   short_text: "Short text", long_text: "Long text", yes_no: "Yes or no",
@@ -14,16 +14,22 @@ export function validateQuestions(input: unknown): { questions: ApplicationQuest
   for (const q of input) {
     if (!q || typeof q !== "object" || !isUuid(q.id) || ids.has(q.id)
       || !Object.hasOwn(QUESTION_TYPES, q.type) || typeof q.label !== "string" || !q.label.trim() || q.label.length > 300
-      || typeof q.help_text !== "string" || q.help_text.length > 1000 || typeof q.required !== "boolean"
-      || !Array.isArray(q.options) || q.options.length > 30
-      || q.options.some((o: unknown) => typeof o !== "string" || !o.trim() || o.length > 200)) {
+      || typeof q.help_text !== "string" || q.help_text.length > 1000 || typeof q.required !== "boolean") {
       return { error: "Check question labels, types, and choices. Labels allow 300 characters and help text 1,000." };
     }
-    const options = (q.options as string[]).map((o) => o.trim());
     const select = q.type === "single_select" || q.type === "multi_select";
-    if (select && (options.length < 2 || new Set(options).size !== options.length)) return { error: "Select questions need 2–30 different choices." };
+    let options: string[] = [];
+    if (select) {
+      if (!Array.isArray(q.options) || q.options.some((o: unknown) => typeof o !== "string")) {
+        return { error: "Check question labels, types, and choices. Labels allow 300 characters and help text 1,000." };
+      }
+      options = (q.options as string[]).map((o) => o.trim()).filter(Boolean);
+      if (options.length < 2 || options.length > 30 || options.some((o) => o.length > 200) || new Set(options).size !== options.length) {
+        return { error: "Select questions need 2–30 different choices (up to 200 characters each)." };
+      }
+    }
     ids.add(q.id);
-    questions.push({ id: q.id, type: q.type, label: q.label.trim(), help_text: q.help_text.trim(), required: q.required, options: select ? options : [] });
+    questions.push({ id: q.id, type: q.type, label: q.label.trim(), help_text: q.help_text.trim(), required: q.required, options });
   }
   return { questions };
 }
@@ -43,7 +49,7 @@ export function parseApplicationAnswers(questions: ApplicationQuestion[], form: 
     if (question.type === "file") {
       file = entries.find((e): e is File => e instanceof File && e.size > 0);
       if (entries.length > 1 || entries.some((e) => typeof e === "string")) error = "Choose one file.";
-      if (file) { bytes += file.size; error = checkResume(file.name, file.size) ?? error; }
+      if (file) { bytes += file.size; error = checkResume(file.name, file.size)?.replace(/^Resume\b/, "File") ?? error; }
     } else {
       if (entries.some((e) => typeof e !== "string")) error = "Enter a text answer.";
       values = entries.filter((e): e is string => typeof e === "string").map((e) => e.trim()).filter(Boolean);
@@ -57,7 +63,7 @@ export function parseApplicationAnswers(questions: ApplicationQuestion[], form: 
     if (error) fieldErrors[question.id] = error;
     if (file || values.length) answers.push({ question, values, file });
   }
-  if (bytes > resumeMaxBytes()) return { error: "Keep all uploaded files together under 5 MB, including your resume.", fieldErrors };
+  if (bytes > resumeMaxBytes()) return { error: `Keep all uploaded files together under ${resumeSizeLabel()}, including your resume.`, fieldErrors };
   if (Object.keys(fieldErrors).length) return { error: "Please check the highlighted application questions.", fieldErrors };
   return { answers };
 }

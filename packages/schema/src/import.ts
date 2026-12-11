@@ -287,8 +287,8 @@ export async function importWorkspace(db: Db, input: unknown): Promise<ImportSum
     summary.skipped_existing.applications += pending.length - inserted.size;
     const fresh = doc.applications.filter((a) => inserted.has(a.id));
 
-    const answerRows = fresh.flatMap((a) => (a.answers ?? []).map((r) => ({
-      applicationId: a.id, question: r.question, values: r.values, fileName: r.file_name, createdAt: new Date(r.created_at),
+    const answerRows = fresh.flatMap((a) => (a.answers ?? []).map((r, position) => ({
+      applicationId: a.id, position, question: r.question, values: r.values, fileName: r.file_name, createdAt: new Date(r.created_at),
       // Portable exports contain file metadata, never local keys or a trusted scanner verdict.
     })));
     await insertChunks(answerRows, (chunk) => tx.insert(applicationAnswers).values(chunk));

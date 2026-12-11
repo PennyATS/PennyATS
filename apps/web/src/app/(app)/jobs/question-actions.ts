@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { jobs } from "@pennyats/db";
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/form";
@@ -28,7 +28,7 @@ export async function saveQuestionsAction(jobId: string, version: string, _: For
   const parsed = validateQuestions(input);
   if (parsed.error) return { error: parsed.error };
   const updated = await db().update(jobs).set({ applicationQuestions: parsed.questions, updatedAt: new Date() })
-    .where(and(eq(jobs.id, jobId), eq(jobs.updatedAt, new Date(version)))).returning({ id: jobs.id });
+    .where(and(eq(jobs.id, jobId), sql`date_trunc('milliseconds', ${jobs.updatedAt}) = ${version}::timestamptz`)).returning({ id: jobs.id });
   if (!updated.length) return { error: "This job changed while you were editing. Reload before saving questions." };
   revalidatePath(`/jobs/${jobId}/edit`);
   revalidatePath("/careers", "layout");

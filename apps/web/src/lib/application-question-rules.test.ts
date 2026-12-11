@@ -36,6 +36,8 @@ test("files must be real uploads of allowed types and total size includes the re
 });
 test("question configuration rejects malformed, duplicate and excessive definitions", () => {
   assert.deepEqual(validateQuestions([q]).questions, [q]);
+  assert.deepEqual(validateQuestions([{ ...q, type: "single_select", options: [" A ", "", "B", "  "] }]).questions?.[0].options, ["A", "B"]);
+  assert.deepEqual(validateQuestions([{ ...q, type: "short_text", options: ["", "leftover"] }]).questions?.[0].options, []);
   for (const input of [null, [q, q], Array(21).fill(q), [{ ...q, label: " " }], [{ ...q, type: "html" }], [{ ...q, type: "single_select", options: ["A", " A "] }]]) {
     assert.ok(validateQuestions(input).error);
   }

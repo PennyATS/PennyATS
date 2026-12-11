@@ -92,7 +92,7 @@ export function ApplyForm({
         <Field label="Location" name="location" autoComplete="address-level2" />
       </fieldset>
 
-      <ApplicationQuestionFields questions={questions} errors={state?.fieldErrors} />
+      <ApplicationQuestionFields questions={questions} errors={state?.fieldErrors} maxSizeLabel={maxResume} />
 
       {eeoEnabled && (
         <fieldset className="space-y-3 border-0 p-0">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ApplicationQuestion } from "@pennyats/db";
 import { ActionForm, SubmitButton, type FormAction } from "@/components/form";
 import { MAX_QUESTIONS, QUESTION_TYPES } from "@/lib/application-question-rules";
@@ -9,6 +9,11 @@ export function QuestionEditor({ questions, action, sources }: {
   questions: ApplicationQuestion[]; action: FormAction; sources: { id: string; title: string }[];
 }) {
   const [items, setItems] = useState(questions);
+  const questionsKey = JSON.stringify(questions);
+  useEffect(() => {
+    setItems(questions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questionsKey]);
   function patch(index: number, changes: Partial<ApplicationQuestion>) {
     setItems(items.map((q, i) => i === index ? { ...q, ...changes } : q));
   }
@@ -28,7 +33,10 @@ export function QuestionEditor({ questions, action, sources }: {
         {items.map((q, i) => <li key={q.id} className="inset space-y-3 p-4">
           <h3 className="font-medium">Question {i + 1}</h3>
           <label className="label">Label<input className="input" value={q.label} required maxLength={300} onChange={(e) => patch(i, { label: e.target.value })} /></label>
-          <label className="label">Type<select className="input" value={q.type} onChange={(e) => patch(i, { type: e.target.value as ApplicationQuestion["type"] })}>
+          <label className="label">Type<select className="input" value={q.type} onChange={(e) => {
+            const type = e.target.value as ApplicationQuestion["type"];
+            patch(i, type === "single_select" || type === "multi_select" ? { type } : { type, options: [] });
+          }}>
             {Object.entries(QUESTION_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
           <label className="label">Help text<textarea className="input" rows={2} maxLength={1000} value={q.help_text} onChange={(e) => patch(i, { help_text: e.target.value })} /></label>

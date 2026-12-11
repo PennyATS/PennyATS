@@ -28,7 +28,9 @@ const x = (excluded: string) => ({ excluded });
 export const COVERAGE: Coverage[] = [
   { table: applicationAnswers, name: "application_answers", columns: {
     id: x("Answers are nested in their application; import creates new row ids."),
-    application_id: f("(nested in applications[])"), question: f("applications[].answers[].question"),
+    application_id: f("(nested in applications[])"),
+    position: x("Preserved by array order in applications[].answers."),
+    question: f("applications[].answers[].question"),
     values: f("applications[].answers[].values"), file_name: f("applications[].answers[].file_name"),
     created_at: f("applications[].answers[].created_at"),
     file_key: x("Private instance storage key; file bytes are outside the portable format, like resumes."),

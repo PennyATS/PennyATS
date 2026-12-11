@@ -1,6 +1,7 @@
 CREATE TABLE "application_answers" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"application_id" uuid NOT NULL,
+	"position" integer DEFAULT 0 NOT NULL,
 	"question" jsonb NOT NULL,
 	"values" text[] DEFAULT '{}' NOT NULL,
 	"file_key" text,

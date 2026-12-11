@@ -43,6 +43,7 @@ import { getOrgLists } from "@/lib/org-lists-data";
 import { filtersQuery, readFilters, reviewNeighbors } from "@/lib/candidate-search";
 import { ReviewNav } from "./review-nav";
 import { RESUME_EXTENSIONS } from "@/lib/validation";
+import { resumeDownloadAllowed } from "@/lib/malware-scan";
 import {
   addNoteAction,
   addTagsAction,
@@ -161,7 +162,10 @@ export default async function CandidatePage({
   ]);
   // Phone screen notes need their own read permission (#97), checked per job so team roles count.
   // Each control on an application follows the permission its action checks, on that job (#105).
-  const answers = appIds.length ? await db().select().from(applicationAnswers).where(inArray(applicationAnswers.applicationId, appIds)) : [];
+  const answers = appIds.length
+    ? await db().select().from(applicationAnswers).where(inArray(applicationAnswers.applicationId, appIds))
+      .orderBy(asc(applicationAnswers.position), asc(applicationAnswers.createdAt), asc(applicationAnswers.id))
+    : [];
   const acts = new Map(apps.map((a) => [a.id, applicationActions(user, a.jobId)]));
   // Hired applications whose hire record is still open: they cannot be reopened, rejected, or withdrawn until the hire is cancelled (#268).
   const openHireApps = new Set(
@@ -436,7 +440,7 @@ export default async function CandidatePage({
                   {answers.filter((r) => r.applicationId === app.id).map((r) => <div key={r.id}>
                     <dt className="font-medium">{r.question.label}</dt>
                     <dd className="mt-1 whitespace-pre-wrap break-words">{r.values.join("; ")}
-                      {r.fileKey ? <a className="link" href={`/api/application-answers/${r.id}/file`}>{r.fileName || "Download file"}</a> : r.fileName ? `${r.fileName} (file not transferred)` : null}
+                      {r.fileKey && resumeDownloadAllowed(r.fileScanStatus) ? <a className="link" href={`/api/application-answers/${r.id}/file`}>{r.fileName || "Download file"}</a> : r.fileName ? `${r.fileName} (${r.fileKey ? "file unavailable" : "file not transferred"})` : null}
                     </dd>
                   </div>)}
                 </dl>

@@ -105,7 +105,7 @@ export const TOOLS: ToolDef[] = [
     name: "get_candidate",
     title: "View a candidate",
     kind: "read",
-    description: "A candidate's profile, every application you can see (job, stage, status, rejection reason), tags, and their most recent notes.",
+    description: "A candidate's profile, every application you can see (job, stage, status, rejection reason, submitted question answers), tags, and their most recent notes.",
     input: { candidate_id: id("candidate") },
     run: async (client, a) => {
       const candidate = await client.get(`/candidates/${seg(a.candidate_id)}`);
