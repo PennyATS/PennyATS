@@ -4,7 +4,7 @@
  * with and without RLS; the numbers are printed for docs/rls.md.
  */
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
+import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { agencies, agencyJobAssignments, agencyRecruiters, applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, createRlsDb, hires, jobTeam, listAgencyJobs, notes, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
@@ -96,6 +96,33 @@ test("with no acting user and no system flag, every protected table is empty", a
   expect(rows[0]).toEqual({ candidates: 0, applications: 0, scorecards: 0, jobs: 0 });
   const system = await as({ actorId: null, flags: ["system"] }, (sql) => sql`select count(*)::int as n from applications`);
   expect(system[0].n).toBeGreaterThan(0);
+});
+
+test("stored search vectors populate and refresh on write behind candidate RLS", async () => {
+  const id = randomUUID();
+  const term = `vector${randomUUID().replace(/-/g, "")}`;
+  const [candidate] = await db.insert(candidates).values({ id, fullName: `Search ${term}` }).returning({ id: candidates.id });
+  try {
+    await db.insert(applications).values({ candidateId: candidate.id, jobId: theirJob });
+    const visible = await as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (query) => query`
+      select id from candidates where id = ${id} and search_vector @@ plainto_tsquery('simple', ${term})`);
+    expect(visible).toHaveLength(1);
+    const hidden = await as({ actorId: null, flags: [] }, (query) => query`
+      select id from candidates where id = ${id} and search_vector @@ plainto_tsquery('simple', ${term})`);
+    expect(hidden).toHaveLength(0);
+    await db.update(candidates).set({ fullName: "Search changed" }).where(eq(candidates.id, id));
+    const refreshed = await db.select({ found: sql<boolean>`${candidates.searchVector} @@ plainto_tsquery('simple', ${term})` })
+      .from(candidates).where(eq(candidates.id, id));
+    expect(refreshed[0].found).toBe(false);
+    const indexRows = await db.execute(sql`select indexname from pg_indexes where tablename = 'candidates' and indexname = 'candidates_search_vector_idx'`);
+    expect(indexRows).toHaveLength(1);
+    const activityIndex = await db.execute(sql`select indexname from pg_indexes where tablename = 'activity' and indexname = 'activity_search_grams_idx'`);
+    expect(activityIndex).toHaveLength(1);
+    const grams = await db.execute(sql`select pennyats_search_grams('Backend') @> pennyats_search_grams('END') as contains`);
+    expect(grams[0].contains).toBe(true);
+  } finally {
+    await db.delete(candidates).where(eq(candidates.id, id));
+  }
 });
 
 test("voluntary EEO is system-only; request ledger needs the privacy flag", async () => {

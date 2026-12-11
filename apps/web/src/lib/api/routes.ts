@@ -129,7 +129,7 @@ export const routes = {
     path: "/candidates",
     tag: "Candidates",
     summary: "Search candidates",
-    description: "Same filters and boolean search as the Candidates page. Newest first.",
+    description: "Same filters and Boolean search as the Candidates page. Relevance for positive search terms by default; otherwise newest.",
     scope: "candidates:read",
     permission: "candidates.view",
     query: s.CandidatesQuery,

@@ -23,6 +23,7 @@ ALTER TABLE "agency_recruiters" ADD CONSTRAINT "agency_recruiters_agency_id_agen
 CREATE INDEX "agency_job_assignments_job_idx" ON "agency_job_assignments" USING btree ("job_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "agency_recruiters_email_idx" ON "agency_recruiters" USING btree (lower(btrim("email")));--> statement-breakpoint
 CREATE INDEX "agency_recruiters_agency_idx" ON "agency_recruiters" USING btree ("agency_id");
+
 --> statement-breakpoint
 ALTER TABLE public.agencies ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint

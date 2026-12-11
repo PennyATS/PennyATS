@@ -6,11 +6,13 @@ import { visibleJobIds } from "./hiring";
 import { can } from "./permissions";
 import { likePattern, parseQuery, type QueryNode } from "./search-query";
 import { isUuid } from "./validation";
+import { rankingPlan, SEARCH_FIELD_WEIGHTS, type CandidateSearchSort } from "./candidate-ranking";
 
 /** Candidate list filters. All optional; they combine with AND. Kept in the URL. */
 export type CandidateFilters = {
   /** Boolean search over profile, tags, resume, notes, and activity. */
   q?: string;
+  sort?: CandidateSearchSort;
   name?: string;
   email?: string;
   source?: string;
@@ -24,7 +26,7 @@ export type CandidateFilters = {
   to?: string;
 };
 
-const KEYS = ["q", "name", "email", "source", "job", "stage", "status", "tag", "from", "to"] as const;
+const KEYS = ["q", "name", "email", "source", "job", "stage", "status", "tag", "from", "to", "sort"] as const;
 const STATUSES = ["active", "hired", "rejected", "withdrawn"] as const;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -40,6 +42,7 @@ export function readFilters(params: Record<string, string | string[] | undefined
   const job = get("job");
   return {
     q: get("q"),
+    sort: get("sort") === "newest" ? "newest" : get("sort") === "relevance" ? "relevance" : undefined,
     name: get("name"),
     email: get("email"),
     source: get("source"),
@@ -63,14 +66,18 @@ export function filtersQuery(filters: CandidateFilters): string {
 }
 
 export function hasFilters(filters: CandidateFilters): boolean {
-  return KEYS.some((k) => Boolean(filters[k]));
+  return KEYS.some((k) => k !== "sort" && Boolean(filters[k]));
 }
 
 /** SQL for one search term: anywhere in the profile, resume, notes, or application history. */
-function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolean): SQL {
+function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolean, noteText: boolean, applicationText: boolean): SQL {
   const p = likePattern(term);
+  // The GIN path handles complete lexical terms. ILIKE remains authoritative for
+  // phrases, punctuation, and partial words, preserving the existing candidate set.
+  const lexical = /^[\p{L}\p{N}]+$/u.test(term) ? sql`plainto_tsquery('simple', ${term})` : null;
   const visibleApps = jobIds ? inArray(applications.jobId, jobIds) : undefined;
-  return or(
+  return sql`coalesce(${or(
+    lexical ? sql`${candidates.searchVector} @@ ${lexical}` : undefined,
     ilike(candidates.fullName, p),
     ilike(candidates.email, p),
     ilike(candidates.phone, p),
@@ -78,14 +85,17 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
     ilike(candidates.source, p),
     sql`array_to_string(${candidates.tags}, ' ') ilike ${p}`,
     ilike(candidates.resumeText, p),
-    exists(
+    noteText ? exists(
       db()
         .select({ x: sql`1` })
         .from(notes)
-        .where(and(eq(notes.candidateId, candidates.id), ilike(notes.body, p))),
-    ),
+        .where(and(eq(notes.candidateId, candidates.id), or(
+          lexical ? sql`${notes.searchVector} @@ ${lexical}` : undefined,
+          ilike(notes.body, p),
+        ))),
+    ) : undefined,
     // Rejection reasons and other application history, on jobs the user can see.
-    exists(
+    applicationText ? exists(
       db()
         .select({ x: sql`1` })
         .from(applications)
@@ -94,6 +104,7 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
             eq(applications.candidateId, candidates.id),
             visibleApps,
             or(
+              lexical ? sql`${applications.searchVector} @@ ${lexical}` : undefined,
               ilike(applications.rejectionReason, p),
               // Phone screen notes, kept even after a rejection. Only for people who may read
               // them (#97), so a search can't reveal what they say.
@@ -102,7 +113,10 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
                     db()
                       .select({ x: sql`1` })
                       .from(applicationNotes)
-                      .where(and(eq(applicationNotes.applicationId, applications.id), ilike(applicationNotes.body, p))),
+                      .where(and(eq(applicationNotes.applicationId, applications.id), or(
+                        lexical ? sql`${applicationNotes.searchVector} @@ ${lexical}` : undefined,
+                        ilike(applicationNotes.body, p),
+                      ))),
                   )
                 : undefined,
               exists(
@@ -114,20 +128,20 @@ function termMatches(term: string, jobIds: string[] | null, phoneScreens: boolea
             ),
           ),
         ),
-    ),
-  )!;
+    ) : undefined,
+  )!}, false)`;
 }
 
-function compile(node: QueryNode, jobIds: string[] | null, phoneScreens: boolean): SQL {
+function compile(node: QueryNode, jobIds: string[] | null, phoneScreens: boolean, noteText: boolean, applicationText: boolean): SQL {
   switch (node.type) {
     case "term":
-      return termMatches(node.value, jobIds, phoneScreens);
+      return termMatches(node.value, jobIds, phoneScreens, noteText, applicationText);
     case "not":
-      return not(compile(node.node, jobIds, phoneScreens));
+      return not(compile(node.node, jobIds, phoneScreens, noteText, applicationText));
     case "and":
-      return and(...node.nodes.map((n) => compile(n, jobIds, phoneScreens)))!;
+      return and(...node.nodes.map((n) => compile(n, jobIds, phoneScreens, noteText, applicationText)))!;
     case "or":
-      return or(...node.nodes.map((n) => compile(n, jobIds, phoneScreens)))!;
+      return or(...node.nodes.map((n) => compile(n, jobIds, phoneScreens, noteText, applicationText)))!;
   }
 }
 
@@ -138,10 +152,51 @@ function addDays(date: string, days: number): string {
 }
 
 /** WHERE clause for the filters, limited to what the user may see. Null when they see nothing. Shared with the API. */
-export async function candidateWhere(user: SessionUser, filters: CandidateFilters): Promise<SQL | null> {
+export async function candidateWhere(user: SessionUser, filters: CandidateFilters, includeNoteText = true, includeApplicationText = true): Promise<SQL | null> {
   const ids = await visibleJobIds(user);
   if (ids !== null && ids.length === 0) return null;
   const query = filters.q ? parseQuery(filters.q) : null;
+  const canReadNotes = includeNoteText && can(user, "notes.view");
+  const canReadApplications = includeApplicationText && can(user, "applications.view");
+  const canReadPhoneScreens = includeNoteText && canReadApplications && can(user, "notes.phone_screen.read");
+  let noteEvidence = canReadNotes;
+  let applicationEvidence = canReadApplications;
+  let phoneEvidence = canReadPhoneScreens;
+  if (query?.type === "term") {
+    const term = query.value;
+    const pattern = likePattern(term);
+    const lexical = /^[\p{L}\p{N}]+$/u.test(term) ? sql`plainto_tsquery('simple', ${term})` : null;
+    const visibleApps = ids === null ? undefined : inArray(applications.jobId, ids);
+    const noteVisible = ids === null ? undefined : exists(db().select({ x: sql`1` }).from(applications).where(and(
+      eq(applications.candidateId, notes.candidateId), visibleApps,
+    )));
+    const [noteHit, rejectionHit, screenHit, activityHit] = await Promise.all([
+      canReadNotes ? db().select({ x: sql`1` }).from(notes).where(and(noteVisible, or(
+        lexical ? sql`${notes.searchVector} @@ ${lexical}` : undefined, ilike(notes.body, pattern),
+      ))).limit(1).then((rows) => rows.length > 0) : Promise.resolve(false),
+      canReadApplications ? db().select({ x: sql`1` }).from(applications).where(and(visibleApps, or(
+        lexical ? sql`${applications.searchVector} @@ ${lexical}` : undefined, ilike(applications.rejectionReason, pattern),
+      ))).limit(1).then((rows) => rows.length > 0) : Promise.resolve(false),
+      canReadPhoneScreens ? db().select({ x: sql`1` }).from(applicationNotes)
+        .innerJoin(applications, eq(applications.id, applicationNotes.applicationId))
+        .where(and(visibleApps, or(
+          lexical ? sql`${applicationNotes.searchVector} @@ ${lexical}` : undefined, ilike(applicationNotes.body, pattern),
+        ))).limit(1).then((rows) => rows.length > 0) : Promise.resolve(false),
+      // A global miss proves there can be no visible match. A global hit only
+      // retains the normal scoped EXISTS branch below; it never widens results.
+      canReadApplications ? db().select({ x: sql`1` }).from(activity)
+        .where(and(
+          /^[a-z0-9]{3,}$/i.test(term)
+            ? sql`pennyats_search_grams(${activity.data}::text) @> pennyats_search_grams(${term})`
+            : undefined,
+          sql`${activity.data}::text ilike ${pattern}`,
+        ))
+        .limit(1).then((rows) => rows.length > 0) : Promise.resolve(false),
+    ]);
+    noteEvidence = noteHit;
+    phoneEvidence = screenHit;
+    applicationEvidence = rejectionHit || screenHit || activityHit;
+  }
 
   // Application-level filters apply to one application, so "job X in stage Y" means the same one.
   const appConditions = [
@@ -159,7 +214,7 @@ export async function candidateWhere(user: SessionUser, filters: CandidateFilter
     filters.tag ? sql`exists (select 1 from unnest(${candidates.tags}) as t(v) where lower(t.v) = ${filters.tag})` : undefined,
     filters.from ? gte(candidates.createdAt, sql`${addDays(filters.from, 0)}::timestamptz`) : undefined,
     filters.to ? lt(candidates.createdAt, sql`${addDays(filters.to, 1)}::timestamptz`) : undefined,
-    query ? compile(query, ids, can(user, "notes.phone_screen.read")) : undefined,
+    query ? compile(query, ids, phoneEvidence, noteEvidence, applicationEvidence) : undefined,
     // Interviewers only see candidates with an application on one of their jobs.
     needsApp
       ? exists(
@@ -180,9 +235,159 @@ export type CandidateListRow = {
   source: string | null;
   tags: string[];
   createdAt: Date;
+  matchReasons: CandidateMatchReason[];
 };
 
-/** Candidates matching the filters, newest first. */
+/**
+ * Rank only already-authorized candidates. The Boolean WHERE clause remains
+ * unchanged. Each positive term contributes separately, avoiding an AND
+ * requirement inside an individual field when terms occur across fields.
+ * Application evidence is scoped to visible jobs and phone-screen permission.
+ * No activity JSON, EEO, or hidden evidence contributes to this score.
+ */
+export async function candidateRank(user: SessionUser, filters: CandidateFilters, includeNoteText = true, includeApplicationText = true): Promise<SQL<number>> {
+  const plan = rankingPlan(filters.q, filters.sort);
+  if (plan.sort === "newest") return sql<number>`0::real`;
+  const ids = await visibleJobIds(user);
+  if (ids !== null && ids.length === 0) return sql<number>`0::real`;
+  const visible = ids === null ? sql`true` : inArray(applications.jobId, ids);
+  const phoneScreens = includeNoteText && includeApplicationText && can(user, "applications.view") && can(user, "notes.phone_screen.read");
+  const field = (vector: SQL, value: SQL, weight: string, term: string) => sql`(
+    ts_rank_cd(${vector}, phraseto_tsquery('simple', ${term}))
+    + case when coalesce(${value}, '') ilike ${likePattern(term)} then
+        case ${weight} when 'A' then 0.1 when 'B' then 0.04 else 0.02 end
+      else 0 end
+  )`;
+  // For a single positive term, one small probe per permitted evidence table
+  // avoids thousands of empty correlated rank lookups on profile-only searches.
+  // Multi-term queries retain the full SQL rank so no term is missed.
+  let noteAvailable = true;
+  let rejectionAvailable = true;
+  let screenAvailable = true;
+  if (plan.terms.length === 1) {
+    const term = plan.terms[0];
+    const pattern = likePattern(term);
+    const noteVisible = ids === null ? undefined : exists(db().select({ x: sql`1` }).from(applications).where(and(
+      eq(applications.candidateId, notes.candidateId), inArray(applications.jobId, ids),
+    )));
+    const [noteHit, rejectionHit, screenHit] = await Promise.all([
+      includeNoteText && can(user, "notes.view")
+        ? db().select({ id: notes.id }).from(notes).where(and(noteVisible, or(
+          sql`${notes.searchVector} @@ phraseto_tsquery('simple', ${term})`, ilike(notes.body, pattern),
+        ))).limit(1).then((rows) => rows.length > 0)
+        : Promise.resolve(false),
+      includeApplicationText && can(user, "applications.view")
+        ? db().select({ id: applications.id }).from(applications).where(and(visible, or(
+          sql`${applications.searchVector} @@ phraseto_tsquery('simple', ${term})`, ilike(applications.rejectionReason, pattern),
+        ))).limit(1).then((rows) => rows.length > 0)
+        : Promise.resolve(false),
+      phoneScreens
+        ? db().select({ id: applicationNotes.id }).from(applicationNotes)
+          .innerJoin(applications, eq(applications.id, applicationNotes.applicationId))
+          .where(and(visible, or(
+            sql`${applicationNotes.searchVector} @@ phraseto_tsquery('simple', ${term})`, ilike(applicationNotes.body, pattern),
+          ))).limit(1).then((rows) => rows.length > 0)
+        : Promise.resolve(false),
+    ]);
+    noteAvailable = noteHit;
+    rejectionAvailable = rejectionHit;
+    screenAvailable = screenHit;
+  }
+  const scores = plan.terms.map((term) => {
+    const name = field(sql`${candidates.searchVector}`, sql`${candidates.fullName}`, SEARCH_FIELD_WEIGHTS.name, term);
+    const tags = sql`case when array_to_string(${candidates.tags}, ' ') ilike ${likePattern(term)} then 0.1 else 0 end`;
+    const resume = sql`case when ${candidates.resumeText} ilike ${likePattern(term)} then 0.04 else 0 end`;
+    const note = field(sql`${notes.searchVector}`, sql`${notes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
+    const rejection = field(sql`${applications.searchVector}`, sql`${applications.rejectionReason}`, SEARCH_FIELD_WEIGHTS.rejection, term);
+    const screen = field(sql`${applicationNotes.searchVector}`, sql`${applicationNotes.body}`, SEARCH_FIELD_WEIGHTS.note, term);
+    return sql`(${name} + ${tags} + ${resume}
+      + ${includeNoteText && can(user, "notes.view") && noteAvailable ? sql`coalesce((select max(${note}) from ${notes} where ${notes.candidateId} = ${candidates.id}), 0)` : sql`0`}
+      + ${includeApplicationText && can(user, "applications.view") && rejectionAvailable ? sql`coalesce((select max(${rejection}) from ${applications}
+          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0)` : sql`0`}
+      + ${phoneScreens && screenAvailable ? sql`coalesce((select max(${screen}) from ${applicationNotes}
+          join ${applications} on ${applications.id} = ${applicationNotes.applicationId}
+          where ${applications.candidateId} = ${candidates.id} and ${visible}), 0)` : sql`0`})`;
+  });
+  return sql<number>`(${sql.join(scores, sql` + `)})::real`.mapWith(Number);
+}
+
+export type CandidateMatchReason = { field: string; snippet: string };
+
+function matchSnippet(value: SQL, term: string): SQL {
+  // Plain text only. A caller must render this as text, never HTML.
+  return sql`case when coalesce(${value}, '') ilike ${likePattern(term)}
+    then case when to_tsvector('simple', coalesce(${value}, '')) @@ phraseto_tsquery('simple', ${term})
+      then left(ts_headline('simple', ${value}, phraseto_tsquery('simple', ${term}),
+        'StartSel=, StopSel=, MaxWords=24, MinWords=6, MaxFragments=1'), 180)
+      else substring(${value} from greatest(strpos(lower(${value}), lower(${term})) - 40, 1) for 180) end
+    else null end`;
+}
+
+/** Reasons reuse the same visibility rules as Boolean search and ranking. */
+export async function candidateMatchReasons(user: SessionUser, filters: CandidateFilters, includeNoteText = true, includeApplicationText = true): Promise<SQL<CandidateMatchReason[]>> {
+  const terms = rankingPlan(filters.q, filters.sort).terms;
+  if (!terms.length) return sql<CandidateMatchReason[]>`'[]'::jsonb`;
+  const ids = await visibleJobIds(user);
+  if (ids !== null && ids.length === 0) return sql<CandidateMatchReason[]>`'[]'::jsonb`;
+  const visible = ids === null ? sql`true` : inArray(applications.jobId, ids);
+  const phoneScreens = includeNoteText && includeApplicationText && can(user, "applications.view") && can(user, "notes.phone_screen.read");
+  const entries: SQL[] = [];
+  for (const term of terms) {
+    const add = (field: string, value: SQL) => entries.push(sql`jsonb_build_object('field', ${field}::text, 'snippet', ${value})`);
+    add("Name", matchSnippet(sql`${candidates.fullName}`, term));
+    add("Tags", matchSnippet(sql`array_to_string(${candidates.tags}, ' ')`, term));
+    add("Resume", matchSnippet(sql`${candidates.resumeText}`, term));
+    if (includeNoteText && can(user, "notes.view")) add("Note", sql`(select ${matchSnippet(sql`${notes.body}`, term)} from ${notes}
+      where ${notes.candidateId} = ${candidates.id} and ${notes.body} ilike ${likePattern(term)}
+      order by ${notes.id} limit 1)`);
+    if (includeApplicationText && can(user, "applications.view")) add("Rejection reason", sql`(select ${matchSnippet(sql`${applications.rejectionReason}`, term)} from ${applications}
+      where ${applications.candidateId} = ${candidates.id} and ${visible}
+      and ${applications.rejectionReason} ilike ${likePattern(term)} order by ${applications.id} limit 1)`);
+    if (phoneScreens && includeNoteText) add("Phone screen", sql`(select ${matchSnippet(sql`${applicationNotes.body}`, term)}
+      from ${applicationNotes} join ${applications} on ${applications.id} = ${applicationNotes.applicationId}
+      where ${applications.candidateId} = ${candidates.id} and ${visible}
+      and ${applicationNotes.body} ilike ${likePattern(term)} order by ${applicationNotes.id} limit 1)`);
+    // Other profile fields are searchable, but do not expose raw contact or activity values in reasons.
+    for (const [label, value] of [["Email", candidates.email], ["Phone", candidates.phone],
+      ["Location", candidates.location], ["Source", candidates.source]] as const) {
+      add(label, sql`case when ${value} ilike ${likePattern(term)} then 'Matched profile field' else null end`);
+    }
+    if (includeApplicationText && can(user, "applications.view")) add("Application history", sql`case when exists (select 1 from ${activity}
+      join ${applications} on ${applications.id} = ${activity.applicationId}
+      where ${applications.candidateId} = ${candidates.id} and ${visible}
+      and ${activity.data}::text ilike ${likePattern(term)}) then 'Matched application history' else null end`);
+  }
+  const arrays: SQL[] = [];
+  for (let i = 0; i < entries.length; i += 50) {
+    arrays.push(sql`jsonb_build_array(${sql.join(entries.slice(i, i + 50), sql`, `)})`);
+  }
+  return sql<CandidateMatchReason[]>`coalesce((select jsonb_agg(item order by position) from (
+    select item, min(position) as position
+    from jsonb_array_elements(${sql.join(arrays, sql` || `)}) with ordinality as evidence(item, position)
+    where item->>'snippet' is not null group by item order by min(position) limit 8
+  ) as matched), '[]'::jsonb)`;
+}
+
+/** Evaluate expensive snippets only for candidates on the returned page. */
+export async function pageMatchReasons(
+  user: SessionUser,
+  filters: CandidateFilters,
+  candidateIds: string[],
+  includeNoteText = true,
+  includeApplicationText = true,
+): Promise<Map<string, CandidateMatchReason[]>> {
+  if (!candidateIds.length || !rankingPlan(filters.q, filters.sort).terms.length) return new Map();
+  // The first page query already selected these IDs by q. Recheck current
+  // visibility here without running the full Boolean search a second time.
+  const where = await candidateWhere(user, { ...filters, q: undefined }, includeNoteText, includeApplicationText);
+  if (!where) return new Map();
+  const reasons = await candidateMatchReasons(user, filters, includeNoteText, includeApplicationText);
+  const rows = await db().select({ id: candidates.id, matchReasons: reasons })
+    .from(candidates).where(and(inArray(candidates.id, candidateIds), where));
+  return new Map(rows.map((row) => [row.id, row.matchReasons]));
+}
+
+/** Candidates matching the filters, relevance first when requested. */
 export async function searchCandidates(
   user: SessionUser,
   filters: CandidateFilters,
@@ -190,7 +395,8 @@ export async function searchCandidates(
 ): Promise<CandidateListRow[]> {
   const where = await candidateWhere(user, filters);
   if (!where) return [];
-  return db()
+  const rank = await candidateRank(user, filters);
+  const rows = await db()
     .select({
       id: candidates.id,
       name: candidates.fullName,
@@ -201,8 +407,10 @@ export async function searchCandidates(
     })
     .from(candidates)
     .where(where)
-    .orderBy(desc(candidates.createdAt), desc(candidates.id))
+    .orderBy(desc(rank), desc(sql`date_trunc('milliseconds', ${candidates.createdAt})`), desc(candidates.id))
     .limit(limit);
+  const reasons = await pageMatchReasons(user, filters, rows.map((row) => row.id));
+  return rows.map((row) => ({ ...row, matchReasons: reasons.get(row.id) ?? [] }));
 }
 
 /**
@@ -217,15 +425,20 @@ export async function reviewNeighbors(
 ): Promise<{ prev: string | null; next: string | null; position: number | null; total: number }> {
   const where = await candidateWhere(user, filters);
   if (!where) return { prev: null, next: null, position: null, total: 0 };
+  const rank = await candidateRank(user, filters);
   const rows = await db()
-    .select({ id: candidates.id, createdAt: candidates.createdAt })
+    .select({ id: candidates.id, createdAt: candidates.createdAt, rank })
     .from(candidates)
     .where(where)
-    .orderBy(desc(candidates.createdAt), desc(candidates.id))
-    .limit(5000);
+    .orderBy(desc(rank), desc(sql`date_trunc('milliseconds', ${candidates.createdAt})`), desc(candidates.id));
   const index = rows.findIndex((r) => r.id === current.id);
   if (index >= 0) {
     return { prev: rows[index - 1]?.id ?? null, next: rows[index + 1]?.id ?? null, position: index + 1, total: rows.length };
+  }
+  // If relevance is active, a dropped-out candidate has no reliable position.
+  // Do not invent a date-based position in a differently sorted list.
+  if (rankingPlan(filters.q, filters.sort).sort === "relevance") {
+    return { prev: null, next: null, position: null, total: rows.length };
   }
   // Sorted newest first, ties by id descending.
   const after = rows.findIndex(
