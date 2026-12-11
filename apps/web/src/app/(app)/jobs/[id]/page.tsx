@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { withScorecardFacts } from "@/lib/db-context";
 import { activity, applicationNotes, applications, candidates, interviewInterviewers, interviews, jobTeam, scorecards, users } from "@pennyats/db";
@@ -15,6 +16,8 @@ import { BarChart, ChartToggle, LineChart } from "@/components/charts";
 import { shortDateLabel } from "@/lib/charts";
 import { moveCardAction } from "../actions";
 import { Board, type BoardCard } from "./board";
+import { RediscoverySection, RediscoverySkeleton } from "./rediscovery-section";
+import type { RediscoverySearchParams } from "@/lib/rediscovery-filters";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -23,10 +26,11 @@ export default async function JobPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string } & RediscoverySearchParams>;
 }) {
   const { id } = await params;
-  const requested = (await searchParams).view;
+  const resolvedSearchParams = await searchParams;
+  const requested = resolvedSearchParams.view;
   const view = requested === "board" || requested === "list" || requested === "archived" ? requested : "overview";
   // The pipeline lists candidates, so it needs more than seeing the job (Executive sees summaries only).
   const user = await requireJobAccess("applications.view", id);
@@ -369,6 +373,14 @@ export default async function JobPage({
               </div>
             )}
           </section>
+
+          <Suspense fallback={<RediscoverySkeleton />}>
+            <RediscoverySection
+              user={user}
+              job={{ id: job.id, title: job.title, description: job.description }}
+              searchParams={resolvedSearchParams}
+            />
+          </Suspense>
         </div>
       ) : view === "board" ? (
         <div data-tour="job-pipeline">
