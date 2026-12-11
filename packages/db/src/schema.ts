@@ -287,6 +287,31 @@ export const stageSchedulingSettings = pgTable("stage_scheduling_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** External principals are independent of employee roles, sessions and job_team. */
+export const agencies = pgTable("agencies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(true),
+});
+
+export const agencyRecruiters = pgTable("agency_recruiters", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  agencyId: uuid("agency_id").notNull().references(() => agencies.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  active: boolean("active").notNull().default(true),
+}, (t) => [
+  uniqueIndex("agency_recruiters_email_idx").on(sql`lower(btrim(${t.email}))`),
+  index("agency_recruiters_agency_idx").on(t.agencyId),
+]);
+
+export const agencyJobAssignments = pgTable("agency_job_assignments", {
+  agencyId: uuid("agency_id").notNull().references(() => agencies.id, { onDelete: "cascade" }),
+  jobId: uuid("job_id").notNull().references(() => jobs.id, { onDelete: "cascade" }),
+}, (t) => [
+  primaryKey({ columns: [t.agencyId, t.jobId] }),
+  index("agency_job_assignments_job_idx").on(t.jobId),
+]);
+
 export const jobTeam = pgTable(
   "job_team",
   {
