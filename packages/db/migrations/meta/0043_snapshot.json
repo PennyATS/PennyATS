@@ -1,5 +1,5 @@
 {
-  "id": "8efc6c5b-3de9-443f-a7da-a90182e36f01",
+  "id": "9c1a764f-5230-4c2c-b2d4-8ac7c29004fa",
   "prevId": "8c23d4d1-87c6-40d1-809d-b407d494b4d5",
   "version": "7",
   "dialect": "postgresql",
@@ -105,199 +105,6 @@
             "id"
           ],
           "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.agencies": {
-      "name": "agencies",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "active": {
-          "name": "active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.agency_job_assignments": {
-      "name": "agency_job_assignments",
-      "schema": "",
-      "columns": {
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "job_id": {
-          "name": "job_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "agency_job_assignments_job_idx": {
-          "name": "agency_job_assignments_job_idx",
-          "columns": [
-            {
-              "expression": "job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "agency_job_assignments_agency_id_agencies_id_fk": {
-          "name": "agency_job_assignments_agency_id_agencies_id_fk",
-          "tableFrom": "agency_job_assignments",
-          "tableTo": "agencies",
-          "columnsFrom": [
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agency_job_assignments_job_id_jobs_id_fk": {
-          "name": "agency_job_assignments_job_id_jobs_id_fk",
-          "tableFrom": "agency_job_assignments",
-          "tableTo": "jobs",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "agency_job_assignments_agency_id_job_id_pk": {
-          "name": "agency_job_assignments_agency_id_job_id_pk",
-          "columns": [
-            "agency_id",
-            "job_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.agency_recruiters": {
-      "name": "agency_recruiters",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "active": {
-          "name": "active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        }
-      },
-      "indexes": {
-        "agency_recruiters_email_idx": {
-          "name": "agency_recruiters_email_idx",
-          "columns": [
-            {
-              "expression": "lower(btrim(\"email\"))",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "agency_recruiters_agency_idx": {
-          "name": "agency_recruiters_agency_idx",
-          "columns": [
-            {
-              "expression": "agency_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "agency_recruiters_agency_id_agencies_id_fk": {
-          "name": "agency_recruiters_agency_id_agencies_id_fk",
-          "tableFrom": "agency_recruiters",
-          "tableTo": "agencies",
-          "columnsFrom": [
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -5026,6 +4833,156 @@
         }
       },
       "isRLSEnabled": false
+    },
+    "public.rediscovery_dismissals": {
+      "name": "rediscovery_dismissals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "candidate_id": {
+          "name": "candidate_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dismissed_by": {
+          "name": "dismissed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "rediscovery_dismissals_job_candidate_idx": {
+          "name": "rediscovery_dismissals_job_candidate_idx",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "candidate_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "rediscovery_dismissals_candidate_idx": {
+          "name": "rediscovery_dismissals_candidate_idx",
+          "columns": [
+            {
+              "expression": "candidate_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "rediscovery_dismissals_job_id_jobs_id_fk": {
+          "name": "rediscovery_dismissals_job_id_jobs_id_fk",
+          "tableFrom": "rediscovery_dismissals",
+          "tableTo": "jobs",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "rediscovery_dismissals_candidate_id_candidates_id_fk": {
+          "name": "rediscovery_dismissals_candidate_id_candidates_id_fk",
+          "tableFrom": "rediscovery_dismissals",
+          "tableTo": "candidates",
+          "columnsFrom": [
+            "candidate_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "rediscovery_dismissals_dismissed_by_users_id_fk": {
+          "name": "rediscovery_dismissals_dismissed_by_users_id_fk",
+          "tableFrom": "rediscovery_dismissals",
+          "tableTo": "users",
+          "columnsFrom": [
+            "dismissed_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "rediscovery_dismissals_select": {
+          "name": "rediscovery_dismissals_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "public"
+          ],
+          "using": "pennyats_can_see_job(job_id) AND pennyats_can_see_candidate(candidate_id)"
+        },
+        "rediscovery_dismissals_insert": {
+          "name": "rediscovery_dismissals_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "public"
+          ],
+          "withCheck": "\n  pennyats_can_see_job(job_id) AND pennyats_can_see_candidate(candidate_id)\n  AND (\n    pennyats_is_system()\n    OR pennyats_flag('move_applications')\n    OR pennyats_team_role(job_id) IN ('hiring_manager', 'recruiter', 'coordinator')\n  )\n AND (pennyats_is_system() OR dismissed_by = pennyats_actor())"
+        },
+        "rediscovery_dismissals_delete": {
+          "name": "rediscovery_dismissals_delete",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "public"
+          ],
+          "using": "\n  pennyats_can_see_job(job_id) AND pennyats_can_see_candidate(candidate_id)\n  AND (\n    pennyats_is_system()\n    OR pennyats_flag('move_applications')\n    OR pennyats_team_role(job_id) IN ('hiring_manager', 'recruiter', 'coordinator')\n  )\n"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
     },
     "public.roles": {
       "name": "roles",
