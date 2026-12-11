@@ -229,7 +229,7 @@ export async function parseAndPersistCandidateResume(input: {
         .returning({ id: candidates.id }),
     );
 
-    if (updated.length > 0 && parsed.status === "parsed" && parsed.text) {
+    if (updated.length > 0) {
       if (input.trigger === "manual") {
         await runIntegrityCheck(input.candidateId, "manual", { actorId: input.actorId ?? null });
       } else {

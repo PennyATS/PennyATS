@@ -133,16 +133,9 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     // None of this throws or changes the application; a failed check is recorded, not shown as clean.
     await recordSubmissionEvent({ candidateId: result.candidateId, jobId: job.id, ip });
     if (resume) await recordResumeFingerprint(result.candidateId, resume);
-    await scheduleIntegrityCheck(result.candidateId, "apply", { applicationId: result.applicationId });
-    if (result.created && result.applicationId) await sendStageEntryEmail(result.applicationId, null, null);
-    // Receipt for the applicant (#312): once per application, never for imports or manual adds.
-    if (result.created && result.applicationId) await sendApplicationReceivedEmail(result.applicationId);
-    // Only when the workspace turned it on (off by default) and only for a new candidate record:
-    // an email ownership link, a neutral status that never becomes a finding.
-    if (result.created) after(() => maybeSendVerificationOnApply(result.candidateId));
-    // Extract plain text in a sandboxed worker after the response is sent so parsing never delays
-    // or blocks the apply submit (#315). Only runs after the upload scan approves the file (#180).
     if (resume && resumeBytes && scanApproved) {
+      // Extract plain text in a sandboxed worker after the response is sent so parsing never delays
+      // or blocks the apply submit (#315), then run the single "apply" integrity check with the text.
       const storedResume = resume;
       const bytesCopy = resumeBytes;
       after(() =>
@@ -156,7 +149,15 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
           applicationId: result.applicationId,
         }),
       );
+    } else {
+      await scheduleIntegrityCheck(result.candidateId, "apply", { applicationId: result.applicationId });
     }
+    if (result.created && result.applicationId) await sendStageEntryEmail(result.applicationId, null, null);
+    // Receipt for the applicant (#312): once per application, never for imports or manual adds.
+    if (result.created && result.applicationId) await sendApplicationReceivedEmail(result.applicationId);
+    // Only when the workspace turned it on (off by default) and only for a new candidate record:
+    // an email ownership link, a neutral status that never becomes a finding.
+    if (result.created) after(() => maybeSendVerificationOnApply(result.candidateId));
     void deliverDueWebhooks();
     // Count every real submit (including a repeat apply for the same email) for the careers funnel.
     void recordCareersFunnelEvent(job.id, "submit");

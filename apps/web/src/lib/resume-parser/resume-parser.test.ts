@@ -42,14 +42,20 @@ test("parses realistic PDF resumes (plain, FlateDecode, multi-page, URI links, F
   assert.equal(parsed.pageCount, 2);
   assert.ok(parsed.text?.includes("PostgreSQL pipelines"));
   assert.ok(parsed.text?.includes("State University"));
-  assert.ok(parsed.links.includes("https://www.linkedin.com/in/maya-lin-eng"));
+  assert.deepEqual(parsed.links, [
+    "https://www.linkedin.com/in/maya-lin-eng",
+    "https://github.com/mayalin-example",
+  ]);
 
   const prefill = extractResumePrefill(parsed.text, parsed.links);
   assert.equal(prefill.fullName, "Maya Lin");
   assert.equal(prefill.email, "maya.lin@example.com");
   assert.equal(prefill.phone, "+1 (415) 555-0192");
   assert.equal(prefill.linkedinUrl, "https://www.linkedin.com/in/maya-lin-eng");
-  assert.ok(prefill.profileUrls.includes("https://github.com/mayalin-example"));
+  assert.deepEqual(prefill.profileUrls, [
+    "https://www.linkedin.com/in/maya-lin-eng",
+    "https://github.com/mayalin-example",
+  ]);
 
   // 2. PDF with ToUnicode CMap (2-byte Identity-H style codes) + Form XObject
   const cmap = [
@@ -121,7 +127,10 @@ test("parses realistic DOCX resumes including header contact info, hyperlinks, X
   assert.equal(prefill.email, "devon.oconnor@example.com");
   assert.equal(prefill.phone, "(206) 555-0174");
   assert.equal(prefill.linkedinUrl, "https://www.linkedin.com/in/devon-oconnor");
-  assert.ok(prefill.profileUrls.includes("https://dribbble.com/devon-example"));
+  assert.deepEqual(prefill.profileUrls, [
+    "https://www.linkedin.com/in/devon-oconnor",
+    "https://dribbble.com/devon-example",
+  ]);
 
   // Existing repo minimal.docx fixture has an empty <w:body/> and is cleanly recorded as unparsed.
   const minParsed = await parseResumeInWorker(minimalDocx, "minimal.docx");
