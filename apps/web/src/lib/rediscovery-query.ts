@@ -196,10 +196,16 @@ export async function findRediscoveryCandidates(opts: {
   limit?: number;
   offset?: number;
   now?: Date;
+  /** False when an API key lacks `notes:read`. */
+  includeNotes?: boolean;
+  /** False when an API key lacks `scorecards:read`. */
+  includeScorecards?: boolean;
 }): Promise<RediscoveryCandidate[]> {
   const { user, job } = opts;
   const filters = opts.filters ?? {};
   const now = opts.now ?? new Date();
+  const includeNotes = opts.includeNotes ?? true;
+  const includeScorecards = opts.includeScorecards ?? true;
   if (!isUuid(job.id)) return [];
   if (filters.priorJobId && !isUuid(filters.priorJobId)) return [];
   const rawLimit = opts.limit !== undefined && Number.isFinite(opts.limit) ? opts.limit : 25;
@@ -214,8 +220,8 @@ export async function findRediscoveryCandidates(opts: {
   const visible = rediscoveryReadScope(user, job.id, await visibleJobIds(user));
   if (visible === false || visible?.length === 0) return [];
 
-  const canReadNotes = can(user, "notes.view");
-  const phoneScreenJobs = rediscoveryPhoneScreenScope(user, visible);
+  const canReadNotes = includeNotes && can(user, "notes.view");
+  const phoneScreenJobs = includeNotes ? rediscoveryPhoneScreenScope(user, visible) : [];
   const canReadPhoneScreens = phoneScreenJobs === null || phoneScreenJobs.length > 0;
   const psVisible = phoneScreenVisibility(phoneScreenJobs);
 
@@ -247,6 +253,7 @@ export async function findRediscoveryCandidates(opts: {
     prior = await loadPriorApplications(user, ordered.map((r) => r.id), job.id, visible, {
       since,
       priorJobId: filters.priorJobId,
+      includeScorecards,
     });
     ordered = ordered.filter((r) => (prior.get(r.id) ?? []).some((a) => isSilverMedalist(a.app)));
     page = ordered.slice(offset, offset + limit);
@@ -255,6 +262,7 @@ export async function findRediscoveryCandidates(opts: {
     prior = await loadPriorApplications(user, page.map((r) => r.id), job.id, visible, {
       since,
       priorJobId: filters.priorJobId,
+      includeScorecards,
     });
   }
   if (page.length === 0) return [];
@@ -334,7 +342,7 @@ async function loadPriorApplications(
   candidateIds: string[],
   thisJobId: string,
   visible: readonly string[] | null,
-  scope: { since?: Date; priorJobId?: string } = {},
+  scope: { since?: Date; priorJobId?: string; includeScorecards?: boolean } = {},
 ): Promise<Map<string, PriorRow[]>> {
   const rows = await db()
     .select({
@@ -361,8 +369,10 @@ async function loadPriorApplications(
     )
     .orderBy(desc(applications.appliedAt), applications.id);
 
-  // Latest scorecard recommendation per application, only where the viewer may read all scorecards.
-  const readable = rows.filter((r) => can(user, "scorecards.view_all", { jobId: r.jobId })).map((r) => r.applicationId);
+  // Latest scorecard recommendation per application, only where the viewer (and API key) may read all scorecards.
+  const readable = (scope.includeScorecards ?? true)
+    ? rows.filter((r) => can(user, "scorecards.view_all", { jobId: r.jobId })).map((r) => r.applicationId)
+    : [];
   const recs = new Map<string, string>();
   if (readable.length > 0) {
     const latest = await db().execute<{ application_id: string; recommendation: string }>(sql`

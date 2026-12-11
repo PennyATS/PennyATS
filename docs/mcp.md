@@ -164,3 +164,17 @@ Not covered by automated tests: the setup steps for each assistant above. They f
 
 ### Ranked candidate search (#250)
 `search_candidates` accepts `sort` (`relevance` or `newest`). Positive Boolean terms default to relevance. Results include permission-scoped `match_reasons`; the REST API determines access and pagination. Phone screen evidence requires both `notes:read` and `applications:read` on the key and the user's application and phone screen permissions. Keep query, sort and filters unchanged between cursor pages. No embeddings or AI provider are required. Do not interpret search rank as hiring suitability. Indexed search and permissions passed the integration suite; the 10,000-candidate benchmark measured 266.7 ms median in on-demand CI before rebasing.
+
+### Talent pool rediscovery (#251)
+`suggest_past_candidates` is a read-only tool mirroring `GET /api/v1/jobs/{id}/rediscovery`. Given a `job_id` (and optional filters `prior_job_id`, `stage`, `silver_medalists_only`, `source`, `tag`, `location`, `window_months`, `limit` up to 50, `offset`), it returns consented, unhired past applicants from other visible jobs with plain-language `reasons` and no numeric fit score. It honors the key's scopes (`candidates:read` required; `notes:read` and `scorecards:read` optional for note/scorecard reasons) and the acting user's job visibility and permissions.
+
+Example call:
+
+```json
+{
+  "job_id": "041e9c63-ea52-47f7-8b22-b5313952ba53",
+  "silver_medalists_only": true,
+  "window_months": 24,
+  "limit": 10
+}
+```

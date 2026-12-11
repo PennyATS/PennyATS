@@ -141,6 +141,39 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "suggest_past_candidates",
+    title: "Suggest past candidates for a job",
+    kind: "read",
+    description:
+      "Find consented, unhired past applicants from other jobs you can see who may fit a job, with plain reasons and no numeric fit score. Read-only; mirrors GET /api/v1/jobs/{id}/rediscovery and honors the key's scopes.",
+    input: {
+      job_id: id("job"),
+      prior_job_id: id("prior job").optional(),
+      stage: z.string().max(120).optional().describe("Stage name reached on a prior job (case-insensitive)."),
+      silver_medalists_only: z.boolean().optional().describe("Return only silver medalists."),
+      source: z.string().max(120).optional(),
+      tag: z.string().max(60).optional(),
+      location: z.string().max(120).optional(),
+      window_months: z.number().int().min(1).max(120).optional().describe("Look-back window in months (default 24)."),
+      limit: z.number().int().min(1).max(50).default(25),
+      offset: z.number().int().min(0).max(250).default(0),
+    },
+    run: async (client, a) => {
+      const res = await client.get(`/jobs/${seg(a.job_id)}/rediscovery`, {
+        prior_job_id: a.prior_job_id,
+        stage: a.stage,
+        silver_medalists_only: a.silver_medalists_only ? "true" : undefined,
+        source: a.source,
+        tag: a.tag,
+        location: a.location,
+        window_months: a.window_months,
+        limit: a.limit ?? 25,
+        offset: a.offset ?? 0,
+      });
+      return { candidates: res.data };
+    },
+  },
+  {
     name: "list_applications",
     title: "List applications",
     kind: "read",
