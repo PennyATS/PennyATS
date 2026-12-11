@@ -9,10 +9,11 @@ const CAND = "1c2d3e4f-0000-4000-8000-123456789012";
 
 /** A fake PennyATS API that records requests. */
 function fakeApi(responses: Record<string, unknown> = {}, status = 200) {
-  const calls: { method: string; path: string; headers: Record<string, string>; body?: unknown }[] = [];
+  const calls: { method: string; path: string; query: URLSearchParams; headers: Record<string, string>; body?: unknown }[] = [];
   const fetchFn = (async (url: string, init: RequestInit) => {
-    const path = new URL(url).pathname.replace("/api/v1", "");
-    calls.push({ method: String(init.method), path, headers: init.headers as Record<string, string>, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    const parsed = new URL(url);
+    const path = parsed.pathname.replace("/api/v1", "");
+    calls.push({ method: String(init.method), path, query: parsed.searchParams, headers: init.headers as Record<string, string>, body: init.body ? JSON.parse(String(init.body)) : undefined });
     const key = `${init.method} ${path}`;
     const body = key in responses ? responses[key] : { ok: true };
     const code = (body as { __status?: number })?.__status ?? status;
@@ -154,4 +155,54 @@ test("cancel_hire and start_hire preview first and only act with confirm: true",
   assert.deepEqual(write?.body, { reason_code: "withdrew", note: "Took another job" });
   await callTool(tool("start_hire"), { hire_id: HIRE, confirm: true }, opts);
   assert.equal(calls.filter((c) => c.method === "POST").pop()?.path, `/hires/${HIRE}/start`);
+});
+
+test("suggest_past_candidates is read-only and forwards filters to /jobs/{id}/rediscovery", async () => {
+  const JOB = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+  const PRIOR = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
+  const CAND = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+  const t = tool("suggest_past_candidates");
+  assert.equal(t.kind, "read");
+  const { client, calls } = fakeApi({
+    [`GET /jobs/${JOB}/rediscovery`]: {
+      data: [
+        {
+          candidate_id: CAND,
+          full_name: "Ada Lovelace",
+          email: "ada@example.com",
+          source: "careers",
+          tags: ["postgres"],
+          silver_medalist: true,
+          prior_job_id: PRIOR,
+          prior_job_title: "Backend Engineer",
+          reasons: [{ kind: "match", text: "Profile mentions postgres" }],
+        },
+      ],
+    },
+  });
+  const out = JSON.parse(
+    (
+      await callTool(
+        t,
+        {
+          job_id: JOB,
+          prior_job_id: PRIOR,
+          silver_medalists_only: true,
+          location: "Portland",
+          window_months: 12,
+          limit: 10,
+        },
+        { client, readOnly: true, redact: false },
+      )
+    ).content[0].text,
+  );
+  assert.equal(out.candidates.length, 1);
+  assert.equal(out.candidates[0].candidate_id, CAND);
+  assert.equal(calls[0].method, "GET");
+  assert.equal(calls[0].path, `/jobs/${JOB}/rediscovery`);
+  assert.equal(calls[0].query.get("prior_job_id"), PRIOR);
+  assert.equal(calls[0].query.get("silver_medalists_only"), "true");
+  assert.equal(calls[0].query.get("location"), "Portland");
+  assert.equal(calls[0].query.get("window_months"), "12");
+  assert.equal(calls[0].query.get("limit"), "10");
 });
