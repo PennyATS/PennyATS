@@ -48,6 +48,7 @@ export function actorFlags(user: Actor & { id: string }): Ctx["actor"] {
   if (can(user, "onboarding.view")) flags.push("onboarding_view");
   if (can(user, "onboarding.manage_hires")) flags.push("onboarding_manage");
   if (can(user, "applications.hire")) flags.push("hire_applications");
+  if (can(user, "applications.move")) flags.push("move_applications");
   return { id: user.id, flags };
 }
 

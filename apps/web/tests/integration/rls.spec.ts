@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
-import { applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, scorecards, stages } from "@pennyats/db";
+import { applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, hires, jobTeam, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, rediscoveryDismissals, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
@@ -555,4 +555,60 @@ test("custom application answers follow job visibility and cannot be rewritten b
     expect(changed).toHaveLength(0);
     await expect(as({ actorId: people.interviewer.id, flags: INTERVIEWER }, (sql) => sql`insert into application_answers(application_id, question) values (${theirApp}, ${JSON.stringify(question)}::jsonb)`)).rejects.toThrow(/row-level security/);
   } finally { await db.delete(applicationAnswers).where(inArray(applicationAnswers.id, rows.map((r) => r.id))); }
+});
+
+test("rediscovery dismissals enforce job and candidate visibility and write permission", async () => {
+  const reader = { actorId: people.interviewer.id, flags: INTERVIEWER };
+  const writer = { ...reader, flags: ["move_applications"] };
+  const [own] = await db.select({ candidateId: applications.candidateId }).from(applications).where(eq(applications.id, theirApp));
+  const [hidden] = await db.insert(rediscoveryDismissals)
+    .values({ jobId: otherJob, candidateId: otherCandidate }).returning({ id: rediscoveryDismissals.id });
+  const [ownJobHiddenCandidate] = await db.insert(rediscoveryDismissals)
+    .values({ jobId: theirJob, candidateId: otherCandidate }).returning({ id: rediscoveryDismissals.id });
+  const insert = (sql: postgres.TransactionSql) => sql`
+    insert into rediscovery_dismissals (job_id, candidate_id, dismissed_by)
+    values (${theirJob}, ${own.candidateId}, ${writer.actorId})
+    on conflict (job_id, candidate_id) do nothing
+  `;
+  try {
+    expect(await as(writer, (sql) => sql`select id from rediscovery_dismissals where id in (${hidden.id}, ${ownJobHiddenCandidate.id})`)).toHaveLength(0);
+    expect((await as(writer, (sql) => sql`delete from rediscovery_dismissals where id in (${hidden.id}, ${ownJobHiddenCandidate.id})`)).count).toBe(0);
+    await expect(as(reader, insert)).rejects.toThrow(/row-level security/);
+    await expect(as(writer, (sql) => sql`
+      insert into rediscovery_dismissals (job_id, candidate_id, dismissed_by)
+      values (${theirJob}, ${own.candidateId}, ${people.admin.id})
+    `)).rejects.toThrow(/row-level security/);
+    expect((await as(writer, insert)).count).toBe(1);
+    expect((await as(writer, insert)).count).toBe(0);
+    expect(await as(reader, (sql) => sql`select id from rediscovery_dismissals where job_id = ${theirJob} and candidate_id = ${own.candidateId}`)).toHaveLength(1);
+    expect((await as(reader, (sql) => sql`delete from rediscovery_dismissals where job_id = ${theirJob} and candidate_id = ${own.candidateId}`)).count).toBe(0);
+    expect((await as(writer, (sql) => sql`delete from rediscovery_dismissals where job_id = ${theirJob} and candidate_id = ${own.candidateId}`)).count).toBe(1);
+  } finally {
+    await db.delete(rediscoveryDismissals).where(inArray(rediscoveryDismissals.id, [hidden.id, ownJobHiddenCandidate.id]));
+    await db.delete(rediscoveryDismissals).where(and(eq(rediscoveryDismissals.jobId, theirJob), eq(rediscoveryDismissals.candidateId, own.candidateId)));
+  }
+});
+
+test("pennyats_rediscovery_is_unhired suppresses hidden confidential hires and denies unauthorized probes", async () => {
+  const [unhired] = await db.insert(candidates).values({ fullName: `RLS Unhired ${randomUUID().slice(0, 6)}` }).returning({ id: candidates.id });
+  const [secretlyHired] = await db.insert(candidates).values({ fullName: `RLS SecretHire ${randomUUID().slice(0, 6)}` }).returning({ id: candidates.id });
+  try {
+    await db.insert(applications).values([
+      { candidateId: unhired.id, jobId: otherJob, status: "rejected" },
+      { candidateId: secretlyHired.id, jobId: otherJob, status: "rejected" },
+      { candidateId: secretlyHired.id, jobId: confidentialJob, status: "hired" },
+    ]);
+    const recruiter = { actorId: people.recruiter.id, flags: RECRUITER };
+    const check = (actor: Settings, candidateId: string, targetJobId: string) =>
+      as(actor, (q) => q`select pennyats_rediscovery_is_unhired(${candidateId}::uuid, ${targetJobId}::uuid) as ok`).then((r) => r[0].ok);
+    // Visible prior app + visible target job: unhired returns true, confidentially hired returns false.
+    expect(await check(recruiter, unhired.id, theirJob)).toBe(true);
+    expect(await check(recruiter, secretlyHired.id, theirJob)).toBe(false);
+    // Unauthorized actor, invisible target job, or invisible candidate all return false.
+    expect(await check({ actorId: null, flags: [] }, unhired.id, theirJob)).toBe(false);
+    expect(await check(recruiter, unhired.id, confidentialJob)).toBe(false);
+    expect(await check({ actorId: people.interviewer.id, flags: INTERVIEWER }, unhired.id, theirJob)).toBe(false);
+  } finally {
+    await db.delete(candidates).where(inArray(candidates.id, [unhired.id, secretlyHired.id]));
+  }
 });
