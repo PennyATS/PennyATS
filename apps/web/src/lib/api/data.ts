@@ -120,7 +120,7 @@ export async function loadJob(user: SessionUser, jobId: string) {
 
 /* ---------- Candidates and applications ---------- */
 
-type CandidateRow = typeof candidates.$inferSelect;
+type CandidateRow = Omit<typeof candidates.$inferSelect, "searchVector">;
 
 export function serializeCandidate(c: CandidateRow) {
   return {

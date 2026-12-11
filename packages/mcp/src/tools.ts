@@ -50,6 +50,7 @@ function slimCandidate(c: any) {
     source: c.source,
     tags: c.tags,
     added: c.created_at,
+    match_reasons: c.match_reasons,
   };
 }
 
@@ -76,9 +77,10 @@ export const TOOLS: ToolDef[] = [
     title: "Search candidates",
     kind: "read",
     description:
-      'Search candidates, newest first. `query` supports AND, OR, NOT, and "quoted phrases" across profile, tags, resume text, notes, and history. Combine with filters. Returns up to `limit` results and a `next_cursor` for more.',
+      'Search candidates by relevance for positive search terms, otherwise newest first. `query` supports AND, OR, NOT, and "quoted phrases" across profile, tags, resume text, notes, and history. Combine with filters. Returns up to `limit` results and a `next_cursor` for more.',
     input: {
       query: z.string().max(200).optional().describe('Boolean search, e.g. "rust OR go" NOT intern'),
+      sort: z.enum(["relevance", "newest"]).optional(),
       job_id: id("job").optional(),
       stage: z.string().max(200).optional().describe("Stage name, e.g. Onsite. Case-insensitive, across jobs."),
       status: z.enum(["active", "hired", "rejected", "withdrawn"]).optional(),
@@ -90,6 +92,7 @@ export const TOOLS: ToolDef[] = [
     run: async (client, a) => {
       const page = await client.get("/candidates", {
         q: a.query,
+        sort: a.sort,
         job_id: a.job_id,
         stage: a.stage,
         status: a.status,
