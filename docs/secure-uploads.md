@@ -23,7 +23,7 @@ When the configured scanner cannot run:
 - `PENNYATS_MALWARE_SCAN_ON_UNAVAILABLE=fail-open` (default): status `skipped`, download allowed.
 - `PENNYATS_MALWARE_SCAN_ON_UNAVAILABLE=fail-closed`: status `failed`, download blocked.
 
-Statuses live on the candidate row (`resume_scan_status`, `resume_scanned_at`). Download and further processing refuse `quarantined` and `failed` files and record `resume_download_denied` in the audit log. Quarantine and scan-failure events record `resume_scan_quarantined` / `resume_scan_failed` without file bytes. Legacy rows with a null status remain downloadable.
+Statuses live on the candidate row (`resume_scan_status`, `resume_scanned_at`). Download and further processing — including [local resume parsing](resume-parsing.md) — refuse `quarantined` and `failed` files and record `resume_download_denied` in the audit log. Quarantine and scan-failure events record `resume_scan_quarantined` / `resume_scan_failed` without file bytes. Legacy rows with a null status remain downloadable.
 
 ## Portable private storage
 

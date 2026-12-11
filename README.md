@@ -28,7 +28,7 @@ These images use fictional candidates from the demo seed.
 
 - **Sign in and roles.** First-run setup creates the admin. Admins invite teammates, change roles, deactivate accounts, and issue one-time password reset links to copy and send. Interviewers only see jobs they're on the hiring team for.
 - **Jobs.** Create and edit jobs as draft, open, or closed. Each job has its own pipeline stages (rename, reorder, add, remove) and hiring team.
-- **Careers page.** Open jobs are listed at `/careers` with an apply form and resume upload. Includes basic spam protection, JobPosting structured data for search, and [docs for serving careers on your own domain or subpath](docs/careers.md).
+- **Careers page.** Open jobs are listed at `/careers` with an apply form, resume upload, and [pure-local PDF/DOCX resume parsing](docs/resume-parsing.md) (searchable text and non-blocking contact prefill; OCR is out of scope). Includes basic spam protection, JobPosting structured data for search, and [docs for serving careers on your own domain or subpath](docs/careers.md).
 - **Applications.** Candidates are matched by email, so someone applying to a second role keeps one profile. Recruiters can add candidates by hand, move them between stages, reject with a reason, or mark them withdrawn.
 - **CSV import and ATS migration.** Auto-detect or map **Greenhouse**, **Ashby**, **Lever**, or generic spreadsheet CSV columns, preview new vs. duplicate rows and warnings before writing, tag each imported batch (for example `#imported-ashby-2026-12`), and bring over applications, stage history, rejection reasons, and mapped notes without duplicating records on rerun. See the [migration guide](docs/migrating.md) for verified vendor column maps and limits.
 - **Pipeline board.** A kanban view per job. Drag candidates between stages, or use the arrow buttons from the keyboard. Cards show days in stage and scorecard results.
@@ -212,7 +212,7 @@ For the longer-term direction (agent-ready API and MCP server, security, complia
 ### Proposals still to scope
 
 - [Agency portal](https://github.com/PennyATS/PennyATS/issues/24), [custom branding](https://github.com/PennyATS/PennyATS/issues/25), [sourcing extension](https://github.com/PennyATS/PennyATS/issues/26), [expanded analytics](https://github.com/PennyATS/PennyATS/issues/28), and [a light/dark theme toggle](https://github.com/PennyATS/PennyATS/issues/30).
-- [Deferred ideas](https://github.com/PennyATS/PennyATS/issues/21) include offers and e-signatures (which would fill in the offer acceptance rate on the executive dashboard), job-board posting, resume parsing for PDF and Word files, and multi-tenant hosting.
+- [Deferred ideas](https://github.com/PennyATS/PennyATS/issues/21) include offers and e-signatures (which would fill in the offer acceptance rate on the executive dashboard), job-board posting, and multi-tenant hosting.
 
 ## License
 

@@ -22,6 +22,8 @@ import { storage } from "@/lib/storage";
 import { normalizeTag, parseTags, rejectionReasonText } from "@/lib/candidate-review";
 import { getRejectionReasons } from "@/lib/org-lists-data";
 import { field, isUuid, parseCandidate } from "@/lib/validation";
+import { parseApprovedResume } from "@/lib/resume-parsing";
+import { parseStatusMessage, type ResumeParseResult } from "@/lib/resume-parser";
 import { storeResumeUpload, type StoredResume } from "@/lib/resume-upload";
 
 /** Recruiter adds someone by hand (sourced, referral, etc.). Email is optional here. */
@@ -34,18 +36,29 @@ export async function addCandidateAction(jobId: string, _: FormState, form: Form
   if (!parsed.ok) return { error: parsed.error };
 
   let resume: StoredResume | undefined;
+  let resumeParse: ResumeParseResult | undefined;
   const file = form.get("resume");
   if (file instanceof File && file.size > 0) {
-    const stored = await storeResumeUpload(file.name, file.size, new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const stored = await storeResumeUpload(file.name, file.size, bytes);
     if (!stored.ok) return { error: stored.error };
     resume = stored.resume;
+    resumeParse = await parseApprovedResume(file.name, bytes, stored.resume.scanStatus);
   }
 
   const result = await db().transaction(async (tx) => {
     const added = await addApplication(tx, {
       jobId,
       candidate: { ...parsed.value, source: field(form, "source", 100) ?? "Sourced" },
-      resume,
+      resume: resume
+        ? {
+            ...resume,
+            parseStatus: resumeParse?.status ?? null,
+            parseError: resumeParse?.reason ?? null,
+            parsedAt: resumeParse ? new Date() : null,
+            text: resumeParse?.status === "parsed" ? resumeParse.text : null,
+          }
+        : undefined,
       actorId: user.id,
     });
     if (resume && (resume.scanStatus === "quarantined" || resume.scanStatus === "failed")) {
@@ -182,7 +195,7 @@ export async function removeTagAction(candidateId: string, tag: string): Promise
   revalidatePath("/candidates");
 }
 
-/** Upload or replace a resume from the profile. Plain-text files also fill the searchable resume text. */
+/** Upload or replace a resume from the profile. PDF, DOCX, and TXT files are parsed locally after scan approval. */
 export async function uploadResumeAction(candidateId: string, _: FormState, form: FormData): Promise<FormState> {
   const user = await requireCandidateAccess("candidates.edit", candidateId);
   if (!isUuid(candidateId)) return { error: "Candidate not found." };
@@ -194,9 +207,7 @@ export async function uploadResumeAction(candidateId: string, _: FormState, form
   const bytes = new Uint8Array(await file.arrayBuffer());
   const stored = await storeResumeUpload(file.name, file.size, bytes);
   if (!stored.ok) return { error: stored.error };
-  const text = file.name.toLowerCase().endsWith(".txt")
-    ? new TextDecoder().decode(bytes).slice(0, 100_000)
-    : undefined;
+  const parsed = await parseApprovedResume(file.name, bytes, stored.resume.scanStatus);
   await db().transaction(async (tx) => {
     await tx
       .update(candidates)
@@ -205,7 +216,10 @@ export async function uploadResumeAction(candidateId: string, _: FormState, form
         resumeName: stored.resume.name,
         resumeScanStatus: stored.resume.scanStatus,
         resumeScannedAt: stored.resume.scannedAt,
-        ...(text !== undefined ? { resumeText: text } : {}),
+        resumeParseStatus: parsed.status,
+        resumeParseError: parsed.reason,
+        resumeParsedAt: new Date(),
+        resumeText: parsed.status === "parsed" ? parsed.text : null,
       })
       .where(eq(candidates.id, candidateId));
     if (stored.resume.scanStatus === "quarantined" || stored.resume.scanStatus === "failed") {
@@ -221,11 +235,14 @@ export async function uploadResumeAction(candidateId: string, _: FormState, form
   await recordResumeFingerprint(candidateId, stored.resume);
   await runIntegrityCheck(candidateId, "manual", { actorId: user.id });
   revalidatePath(`/candidates/${candidateId}`);
-  return {
-    message: stored.resume.scanStatus === "quarantined" || stored.resume.scanStatus === "failed"
-      ? "Resume saved but held for security review."
-      : "Resume saved.",
-  };
+  if (stored.resume.scanStatus === "quarantined" || stored.resume.scanStatus === "failed") {
+    return { message: "Resume saved but held for security review." };
+  }
+  if (parsed.status === "parsed") {
+    return { message: "Resume saved and text extracted." };
+  }
+  const detail = parseStatusMessage(parsed.status, parsed.reason);
+  return { message: detail ? `Resume saved. ${detail}` : "Resume saved." };
 }
 
 /** Save the recruiter's phone screen notes on one application. Saving again edits them. */

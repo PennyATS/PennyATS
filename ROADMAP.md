@@ -48,7 +48,7 @@ Builds on the privacy tools that already ship: notice and consent, export, perma
 
 - [#123](https://github.com/PennyATS/PennyATS/issues/123) Near one-to-one parity with the Ashby and Greenhouse apply flow, served from the company's own domain or subpath (for example acme.com/careers), with job posting structured data for search
 - [#333](https://github.com/PennyATS/PennyATS/issues/333) Separate public careers origin from staff origin: careers on acme.com/careers (or careers.acme.com) while the ATS runs on its own host, enforced by host and covered by a proxy scenario test
-- Related: custom branding [#25](https://github.com/PennyATS/PennyATS/issues/25) (careers company name, accent with contrast checks, logo), resume parsing in deferred ideas [#21](https://github.com/PennyATS/PennyATS/issues/21)
+- Related: custom branding [#25](https://github.com/PennyATS/PennyATS/issues/25) (careers company name, accent with contrast checks, logo), local PDF/DOCX resume parsing [#315](https://github.com/PennyATS/PennyATS/issues/315) (see [docs/resume-parsing.md](docs/resume-parsing.md); OCR is out of scope)
 
 ## 5. Proof and credibility
 

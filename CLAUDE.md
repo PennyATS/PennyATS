@@ -38,6 +38,7 @@ pnpm build               # production build
 pnpm test                # unit tests (no database needed)
 pnpm privacy:purge       # delete candidates past the retention period (schedule it, e.g. daily cron)
 pnpm integrity:backfill-text   # once after upgrading: index resume text for integrity checks (--check also runs them)
+pnpm resumes:backfill          # extract plain text locally for existing stored PDF/DOCX uploads (--all, --check, --limit N)
 pnpm webhooks:deliver    # send due webhook deliveries and retries (schedule it, e.g. every 5 minutes)
 pnpm api:spec            # regenerate docs/api/openapi.json after changing the API
 pnpm schema:generate     # regenerate docs/schema/v1 after changing the open data format

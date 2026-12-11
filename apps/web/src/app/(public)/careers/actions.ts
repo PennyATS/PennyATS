@@ -20,6 +20,8 @@ import { recordResumeFingerprint, recordSubmissionEvent, scheduleIntegrityCheck 
 import { maybeSendVerificationOnApply } from "@/lib/email-verification";
 import { parseEeo } from "@/lib/eeo";
 import { sealSensitiveField } from "@/lib/field-encryption";
+import { resumeDownloadAllowed } from "@/lib/malware-scan";
+import { parseAndPersistCandidateResume } from "@/lib/resume-parsing";
 import { storeResumeUpload, type StoredResume } from "@/lib/resume-upload";
 
 const applyLimiter = createRateLimiter({ limit: isDemoMode() ? DEMO_LIMITS.applyPerHour : 5, windowMs: 60 * 60 * 1000 });
@@ -52,19 +54,31 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     }
 
     let resume: StoredResume | undefined;
+    let resumeBytes: Uint8Array | undefined;
     const file = form.get("resume");
     if (file instanceof File && file.size > 0) {
-      const stored = await storeResumeUpload(file.name, file.size, new Uint8Array(await file.arrayBuffer()));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const stored = await storeResumeUpload(file.name, file.size, bytes);
       if (!stored.ok) return { error: stored.error };
       resume = stored.resume;
+      resumeBytes = bytes;
     }
 
+    const scanApproved = resume ? resumeDownloadAllowed(resume.scanStatus) : false;
     const eeo = process.env.EEO_COLLECTION_ENABLED === "true" ? parseEeo(form) : null;
     const result = await db().transaction(async (tx) => {
       const added = await addApplication(tx, {
         jobId: job.id,
         candidate: { ...parsed.value, source: careersSource(typeof form.get("source") === "string" ? (form.get("source") as string) : null) },
-        resume,
+        resume: resume
+          ? {
+              ...resume,
+              parseStatus: scanApproved ? "pending" : "skipped",
+              parseError: scanApproved ? null : "scan_blocked",
+              parsedAt: scanApproved ? null : new Date(),
+              text: null,
+            }
+          : undefined,
         consentedAt: privacy.requireConsent && consented ? new Date() : undefined,
         actorId: null,
       });
@@ -99,6 +113,23 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
     // Only when the workspace turned it on (off by default) and only for a new candidate record:
     // an email ownership link, a neutral status that never becomes a finding.
     if (result.created) after(() => maybeSendVerificationOnApply(result.candidateId));
+    // Extract plain text in a sandboxed worker after the response is sent so parsing never delays
+    // or blocks the apply submit (#315). Only runs after the upload scan approves the file (#180).
+    if (resume && resumeBytes && scanApproved) {
+      const storedResume = resume;
+      const bytesCopy = resumeBytes;
+      after(() =>
+        parseAndPersistCandidateResume({
+          candidateId: result.candidateId,
+          resumeKey: storedResume.key,
+          fileName: storedResume.name,
+          bytes: bytesCopy,
+          scanStatus: storedResume.scanStatus,
+          trigger: "apply",
+          applicationId: result.applicationId,
+        }),
+      );
+    }
     void deliverDueWebhooks();
     // Count every real submit (including a repeat apply for the same email) for the careers funnel.
     void recordCareersFunnelEvent(job.id, "submit");
