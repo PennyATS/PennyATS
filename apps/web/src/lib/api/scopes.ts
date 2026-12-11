@@ -36,6 +36,8 @@ export const SCOPES = [
   "integrity:read",
   "hires:read",
   "hires:write",
+  "agencies:read",
+  "agencies:write",
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
@@ -43,7 +45,7 @@ export type Scope = (typeof SCOPES)[number];
  * Read scopes ticked by default on the new-key form. Integrity observations are left out: they
  * are sensitive and should be granted on purpose.
  */
-export const READ_SCOPES: readonly Scope[] = SCOPES.filter((s) => s.endsWith(":read") && s !== "integrity:read");
+export const READ_SCOPES: readonly Scope[] = SCOPES.filter((s) => s.endsWith(":read") && s !== "integrity:read" && s !== "agencies:read");
 
 export const SCOPE_DESCRIPTIONS: Record<Scope, string> = {
   "jobs:read": "List and view jobs the key's user can see",
@@ -70,6 +72,8 @@ export const SCOPE_DESCRIPTIONS: Record<Scope, string> = {
   "integrity:read": "Read integrity observations and email confirmation status for candidates the key's user can see",
   "hires:read": "List and view hire records on jobs the key's user can see",
   "hires:write": "Create and update hire records, change their status, and cancel them",
+  "agencies:read": "List and view recruiting agencies, assignments, recruiters, and fee settings (admin only)",
+  "agencies:write": "Create and manage recruiting agencies, job grants, recruiters, agency keys, and ownership settings (admin only)",
 };
 
 export function isScope(value: unknown): value is Scope {
@@ -116,6 +120,8 @@ export const SCOPE_PERMISSIONS: Record<Scope, readonly Permission[]> = {
   "integrity:read": ["integrity.view"],
   "hires:read": ["onboarding.view"],
   "hires:write": ["onboarding.manage_hires"],
+  "agencies:read": ["settings.manage"],
+  "agencies:write": ["settings.manage"],
 };
 
 export type AccessDecision = { ok: true } | { ok: false; code: "missing_scope" | "forbidden"; message: string };

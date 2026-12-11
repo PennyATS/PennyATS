@@ -28,6 +28,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { href: "/settings/calendar", label: "Google Calendar", description: "Connect your calendar for interview scheduling.", group: "Your account", permission: null },
   { href: "/settings/users", label: "Users and invites", description: "People, their roles, and pending invites.", group: "People and access", permission: "users.invite" },
   { href: "/settings/roles", label: "Roles", description: "Preset and custom roles and what each can do.", group: "People and access", permission: "roles.manage" },
+  { href: "/settings/agencies", label: "Recruiting agencies", description: "External agency partners, fee terms, job assignments, and recruiter access.", group: "People and access", permission: "settings.manage" },
   { href: "/settings/setup", label: "Setup checklist", description: "The steps to get this workspace ready for hiring.", group: "Organization", permission: "settings.manage" },
   { href: "/settings/organization", label: "Organization", description: "Rejection reasons, default stages, departments, and locations.", group: "Organization", permission: "settings.manage" },
   { href: "/settings/branding", label: "Careers branding", description: "Company name, logo, and colors on the careers page.", group: "Organization", permission: "settings.manage" },

@@ -554,3 +554,150 @@ export const MergeCandidatesResult = named(
     blockers: z.array(z.string()),
   }),
 );
+
+/* ---------- Agencies (admin) ---------- */
+
+export const AgencyJobParams = z.object({ id: Id, jobId: Id });
+export const AgencyRecruiterParams = z.object({ id: Id, recruiterId: Id });
+export const AgencyRecruiterKeyParams = z.object({ id: Id, recruiterId: Id, keyId: Id });
+
+export const AgencyFeeBasis = z.enum(["percentage", "flat"]);
+
+export const AgencyDetail = named(
+  "Agency",
+  z.object({
+    id: Id,
+    name: z.string(),
+    active: z.boolean(),
+    fee_basis: AgencyFeeBasis.nullable(),
+    fee_rate: z.number().nullable(),
+    fee_currency: z.string().nullable(),
+    fee_effective_date: z.string().nullable(),
+    fee_terms: z.string().nullable(),
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    assigned_jobs: z.array(
+      z.object({
+        id: Id,
+        title: z.string(),
+        status: z.string(),
+        confidential: z.boolean(),
+        assigned_at: Timestamp,
+      }),
+    ),
+    recruiters: z.array(
+      z.object({
+        id: Id,
+        email: z.string(),
+        name: z.string().nullable(),
+        active: z.boolean(),
+        has_password: z.boolean(),
+        created_at: Timestamp,
+        keys: z.array(
+          z.object({
+            id: Id,
+            name: z.string(),
+            prefix: z.string(),
+            expires_at: Timestamp.nullable(),
+            revoked_at: Timestamp.nullable(),
+            last_used_at: Timestamp.nullable(),
+            created_at: Timestamp,
+          }),
+        ),
+      }),
+    ),
+    pending_invites: z.array(
+      z.object({
+        id: Id,
+        email: z.string(),
+        name: z.string().nullable(),
+        expires_at: Timestamp,
+        created_at: Timestamp,
+      }),
+    ),
+  }),
+  "A recruiting agency partner and its admin-only fee terms, job assignments, and recruiters.",
+);
+
+export const AgencyList = z.object({
+  ownership_days: z.number().int(),
+  data: z.array(AgencyDetail),
+});
+
+export const AgencySettings = z.object({
+  ownership_days: z.number().int().min(1).max(3650),
+});
+
+export const CreateAgency = z.strictObject({
+  name: z.string().min(1).max(160),
+  fee_basis: AgencyFeeBasis.nullable().optional(),
+  fee_rate: z.number().nullable().optional(),
+  fee_currency: z.string().max(10).nullable().optional(),
+  fee_effective_date: z.string().max(20).nullable().optional(),
+  fee_terms: z.string().max(2000).nullable().optional(),
+});
+
+export const UpdateAgency = z.strictObject({
+  name: z.string().min(1).max(160).optional(),
+  active: z.boolean().optional(),
+  fee_basis: AgencyFeeBasis.nullable().optional(),
+  fee_rate: z.number().nullable().optional(),
+  fee_currency: z.string().max(10).nullable().optional(),
+  fee_effective_date: z.string().max(20).nullable().optional(),
+  fee_terms: z.string().max(2000).nullable().optional(),
+});
+
+export const AssignAgencyJob = z.strictObject({
+  job_id: Id,
+});
+
+export const AssignAgencyJobResult = z.object({
+  agency_id: Id,
+  job_id: Id,
+  job_title: z.string(),
+});
+
+export const RevokeAgencyJobResult = z.object({
+  agency_id: Id,
+  job_id: Id,
+  revoked: z.literal(true),
+});
+
+export const InviteAgencyRecruiter = z.strictObject({
+  email: z.string().email().max(254),
+  name: z.string().max(120).nullable().optional(),
+});
+
+export const InviteAgencyRecruiterResult = z.object({
+  invite_id: Id,
+  invite_path: z.string(),
+  expires_at: Timestamp,
+});
+
+export const UpdateAgencyRecruiter = z.strictObject({
+  active: z.boolean(),
+});
+
+export const UpdateAgencyRecruiterResult = z.object({
+  id: Id,
+  agency_id: Id,
+  active: z.boolean(),
+});
+
+export const CreateAgencyApiKey = z.strictObject({
+  name: z.string().min(1).max(100),
+  expires_in_days: z.number().int().min(1).max(365).nullable().optional(),
+});
+
+export const CreateAgencyApiKeyResult = z.object({
+  id: Id,
+  name: z.string(),
+  prefix: z.string(),
+  key: z.string(),
+  expires_at: Timestamp.nullable(),
+});
+
+export const RevokeAgencyApiKeyResult = z.object({
+  id: Id,
+  revoked: z.literal(true),
+});
