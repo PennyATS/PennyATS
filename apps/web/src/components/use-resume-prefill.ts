@@ -11,7 +11,6 @@ import type { ResumeParseReason, ResumeParseStatus, ResumePrefill } from "@/lib/
 export type PrefillNotice = {
   kind: "idle" | "loading" | "applied" | "info" | "warning";
   text: string;
-  otherUrls: string[];
 };
 
 const FIELD_LABELS: Record<PrefillFieldKey, string> = {
@@ -28,7 +27,7 @@ const INITIAL_VALUES: PrefillableFormValues = {
   linkedinUrl: "",
 };
 
-const IDLE_NOTICE: PrefillNotice = { kind: "idle", text: "", otherUrls: [] };
+const IDLE_NOTICE: PrefillNotice = { kind: "idle", text: "" };
 
 type ParseApiPayload = {
   status?: Exclude<ResumeParseStatus, "pending">;
@@ -75,7 +74,6 @@ export function useResumePrefill(endpoint: string) {
     setNotice({
       kind: "loading",
       text: "Reading resume to prefill empty fields… You can keep typing or submit now.",
-      otherUrls: [],
     });
 
     try {
@@ -95,7 +93,6 @@ export function useResumePrefill(endpoint: string) {
         setNotice({
           kind: "info",
           text: "Couldn't read contact details from this file. You can still fill in the form and submit.",
-          otherUrls: [],
         });
         return;
       }
@@ -105,9 +102,6 @@ export function useResumePrefill(endpoint: string) {
         valuesRef.current = merged.next;
         setValues(merged.next);
 
-        const otherUrls = (data.prefill.profileUrls ?? []).filter(
-          (url) => url !== data.prefill?.linkedinUrl,
-        );
         const foundAny = Boolean(
           data.prefill.fullName || data.prefill.email || data.prefill.phone || data.prefill.linkedinUrl,
         );
@@ -117,19 +111,16 @@ export function useResumePrefill(endpoint: string) {
           setNotice({
             kind: "applied",
             text: `Prefilled ${labels} from resume. Review and edit any field before submitting.`,
-            otherUrls,
           });
         } else if (foundAny) {
           setNotice({
             kind: "info",
             text: "Resume read. Your existing entries were kept as typed.",
-            otherUrls,
           });
         } else {
           setNotice({
             kind: "info",
             text: "Resume text extracted, but no contact details were found to prefill.",
-            otherUrls,
           });
         }
         return;
@@ -141,7 +132,6 @@ export function useResumePrefill(endpoint: string) {
           text:
             data.message ??
             "No selectable text was found in this file. You can still submit your resume and enter your details manually.",
-          otherUrls: [],
         });
         return;
       }
@@ -151,14 +141,12 @@ export function useResumePrefill(endpoint: string) {
         text:
           data.message ??
           "Could not read this resume for prefill. Check the file or enter your details manually.",
-        otherUrls: [],
       });
     } catch {
       if (controller.signal.aborted) return;
       setNotice({
         kind: "info",
         text: "Couldn't prefill from this resume right now. You can still fill in your details and submit.",
-        otherUrls: [],
       });
     }
   }

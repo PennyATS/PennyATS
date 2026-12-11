@@ -354,4 +354,12 @@ test("performance guard: realistic PDF, DOCX, and hostile decompression bombs co
   assert.equal(bombRes.status, "failed");
   assert.equal(bombRes.reason, "decompression_limit");
   assert.ok(bombMs < 1500, `16 MB ZIP bomb took ${bombMs.toFixed(0)}ms to reject (budget: 1500ms)`);
+
+  // Main-thread prefill ReDoS guard: adversarial trailing punctuation in giant URL finishes in < 50ms.
+  const t3 = performance.now();
+  const adversarial = `https://${".".repeat(50_000)}a\n${"1".repeat(50_000)}a`;
+  const prefillRes = extractResumePrefill(adversarial);
+  const prefillMs = performance.now() - t3;
+  assert.equal(prefillRes.linkedinUrl, null);
+  assert.ok(prefillMs < 100, `Adversarial prefill took ${prefillMs.toFixed(1)}ms (budget: 100ms)`);
 });

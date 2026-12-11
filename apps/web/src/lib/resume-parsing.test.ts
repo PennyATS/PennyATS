@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EICAR_SIGNATURE } from "./malware-scan";
 import { checkResumeContent } from "./resume-content";
-import { parseApprovedResume, parseResumeForPrefill } from "./resume-parsing";
+import { parseApprovedResume, parseResumeForPrefill, readBoundedResumeUpload } from "./resume-parsing";
 import { buildDocx, buildPdf, buildZip } from "./resume-parser/test-fixtures";
 
 test("parseApprovedResume refuses quarantined or failed-scan files without parsing", async () => {
@@ -84,4 +84,55 @@ test("parseResumeForPrefill enforces validation, scan gating, and password-prote
   });
   assert.equal(tooBig.status, "failed");
   assert.equal(tooBig.reason, "too_large");
+});
+
+test("readBoundedResumeUpload caps streaming multipart bodies before buffering", async () => {
+  // Declared Content-Length over cap is rejected with 413 immediately
+  const bigHeaderReq = new Request("http://localhost/careers/parse-resume", {
+    method: "POST",
+    headers: {
+      "content-type": "multipart/form-data; boundary=----test",
+      "content-length": String(50 * 1024 * 1024),
+    },
+    body: "small",
+  });
+  const headerDenied = await readBoundedResumeUpload(bigHeaderReq, 1024);
+  assert.equal(headerDenied.ok, false);
+  if (!headerDenied.ok) {
+    assert.equal(headerDenied.httpStatus, 413);
+    assert.equal(headerDenied.reason, "too_large");
+  }
+
+  // Streaming body without Content-Length that exceeds maxFileBytes + overhead is aborted with 413
+  const oversizedChunk = new Uint8Array(300 * 1024);
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(oversizedChunk);
+      controller.close();
+    },
+  });
+  const streamReq = new Request("http://localhost/careers/parse-resume", {
+    method: "POST",
+    headers: { "content-type": "multipart/form-data; boundary=----test" },
+    body: stream,
+    // @ts-expect-error Node fetch Request supports duplex on ReadableStream bodies
+    duplex: "half",
+  });
+  const streamDenied = await readBoundedResumeUpload(streamReq, 1024);
+  assert.equal(streamDenied.ok, false);
+  if (!streamDenied.ok) {
+    assert.equal(streamDenied.httpStatus, 413);
+    assert.equal(streamDenied.reason, "too_large");
+  }
+
+  // Valid multipart file within cap succeeds
+  const form = new FormData();
+  form.set("resume", new File(["hello resume"], "ok.txt", { type: "text/plain" }));
+  const okReq = new Request("http://localhost/careers/parse-resume", { method: "POST", body: form });
+  const okRes = await readBoundedResumeUpload(okReq, 4096);
+  assert.equal(okRes.ok, true);
+  if (okRes.ok) {
+    assert.equal(okRes.fileName, "ok.txt");
+    assert.equal(Buffer.from(okRes.bytes).toString("utf8"), "hello resume");
+  }
 });

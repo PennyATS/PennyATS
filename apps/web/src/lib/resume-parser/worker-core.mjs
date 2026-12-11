@@ -452,13 +452,20 @@ function decodeAscii85(buf, maxOutputLength) {
 
 function applyPredictor(data, params, maxOutputLength) {
   if (!params || typeof params !== "object") return data;
-  const predictor = Number(params.Predictor || 1);
-  if (predictor <= 1) return data;
-  const columns = Math.max(1, Number(params.Columns || 1));
-  const colors = Math.max(1, Number(params.Colors || 1));
-  const bpc = Math.max(1, Number(params.BitsPerComponent || 8));
+  const rawPredictor = Number(params.Predictor ?? 1);
+  if (!Number.isFinite(rawPredictor) || rawPredictor <= 1) return data;
+  const predictor = Math.trunc(rawPredictor);
+  const rawColumns = Number(params.Columns ?? 1);
+  const rawColors = Number(params.Colors ?? 1);
+  const rawBpc = Number(params.BitsPerComponent ?? 8);
+  const columns = Number.isFinite(rawColumns) && rawColumns >= 1 && rawColumns <= 100_000 ? Math.trunc(rawColumns) : 1;
+  const colors = Number.isFinite(rawColors) && rawColors >= 1 && rawColors <= 16 ? Math.trunc(rawColors) : 1;
+  const bpc = Number.isFinite(rawBpc) && rawBpc >= 1 && rawBpc <= 32 ? Math.trunc(rawBpc) : 8;
   const bpp = Math.max(1, Math.ceil((colors * bpc) / 8));
   const rowBytes = Math.ceil((columns * colors * bpc) / 8);
+  if (rowBytes <= 0 || rowBytes > maxOutputLength) {
+    throw new ParseError("decompression_limit", "Predictor row width exceeded safety limit.");
+  }
 
   if (predictor === 2) {
     // TIFF Predictor 2 (horizontal differencing).
@@ -615,10 +622,10 @@ class PdfReader {
     if (pos >= buf.length) return { value: null, pos };
     const b = buf[pos];
 
-    // Dictionary << ... >>
+    // Dictionary << ... >> (null-prototype prevents __proto__/constructor collisions)
     if (b === 0x3c && buf[pos + 1] === 0x3c) {
       pos += 2;
-      const dict = {};
+      const dict = Object.create(null);
       let entries = 0;
       while (pos < buf.length) {
         pos = this.skipWs(buf, pos);
@@ -674,11 +681,15 @@ class PdfReader {
     // Token (number, boolean, null, or indirect reference `N G R`)
     const start = pos;
     while (pos < buf.length && !isPdfWhitespace(buf[pos]) && !isPdfDelimiter(buf[pos])) pos++;
+    if (pos === start) {
+      // Stray unexpected delimiter (e.g. `)`, `>`, `}`) — advance once so array loops never stall.
+      return { value: null, pos: pos + 1 };
+    }
     const tok = buf.subarray(start, pos).toString("latin1");
     if (tok === "true") return { value: true, pos };
     if (tok === "false") return { value: false, pos };
     if (tok === "null") return { value: null, pos };
-    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(tok)) {
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(tok)) {
       const num = Number(tok);
       // Look ahead for indirect reference `N G R` (only for non-negative integers).
       if (Number.isInteger(num) && num >= 0) {
@@ -756,6 +767,9 @@ class PdfReader {
       filters.push(filterVal.__pdfName);
     }
 
+    if (filters.length > 8) {
+      throw new ParseError("malformed", "PDF stream filter chain exceeds safety limit.");
+    }
     const parmsList = Array.isArray(parmsVal) ? parmsVal : [parmsVal];
     let data = streamObj.raw;
 
@@ -791,8 +805,17 @@ class PdfReader {
         data = applyPredictor(inflated, rawParms, cap);
       } else if (f === "ASCIIHexDecode" || f === "AHx") {
         data = decodeAsciiHex(data);
+        if (data.length > cap) throw new ParseError("decompression_limit", "PDF ASCIIHexDecode stream exceeded safety limit.");
+        this.totalDecompressed += data.length;
+        if (this.totalDecompressed > this.limits.maxTotalDecompressedBytes) {
+          throw new ParseError("decompression_limit", "PDF exceeded total decompression budget.");
+        }
       } else if (f === "ASCII85Decode" || f === "A85") {
         data = decodeAscii85(data, cap);
+        this.totalDecompressed += data.length;
+        if (this.totalDecompressed > this.limits.maxTotalDecompressedBytes) {
+          throw new ParseError("decompression_limit", "PDF exceeded total decompression budget.");
+        }
       } else if (f === "DCTDecode" || f === "JPXDecode" || f === "JBIG2Decode" || f === "CCITTFaxDecode") {
         // Image streams contain no text layer; return empty safely.
         data = Buffer.alloc(0);
@@ -1027,7 +1050,7 @@ class PdfReader {
     if (!node || typeof node !== "object") return;
     const type = node.Type && node.Type.__pdfName;
     const ownRes = this.resolve(node.Resources);
-    const mergedResources = mergeResources(inheritedResources, ownRes);
+    const mergedResources = mergeResources(this, inheritedResources, ownRes);
 
     if (type === "Page") {
       if (pages.length >= this.limits.maxPages) {
@@ -1046,10 +1069,18 @@ class PdfReader {
   }
 }
 
-function mergeResources(parent, child) {
-  if (!parent) return child || {};
+function mergeResources(reader, parent, child) {
+  if (!parent) return child || Object.create(null);
   if (!child || typeof child !== "object") return parent;
-  return { ...parent, ...child };
+  const merged = Object.assign(Object.create(null), parent, child);
+  for (const sub of ["Font", "XObject"]) {
+    const pSub = reader.resolve(parent[sub]);
+    const cSub = reader.resolve(child[sub]);
+    if (pSub && typeof pSub === "object" && cSub && typeof cSub === "object") {
+      merged[sub] = Object.assign(Object.create(null), pSub, cSub);
+    }
+  }
+  return merged;
 }
 
 function decodeUtf16BeHex(hex) {
@@ -1061,48 +1092,81 @@ function decodeUtf16BeHex(hex) {
   return out || (hex.length === 2 ? String.fromCharCode(Number.parseInt(hex, 16)) : "");
 }
 
+/** Extract delimited CMap sections using linear indexOf scans (no regex backtracking). */
+function extractSections(text, startMarker, endMarker) {
+  const sections = [];
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf(startMarker, pos);
+    if (start === -1) break;
+    const bodyStart = start + startMarker.length;
+    const end = text.indexOf(endMarker, bodyStart);
+    if (end === -1) break;
+    sections.push(text.slice(bodyStart, end));
+    pos = end + endMarker.length;
+    if (sections.length >= 256) break;
+  }
+  return sections;
+}
+
 function parseToUnicodeCMap(text) {
   const map = new Map();
-  let maxCodeBytes = 1;
+  const MAX_CMAP_ENTRIES = 65_536;
+  let codeBytes = 1;
 
-  // beginbfchar ... endbfchar
-  const charBlocks = text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g);
-  for (const block of charBlocks) {
-    for (const m of block[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+  // Respect begincodespacerange when present (accurately distinguishes 1-byte vs 2-byte fonts).
+  let sawCodespace = false;
+  for (const body of extractSections(text, "begincodespacerange", "endcodespacerange")) {
+    for (const m of body.matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+      sawCodespace = true;
+      if (m[1].length > 2 || m[2].length > 2) codeBytes = 2;
+    }
+  }
+
+  for (const body of extractSections(text, "beginbfchar", "endbfchar")) {
+    for (const m of body.matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+      if (map.size >= MAX_CMAP_ENTRIES) break;
       const srcHex = m[1];
       const dstHex = m[2];
       const code = Number.parseInt(srcHex, 16);
-      if (srcHex.length > 2) maxCodeBytes = 2;
+      if (!sawCodespace && srcHex.length > 2) codeBytes = 2;
       map.set(code, decodeUtf16BeHex(dstHex));
     }
   }
 
-  // beginbfrange ... endbfrange
-  const rangeBlocks = text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g);
-  for (const block of rangeBlocks) {
-    const body = block[1];
+  for (const body of extractSections(text, "beginbfrange", "endbfrange")) {
     const rangeRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(?:<([0-9a-fA-F]+)>|\[([^\]]*)\])/g;
     for (const m of body.matchAll(rangeRe)) {
+      if (map.size >= MAX_CMAP_ENTRIES) break;
       const start = Number.parseInt(m[1], 16);
       const end = Number.parseInt(m[2], 16);
-      if (m[1].length > 2 || m[2].length > 2) maxCodeBytes = 2;
+      if (!sawCodespace && (m[1].length > 2 || m[2].length > 2)) codeBytes = 2;
       if (end < start || end - start > 4096) continue;
       if (m[3]) {
-        // Incrementing destination code point
-        let dstCode = Number.parseInt(m[3], 16);
-        for (let c = start; c <= end; c++, dstCode++) {
-          map.set(c, String.fromCodePoint(dstCode <= 0x10ffff ? dstCode : 0xfffd));
+        // Increment the last 16-bit code unit (handles both single BMP chars and multi-unit UTF-16BE ligatures).
+        const dstHex = m[3];
+        if (dstHex.length <= 4) {
+          let dstCode = Number.parseInt(dstHex, 16);
+          for (let c = start; c <= end && map.size < MAX_CMAP_ENTRIES; c++, dstCode++) {
+            map.set(c, String.fromCodePoint(dstCode <= 0x10ffff ? dstCode : 0xfffd));
+          }
+        } else {
+          const prefix = decodeUtf16BeHex(dstHex.slice(0, -4));
+          let lastUnit = Number.parseInt(dstHex.slice(-4), 16);
+          for (let c = start; c <= end && map.size < MAX_CMAP_ENTRIES; c++, lastUnit++) {
+            map.set(c, prefix + String.fromCharCode(lastUnit & 0xffff));
+          }
         }
       } else if (m[4]) {
         const dsts = [...m[4].matchAll(/<([0-9a-fA-F]+)>/g)];
-        for (let i = 0; i < dsts.length && start + i <= end; i++) {
+        for (let i = 0; i < dsts.length && start + i <= end && map.size < MAX_CMAP_ENTRIES; i++) {
           map.set(start + i, decodeUtf16BeHex(dsts[i][1]));
         }
       }
     }
   }
 
-  return { map, codeBytes: maxCodeBytes };
+  return { map, codeBytes };
 }
 
 function buildFontDecoder(reader, fontObj) {
@@ -1264,7 +1328,7 @@ function extractTextFromContentStream(reader, contentBuf, resources, outChunks, 
       continue;
     }
 
-    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(tok)) {
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(tok)) {
       operands.push(Number(tok));
       continue;
     }
@@ -1364,7 +1428,7 @@ function extractTextFromContentStream(reader, contentBuf, resources, outChunks, 
             const xObj = reader.resolve(refObj);
             if (xObj && xObj.__pdfStream && xObj.dict && xObj.dict.Subtype && xObj.dict.Subtype.__pdfName === "Form") {
               const formBytes = reader.decodeStream(xObj);
-              const formRes = mergeResources(resources, reader.resolve(xObj.dict.Resources));
+              const formRes = mergeResources(reader, resources, reader.resolve(xObj.dict.Resources));
               extractTextFromContentStream(reader, formBytes, formRes, outChunks, state, depth + 1);
               ensureNewline();
             }
@@ -1430,13 +1494,16 @@ function parsePdf(buf, limits) {
     links.push(...extractPageLinks(reader, page));
     const contents = reader.resolve(page.Contents);
     const streams = Array.isArray(contents) ? contents.map((c) => reader.resolve(c)) : contents ? [contents] : [];
-    const chunks = [];
+    const decodedParts = [];
     for (const s of streams) {
       if (!s || !s.__pdfStream) continue;
       const decoded = reader.decodeStream(s);
-      if (decoded.length > 0) {
-        extractTextFromContentStream(reader, decoded, resources, chunks, state, 0);
-      }
+      if (decoded.length > 0) decodedParts.push(decoded, Buffer.from("\n", "latin1"));
+    }
+    const chunks = [];
+    if (decodedParts.length > 0) {
+      // Concatenate multi-stream /Contents arrays so font/text state persists across stream boundaries.
+      extractTextFromContentStream(reader, Buffer.concat(decodedParts), resources, chunks, state, 0);
     }
     const pageText = chunks.join("").trim();
     if (pageText) pageTexts.push(pageText);

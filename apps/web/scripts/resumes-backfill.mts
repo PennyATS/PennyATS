@@ -17,8 +17,16 @@ if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 const all = process.argv.includes("--all");
 const check = process.argv.includes("--check");
 const limitIdx = process.argv.indexOf("--limit");
-const limitRaw = limitIdx >= 0 ? Number(process.argv[limitIdx + 1]) : undefined;
-const limit = Number.isInteger(limitRaw) && (limitRaw ?? 0) > 0 ? limitRaw : undefined;
+let limit: number | undefined;
+if (limitIdx >= 0) {
+  const raw = process.argv[limitIdx + 1];
+  const parsedLimit = raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(parsedLimit) || parsedLimit <= 0) {
+    console.error("Invalid --limit value: expected a positive integer.");
+    process.exit(1);
+  }
+  limit = parsedLimit;
+}
 
 const started = performance.now();
 const result = await backfillParsedResumes({ all, check, limit });
@@ -27,6 +35,8 @@ const elapsedSec = ((performance.now() - started) / 1000).toFixed(1);
 console.log(
   `Scanned ${result.scanned} upload${result.scanned === 1 ? "" : "s"} in ${elapsedSec}s: ` +
     `${result.parsed} parsed, ${result.unparsed} unparsed, ${result.failed} failed, ` +
-    `${result.skipped} skipped (scan blocked), ${result.missing} missing from storage.`,
+    `${result.skipped} skipped (scan blocked), ${result.missing} missing from storage` +
+    (result.errors > 0 ? `, ${result.errors} row error${result.errors === 1 ? "" : "s"}` : "") +
+    ".",
 );
-process.exit(0);
+process.exit(result.errors > 0 ? 1 : 0);

@@ -91,11 +91,18 @@ const PROFILE_HOSTS = [
   "twitter.com",
 ];
 
+const TRAILING_URL_PUNCT = new Set([".", ",", ";", ":", "!", "?", ")", "]", ">", "'", '"']);
+
+/** O(k) trailing punctuation trim without regex backtracking on adversarial inputs. */
 function trimUrlPunctuation(raw: string): string {
-  return raw.replace(/[.,;:!?)\]>'"]+$/g, "").trim();
+  const trimmed = raw.trim();
+  let end = trimmed.length;
+  while (end > 0 && TRAILING_URL_PUNCT.has(trimmed[end - 1])) end--;
+  return trimmed.slice(0, end);
 }
 
 function normalizeUrlCandidate(raw: string): string | null {
+  if (!raw || raw.length > 512) return null;
   const cleaned = trimUrlPunctuation(raw);
   if (!cleaned || cleaned.length > 500) return null;
   const withScheme = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
@@ -191,14 +198,14 @@ function extractUrls(text: string, links: readonly string[]): { linkedinUrl: str
     if (normalized) candidates.push(normalized);
   }
 
-  // Full URLs in text
-  for (const match of text.matchAll(/\bhttps?:\/\/[^\s<>()[\]{}"']+/gi)) {
+  // Full URLs in text (bounded quantifier prevents linear/quadratic scans on giant tokens)
+  for (const match of text.matchAll(/\bhttps?:\/\/[^\s<>()[\]{}"']{1,512}/gi)) {
     const normalized = normalizeUrlCandidate(match[0]);
     if (normalized) candidates.push(normalized);
   }
 
   // Bare profile links commonly written without https:// in resume headers
-  for (const match of text.matchAll(/\b(?:www\.)?(?:linkedin\.com\/(?:in|pub)|github\.com|gitlab\.com|bitbucket\.org)\/[A-Za-z0-9._~/%-]+/gi)) {
+  for (const match of text.matchAll(/\b(?:www\.)?(?:linkedin\.com\/(?:in|pub)|github\.com|gitlab\.com|bitbucket\.org)\/[A-Za-z0-9._~/%-]{1,200}/gi)) {
     const normalized = normalizeUrlCandidate(match[0]);
     if (normalized) candidates.push(normalized);
   }
@@ -259,7 +266,7 @@ function extractName(text: string): string | null {
 
   for (const line of lines) {
     // Strip trailing contact info if the top line packs "Jane Doe | jane@example.com | 555-..."
-    const lead = line.split(/\s*[|•·—]\s*|\t|\s{2,}/)[0]?.trim() ?? "";
+    const lead = line.slice(0, 500).split(/\s*[|•·—]\s*|\t|\s{2,}/)[0]?.trim() ?? "";
     // Also tolerate "Name: Jane Doe"
     const cleaned = lead.replace(/^(?:full\s+)?name\s*:\s*/i, "").trim();
     if (isPlausibleName(cleaned)) {

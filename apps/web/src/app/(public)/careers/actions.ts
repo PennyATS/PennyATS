@@ -122,7 +122,7 @@ export async function applyAction(jobId: string, _: FormState, form: FormData): 
         parseAndPersistCandidateResume({
           candidateId: result.candidateId,
           resumeKey: storedResume.key,
-          fileName: storedResume.name,
+          fileName: storedResume.key,
           bytes: bytesCopy,
           scanStatus: storedResume.scanStatus,
           trigger: "apply",

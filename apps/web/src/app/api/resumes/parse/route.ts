@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getRouteUser } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createRateLimiter } from "@/lib/rate-limit";
-import { parseResumeForPrefill } from "@/lib/resume-parsing";
+import { parseResumeForPrefill, readBoundedResumeUpload } from "@/lib/resume-parsing";
 
 const staffPrefillLimiter = createRateLimiter({
   limit: 60,
@@ -10,13 +10,15 @@ const staffPrefillLimiter = createRateLimiter({
 });
 
 const NO_STORE = { "Cache-Control": "no-store" };
+const EMPTY_PREFILL = { fullName: null, email: null, phone: null, linkedinUrl: null, profileUrls: [] };
 
 /**
  * Ephemeral resume prefill for signed-in recruiters on the Add Candidate form (#315).
- * Validates, scans, and parses in a sandboxed worker; stores nothing.
+ * Uses `getRouteUser()` so overdue MFA enrollment is enforced, then validates, scans,
+ * and parses in a sandboxed worker; stores nothing.
  */
 export async function POST(request: Request) {
-  const user = await getCurrentUser();
+  const user = await getRouteUser();
   if (!user) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401, headers: NO_STORE });
   }
@@ -29,41 +31,25 @@ export async function POST(request: Request) {
         status: "failed",
         reason: "worker_error",
         message: "Too many resume prefill requests. You can still enter candidate details manually.",
-        prefill: { fullName: null, email: null, phone: null, linkedinUrl: null, profileUrls: [] },
+        prefill: EMPTY_PREFILL,
       },
       { status: 429, headers: NO_STORE },
     );
   }
 
-  let form: FormData;
-  try {
-    form = await request.formData();
-  } catch {
+  const upload = await readBoundedResumeUpload(request);
+  if (!upload.ok) {
     return NextResponse.json(
       {
         status: "failed",
-        reason: "malformed",
-        message: "Upload a resume file to prefill candidate details.",
-        prefill: { fullName: null, email: null, phone: null, linkedinUrl: null, profileUrls: [] },
+        reason: upload.reason,
+        message: upload.message,
+        prefill: EMPTY_PREFILL,
       },
-      { status: 400, headers: NO_STORE },
+      { status: upload.httpStatus, headers: NO_STORE },
     );
   }
 
-  const file = form.get("resume");
-  if (!(file instanceof File) || file.size === 0) {
-    return NextResponse.json(
-      {
-        status: "failed",
-        reason: "malformed",
-        message: "Choose a non-empty resume file.",
-        prefill: { fullName: null, email: null, phone: null, linkedinUrl: null, profileUrls: [] },
-      },
-      { status: 400, headers: NO_STORE },
-    );
-  }
-
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const result = await parseResumeForPrefill(file.name, file.size, bytes);
+  const result = await parseResumeForPrefill(upload.fileName, upload.size, upload.bytes);
   return NextResponse.json(result, { status: 200, headers: NO_STORE });
 }

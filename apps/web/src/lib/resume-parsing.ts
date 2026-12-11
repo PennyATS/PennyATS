@@ -106,6 +106,98 @@ export async function parseResumeForPrefill(
   };
 }
 
+const MULTIPART_OVERHEAD_BYTES = 256 * 1024;
+
+export type BoundedResumeRead =
+  | { ok: true; fileName: string; size: number; bytes: Uint8Array }
+  | { ok: false; httpStatus: 400 | 413; reason: ResumeParseReason; message: string };
+
+/**
+ * Read a single `resume` file from a multipart Request with a hard streaming byte cap
+ * before buffering in main-process memory. Protects Route Handlers from OOM DoS because
+ * Next.js `serverActions.bodySizeLimit` does not apply to Route Handlers.
+ */
+export async function readBoundedResumeUpload(
+  request: Request,
+  maxFileBytes = resumeMaxBytes(),
+): Promise<BoundedResumeRead> {
+  const maxBodyBytes = maxFileBytes + MULTIPART_OVERHEAD_BYTES;
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("multipart/form-data")) {
+    return { ok: false, httpStatus: 400, reason: "malformed", message: "Upload a resume file to prefill details." };
+  }
+
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declared = Number(contentLengthHeader);
+    if (Number.isFinite(declared) && declared > maxBodyBytes) {
+      return {
+        ok: false,
+        httpStatus: 413,
+        reason: "too_large",
+        message: parseStatusMessage("failed", "too_large") ?? "Resume exceeds the maximum size limit.",
+      };
+    }
+  }
+
+  let bodyBytes: Uint8Array;
+  if (request.body) {
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBodyBytes) {
+          await reader.cancel().catch(() => {});
+          return {
+            ok: false,
+            httpStatus: 413,
+            reason: "too_large",
+            message: parseStatusMessage("failed", "too_large") ?? "Resume exceeds the maximum size limit.",
+          };
+        }
+        chunks.push(value);
+      }
+    } catch {
+      return { ok: false, httpStatus: 400, reason: "malformed", message: "Could not read upload body." };
+    }
+    bodyBytes = Buffer.concat(chunks, total);
+  } else {
+    bodyBytes = new Uint8Array(0);
+  }
+
+  let form: FormData;
+  try {
+    const boundedReq = new Request("http://localhost/upload", {
+      method: "POST",
+      headers: { "content-type": contentType },
+      body: Buffer.from(bodyBytes),
+    });
+    form = await boundedReq.formData();
+  } catch {
+    return { ok: false, httpStatus: 400, reason: "malformed", message: "Upload a resume file to prefill details." };
+  }
+
+  const file = form.get("resume");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, httpStatus: 400, reason: "malformed", message: "Choose a non-empty resume file." };
+  }
+  if (file.size > maxFileBytes) {
+    return {
+      ok: false,
+      httpStatus: 413,
+      reason: "too_large",
+      message: parseStatusMessage("failed", "too_large") ?? "Resume exceeds the maximum size limit.",
+    };
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return { ok: true, fileName: file.name, size: file.size, bytes };
+}
+
 /**
  * Parse an already-stored resume in the background (e.g. via Next.js `after()` on public apply),
  * update the candidate row only if the resume key still matches, and refresh integrity checks
@@ -124,8 +216,8 @@ export async function parseAndPersistCandidateResume(input: {
 }): Promise<ResumeParseResult> {
   const parsed = await parseApprovedResume(input.fileName, input.bytes, input.scanStatus, input.options);
   try {
-    await asSystem(async () => {
-      await db()
+    const updated = await asSystem(() =>
+      db()
         .update(candidates)
         .set({
           resumeText: parsed.status === "parsed" ? parsed.text : null,
@@ -133,10 +225,11 @@ export async function parseAndPersistCandidateResume(input: {
           resumeParseError: parsed.reason,
           resumeParsedAt: new Date(),
         })
-        .where(and(eq(candidates.id, input.candidateId), eq(candidates.resumeKey, input.resumeKey)));
-    });
+        .where(and(eq(candidates.id, input.candidateId), eq(candidates.resumeKey, input.resumeKey)))
+        .returning({ id: candidates.id }),
+    );
 
-    if (parsed.status === "parsed" && parsed.text) {
+    if (updated.length > 0 && parsed.status === "parsed" && parsed.text) {
       if (input.trigger === "manual") {
         await runIntegrityCheck(input.candidateId, "manual", { actorId: input.actorId ?? null });
       } else {
@@ -159,6 +252,7 @@ export type BackfillResumesResult = {
   failed: number;
   skipped: number;
   missing: number;
+  errors: number;
   ids: string[];
 };
 
@@ -186,6 +280,7 @@ export async function backfillParsedResumes(
     failed: 0,
     skipped: 0,
     missing: 0,
+    errors: 0,
     ids: [],
   };
 
@@ -199,7 +294,6 @@ export async function backfillParsedResumes(
         .select({
           id: candidates.id,
           resumeKey: candidates.resumeKey,
-          resumeName: candidates.resumeName,
           resumeScanStatus: candidates.resumeScanStatus,
         })
         .from(candidates)
@@ -222,56 +316,66 @@ export async function backfillParsedResumes(
       if (!row.resumeKey) continue;
       summary.scanned++;
 
-      if (!resumeDownloadAllowed(row.resumeScanStatus)) {
-        await asSystem(() =>
-          db()
+      try {
+        if (!resumeDownloadAllowed(row.resumeScanStatus)) {
+          await asSystem(() =>
+            db()
+              .update(candidates)
+              .set({
+                resumeText: null,
+                resumeParseStatus: "skipped",
+                resumeParseError: "scan_blocked",
+                resumeParsedAt: new Date(),
+              })
+              .where(and(eq(candidates.id, row.id), eq(candidates.resumeKey, row.resumeKey!))),
+          );
+          summary.skipped++;
+          continue;
+        }
+
+        const bytes = await storage.get(row.resumeKey);
+        if (!bytes) {
+          summary.missing++;
+          continue;
+        }
+
+        // Always dispatch by resumeKey (<uuid>.<ext>) so filenames truncated at 200 chars never lose their extension.
+        const parsed = await parseResumeInWorker(bytes, row.resumeKey, opts.options);
+        const updated = await asSystem(async () => {
+          const rows = await db()
             .update(candidates)
             .set({
-              resumeText: null,
-              resumeParseStatus: "skipped",
-              resumeParseError: "scan_blocked",
+              resumeText: parsed.status === "parsed" ? parsed.text : null,
+              resumeParseStatus: parsed.status,
+              resumeParseError: parsed.reason,
               resumeParsedAt: new Date(),
             })
-            .where(and(eq(candidates.id, row.id), eq(candidates.resumeKey, row.resumeKey!))),
-        );
-        summary.skipped++;
-        continue;
-      }
+            .where(and(eq(candidates.id, row.id), eq(candidates.resumeKey, row.resumeKey!)))
+            .returning({ id: candidates.id });
+          if (rows.length > 0 && parsed.status === "parsed" && parsed.text) {
+            await refreshTextFingerprints(row.id, parsed.text);
+          }
+          return rows;
+        });
 
-      const bytes = await storage.get(row.resumeKey);
-      if (!bytes) {
-        summary.missing++;
-        continue;
-      }
+        // If a newer upload replaced resumeKey while parsing, skip counting or re-checking stale data.
+        if (updated.length === 0) continue;
 
-      const parsed = await parseResumeInWorker(bytes, row.resumeName ?? row.resumeKey, opts.options);
-      await asSystem(async () => {
-        await db()
-          .update(candidates)
-          .set({
-            resumeText: parsed.status === "parsed" ? parsed.text : null,
-            resumeParseStatus: parsed.status,
-            resumeParseError: parsed.reason,
-            resumeParsedAt: new Date(),
-          })
-          .where(and(eq(candidates.id, row.id), eq(candidates.resumeKey, row.resumeKey!)));
-        if (parsed.status === "parsed" && parsed.text) {
-          await refreshTextFingerprints(row.id, parsed.text);
+        if (parsed.status === "parsed") {
+          summary.parsed++;
+          summary.ids.push(row.id);
+          if (opts.check) {
+            await runIntegrityCheck(row.id, "manual", { actorId: null, refreshRelated: false });
+          }
+        } else if (parsed.status === "unparsed") {
+          summary.unparsed++;
+        } else if (parsed.status === "skipped") {
+          summary.skipped++;
+        } else {
+          summary.failed++;
         }
-      });
-
-      if (parsed.status === "parsed") {
-        summary.parsed++;
-        summary.ids.push(row.id);
-        if (opts.check) {
-          await runIntegrityCheck(row.id, "manual", { actorId: null, refreshRelated: false });
-        }
-      } else if (parsed.status === "unparsed") {
-        summary.unparsed++;
-      } else if (parsed.status === "skipped") {
-        summary.skipped++;
-      } else {
-        summary.failed++;
+      } catch {
+        summary.errors++;
       }
     }
   }

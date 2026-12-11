@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import {
   DEFAULT_PARSE_LIMITS,
@@ -9,18 +8,22 @@ import {
 } from "./types";
 
 const MAX_CONCURRENT_WORKERS = 4;
+const MAX_QUEUED_WORKERS = 16;
 let activeWorkers = 0;
 const waitQueue: Array<() => void> = [];
 
-function acquireSlot(): Promise<void> {
+function acquireSlot(): Promise<boolean> {
   if (activeWorkers < MAX_CONCURRENT_WORKERS) {
     activeWorkers++;
-    return Promise.resolve();
+    return Promise.resolve(true);
+  }
+  if (waitQueue.length >= MAX_QUEUED_WORKERS) {
+    return Promise.resolve(false);
   }
   return new Promise((resolve) => {
     waitQueue.push(() => {
       activeWorkers++;
-      resolve();
+      resolve(true);
     });
   });
 }
@@ -37,13 +40,7 @@ function releaseSlot() {
  */
 export function resolveWorkerPath(): string {
   const candidates = [
-    (() => {
-      try {
-        return fileURLToPath(new URL("./worker-core.mjs", import.meta.url));
-      } catch {
-        return null;
-      }
-    })(),
+    typeof __dirname === "string" ? path.resolve(__dirname, "worker-core.mjs") : null,
     path.resolve(process.cwd(), "src/lib/resume-parser/worker-core.mjs"),
     path.resolve(process.cwd(), "apps/web/src/lib/resume-parser/worker-core.mjs"),
   ];
@@ -88,35 +85,45 @@ export async function parseResumeInWorker(
     return { status: "failed", reason: "worker_error", text: null, links: [], pageCount: null };
   }
 
-  await acquireSlot();
+  const acquired = await acquireSlot();
+  if (!acquired) {
+    return { status: "failed", reason: "worker_error", text: null, links: [], pageCount: null };
+  }
   try {
     return await new Promise<ResumeParseResult>((resolve) => {
       let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const done = (result: ResumeParseResult) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         resolve(result);
       };
 
-      const worker = new Worker(workerPath, {
-        // Strip every environment variable so untrusted input cannot exfiltrate server secrets.
-        env: {},
-        workerData: {
-          bytes: Uint8Array.from(bytes),
-          fileName,
-          limits,
-          ...(typeof options.testDelayMs === "number" ? { testDelayMs: options.testDelayMs } : {}),
-        },
-        resourceLimits: {
-          maxOldGenerationSizeMb: limits.workerMaxOldGenMb,
-          maxYoungGenerationSizeMb: 32,
-          codeRangeSizeMb: 32,
-          stackSizeMb: 4,
-        },
-      });
+      let worker: Worker;
+      try {
+        worker = new Worker(workerPath, {
+          // Strip every environment variable so untrusted input cannot exfiltrate server secrets.
+          env: {},
+          workerData: {
+            bytes: Uint8Array.from(bytes),
+            fileName,
+            limits,
+            ...(typeof options.testDelayMs === "number" ? { testDelayMs: options.testDelayMs } : {}),
+          },
+          resourceLimits: {
+            maxOldGenerationSizeMb: limits.workerMaxOldGenMb,
+            maxYoungGenerationSizeMb: 32,
+            codeRangeSizeMb: 32,
+            stackSizeMb: 4,
+          },
+        });
+      } catch {
+        done({ status: "failed", reason: "worker_error", text: null, links: [], pageCount: null });
+        return;
+      }
 
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         void worker.terminate();
         done({ status: "failed", reason: "timeout", text: null, links: [], pageCount: null });
       }, limits.timeoutMs);
