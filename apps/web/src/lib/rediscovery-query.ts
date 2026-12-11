@@ -8,14 +8,21 @@
  * the window. Visibility is enforced by `visibleJobIds`, `can`, and row-level security (#119).
  * Nothing here reads EEO data, and no numeric score leaves this module.
  */
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { applications, jobs, rediscoveryDismissals, stages } from "@pennyats/db";
 import type { SessionUser } from "./auth";
 import { db } from "./db";
 import { canSeeCandidate, visibleJobIds } from "./hiring";
 import { can } from "./permissions";
 import { RECOMMENDATION_LABELS, type Recommendation } from "./scorecards";
-import { rediscoveryEligibility, rediscoveryReadScope, rediscoveryUuidList as uuidList } from "./rediscovery-eligibility";
+import { likePattern } from "./search-query";
+import { isUuid } from "./validation";
+import {
+  rediscoveryEligibility,
+  rediscoveryPhoneScreenScope,
+  rediscoveryReadScope,
+  rediscoveryUuidList as uuidList,
+} from "./rediscovery-eligibility";
 import {
   DEFAULT_WINDOW_MONTHS,
   buildReasons,
@@ -37,6 +44,8 @@ export type RediscoveryFilters = {
   silverMedalistsOnly?: boolean;
   source?: string;
   tag?: string;
+  /** Substring match on candidate location. */
+  location?: string;
   /** Look-back window in months, 1 to 120. */
   windowMonths?: number;
 };
@@ -55,14 +64,17 @@ export type RediscoveryCandidate = {
   reasons: Reason[];
 };
 
-// Checkpoint only. Switch matching and ranking to #250's shared indexed vector before shipping.
-const searchVector = sql`to_tsvector('english', coalesce(c.resume_text, '') || ' ' || coalesce(array_to_string(c.tags, ' '), ''))`;
-
 const textArray = (items: readonly string[]) => sql`array[${sql.join(items.map((t) => sql`${t}`), sql`, `)}]::text[]`;
 
 function clampWindow(months: number | undefined): number {
   if (!months || !Number.isFinite(months)) return DEFAULT_WINDOW_MONTHS;
   return Math.min(120, Math.max(1, Math.floor(months)));
+}
+
+function phoneScreenVisibility(jobIds: readonly string[] | null): SQL {
+  if (jobIds === null) return sql`true`;
+  if (jobIds.length === 0) return sql`false`;
+  return sql`ana.job_id in (${uuidList(jobIds)})`;
 }
 
 type MatchRow = {
@@ -71,14 +83,111 @@ type MatchRow = {
   email: string | null;
   source: string | null;
   tags: string[];
-  /** Job terms found in the candidate's text. */
+  /** Job terms found in the candidate's text and permitted notes. */
   matched: string[] | null;
   rank: number;
 };
-type SnippetRow = { id: string; snippet: string | null };
+type SnippetRow = {
+  id: string;
+  resume_snippet: string | null;
+  note_snippet: string | null;
+  phone_screen_snippet: string | null;
+};
 
 /** How many full-text matches to re-order before cutting to a page. */
 const POOL_SIZE = 300;
+
+/**
+ * Builds the ranked candidate-pool SQL using #250's stored GIN-indexed `search_vector` columns
+ * (`candidates`, `notes`, and `application_notes`). Exported for SQL/plan tests.
+ */
+export function buildRediscoveryPoolQuery(opts: {
+  jobId: string;
+  query: string;
+  terms: readonly string[];
+  visible: readonly string[] | null;
+  since: Date;
+  filters: RediscoveryFilters;
+  canReadNotes: boolean;
+  phoneScreenJobs: readonly string[] | null;
+}): SQL {
+  const { jobId, query, terms, visible, since, filters, canReadNotes, phoneScreenJobs } = opts;
+  const canReadPhoneScreens = phoneScreenJobs === null || phoneScreenJobs.length > 0;
+  const psVisible = phoneScreenVisibility(phoneScreenJobs);
+
+  return sql`
+    with matched_ids as (
+      select c.id
+      from candidates c
+      where c.search_vector @@ websearch_to_tsquery('simple', ${query})
+      ${canReadNotes ? sql`
+        union
+        select n.candidate_id as id
+        from notes n
+        where n.search_vector @@ websearch_to_tsquery('simple', ${query})
+      ` : sql``}
+      ${canReadPhoneScreens ? sql`
+        union
+        select ana.candidate_id as id
+        from application_notes an
+        join applications ana on ana.id = an.application_id
+        where an.search_vector @@ websearch_to_tsquery('simple', ${query})
+          and ana.job_id <> ${jobId}
+          and ${psVisible}
+      ` : sql``}
+    )
+    select c.id, c.full_name, c.email, c.source, c.tags,
+      array(
+        select t from unnest(${textArray(terms)}) t
+        where c.search_vector @@ phraseto_tsquery('simple', t)
+          ${canReadNotes ? sql`
+            or exists (
+              select 1 from notes n
+              where n.candidate_id = c.id and n.search_vector @@ phraseto_tsquery('simple', t)
+            )
+          ` : sql``}
+          ${canReadPhoneScreens ? sql`
+            or exists (
+              select 1 from application_notes an
+              join applications ana on ana.id = an.application_id
+              where ana.candidate_id = c.id
+                and ana.job_id <> ${jobId}
+                and ${psVisible}
+                and an.search_vector @@ phraseto_tsquery('simple', t)
+            )
+          ` : sql``}
+      ) as matched,
+      (
+        ts_rank_cd(c.search_vector, websearch_to_tsquery('simple', ${query}))
+        ${canReadNotes ? sql`
+          + coalesce((
+            select max(ts_rank_cd(n.search_vector, websearch_to_tsquery('simple', ${query})))
+            from notes n
+            where n.candidate_id = c.id and n.search_vector @@ websearch_to_tsquery('simple', ${query})
+          ), 0)
+        ` : sql``}
+        ${canReadPhoneScreens ? sql`
+          + coalesce((
+            select max(ts_rank_cd(an.search_vector, websearch_to_tsquery('simple', ${query})))
+            from application_notes an
+            join applications ana on ana.id = an.application_id
+            where ana.candidate_id = c.id
+              and ana.job_id <> ${jobId}
+              and ${psVisible}
+              and an.search_vector @@ websearch_to_tsquery('simple', ${query})
+          ), 0)
+        ` : sql``}
+      ) as rank
+    from matched_ids m
+    join candidates c on c.id = m.id
+    where ${rediscoveryEligibility({ jobId, visible, since, priorJobId: filters.priorJobId, stage: filters.stage })}
+      ${filters.source ? sql`and lower(c.source) = ${filters.source.toLowerCase()}` : sql``}
+      ${filters.tag ? sql`and exists (select 1 from unnest(c.tags) t(v) where lower(t.v) = ${filters.tag.toLowerCase()})` : sql``}
+      ${filters.location ? sql`and c.location ilike ${likePattern(filters.location)}` : sql``}
+    order by rank desc, c.id
+    limit ${POOL_SIZE}
+  `;
+}
 
 export async function findRediscoveryCandidates(opts: {
   user: SessionUser;
@@ -91,8 +200,12 @@ export async function findRediscoveryCandidates(opts: {
   const { user, job } = opts;
   const filters = opts.filters ?? {};
   const now = opts.now ?? new Date();
-  const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 25)), MAX_REDISCOVERY_LIMIT);
-  const offset = Math.max(0, Math.floor(opts.offset ?? 0));
+  if (!isUuid(job.id)) return [];
+  if (filters.priorJobId && !isUuid(filters.priorJobId)) return [];
+  const rawLimit = opts.limit !== undefined && Number.isFinite(opts.limit) ? opts.limit : 25;
+  const rawOffset = opts.offset !== undefined && Number.isFinite(opts.offset) ? opts.offset : 0;
+  const limit = Math.min(Math.max(1, Math.floor(rawLimit)), MAX_REDISCOVERY_LIMIT);
+  const offset = Math.max(0, Math.floor(rawOffset));
 
   const terms = jobTerms(job);
   const query = toWebSearchQuery(terms);
@@ -101,21 +214,24 @@ export async function findRediscoveryCandidates(opts: {
   const visible = rediscoveryReadScope(user, job.id, await visibleJobIds(user));
   if (visible === false || visible?.length === 0) return [];
 
+  const canReadNotes = can(user, "notes.view");
+  const phoneScreenJobs = rediscoveryPhoneScreenScope(user, visible);
+  const canReadPhoneScreens = phoneScreenJobs === null || phoneScreenJobs.length > 0;
+  const psVisible = phoneScreenVisibility(phoneScreenJobs);
+
   const months = clampWindow(filters.windowMonths);
   const since = new Date(now.getTime() - months * 30 * 24 * 60 * 60 * 1000);
 
-  const pool = await db().execute<MatchRow>(sql`
-    select c.id, c.full_name, c.email, c.source, c.tags,
-      array(select t from unnest(${textArray(terms)}) t where ${searchVector} @@ phraseto_tsquery('english', t)) as matched,
-      ts_rank_cd(${searchVector}, websearch_to_tsquery('english', ${query})) as rank
-    from candidates c
-    where ${searchVector} @@ websearch_to_tsquery('english', ${query})
-      and ${rediscoveryEligibility({ jobId: job.id, visible, since, priorJobId: filters.priorJobId, stage: filters.stage })}
-      ${filters.source ? sql`and lower(c.source) = ${filters.source.toLowerCase()}` : sql``}
-      ${filters.tag ? sql`and exists (select 1 from unnest(c.tags) t(v) where lower(t.v) = ${filters.tag.toLowerCase()})` : sql``}
-    order by rank desc, c.id
-    limit ${POOL_SIZE}
-  `);
+  const pool = await db().execute<MatchRow>(buildRediscoveryPoolQuery({
+    jobId: job.id,
+    query,
+    terms,
+    visible,
+    since,
+    filters,
+    canReadNotes,
+    phoneScreenJobs,
+  }));
   if (pool.length === 0) return [];
 
   const titleTerms = new Set(jobTerms({ title: job.title }));
@@ -128,32 +244,65 @@ export async function findRediscoveryCandidates(opts: {
   let prior: Map<string, PriorRow[]>;
   let page: typeof ordered;
   if (filters.silverMedalistsOnly) {
-    prior = await loadPriorApplications(user, ordered.map((r) => r.id), job.id, visible);
+    prior = await loadPriorApplications(user, ordered.map((r) => r.id), job.id, visible, {
+      since,
+      priorJobId: filters.priorJobId,
+    });
     ordered = ordered.filter((r) => (prior.get(r.id) ?? []).some((a) => isSilverMedalist(a.app)));
     page = ordered.slice(offset, offset + limit);
   } else {
     page = ordered.slice(offset, offset + limit);
-    prior = await loadPriorApplications(user, page.map((r) => r.id), job.id, visible);
+    prior = await loadPriorApplications(user, page.map((r) => r.id), job.id, visible, {
+      since,
+      priorJobId: filters.priorJobId,
+    });
   }
   if (page.length === 0) return [];
 
-  // Snippets only for the rows we are going to show.
+  // Snippets only for the rows we are going to show, limited to fields the viewer may read.
   const snippets = await db().execute<SnippetRow>(sql`
     select c.id,
-      ts_headline('english', coalesce(c.resume_text, ''), websearch_to_tsquery('english', ${query}),
-        'MaxFragments=2, MinWords=6, MaxWords=16, StartSel="", StopSel=""') as snippet
+      case
+        when to_tsvector('simple', coalesce(c.resume_text, '')) @@ websearch_to_tsquery('simple', ${query})
+        then ts_headline('simple', coalesce(c.resume_text, ''), websearch_to_tsquery('simple', ${query}),
+          'MaxFragments=2, MinWords=6, MaxWords=16, StartSel="", StopSel=""')
+        else null
+      end as resume_snippet,
+      ${canReadNotes ? sql`(
+        select ts_headline('simple', n.body, websearch_to_tsquery('simple', ${query}),
+          'MaxFragments=1, MinWords=6, MaxWords=16, StartSel="", StopSel=""')
+        from notes n
+        where n.candidate_id = c.id and n.search_vector @@ websearch_to_tsquery('simple', ${query})
+        order by ts_rank_cd(n.search_vector, websearch_to_tsquery('simple', ${query})) desc, n.id
+        limit 1
+      )` : sql`null::text`} as note_snippet,
+      ${canReadPhoneScreens ? sql`(
+        select ts_headline('simple', an.body, websearch_to_tsquery('simple', ${query}),
+          'MaxFragments=1, MinWords=6, MaxWords=16, StartSel="", StopSel=""')
+        from application_notes an
+        join applications ana on ana.id = an.application_id
+        where ana.candidate_id = c.id
+          and ana.job_id <> ${job.id}
+          and ${psVisible}
+          and an.search_vector @@ websearch_to_tsquery('simple', ${query})
+        order by ts_rank_cd(an.search_vector, websearch_to_tsquery('simple', ${query})) desc, an.id
+        limit 1
+      )` : sql`null::text`} as phone_screen_snippet
     from candidates c
     where c.id in (${uuidList(page.map((r) => r.id))})
   `);
-  const snippetById = new Map(snippets.map((d) => [d.id, d.snippet]));
+  const clean = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
+  const snippetsById = new Map(snippets.map((d) => [
+    d.id,
+    [d.resume_snippet, d.note_snippet, d.phone_screen_snippet].map(clean).filter(Boolean).slice(0, 2),
+  ]));
   const termSet = new Set(terms);
 
   return page.map((m) => {
     const apps = prior.get(m.id) ?? [];
-    const snippet = (snippetById.get(m.id) ?? "").replace(/\s+/g, " ").trim();
     const reasons = buildReasons(
       {
-        snippets: snippet ? [snippet] : [],
+        snippets: snippetsById.get(m.id) ?? [],
         matchedTerms: m.matched,
         priorApplications: apps.map((a) => a.app),
         sharedTags: (m.tags ?? []).filter((t) => termSet.has(t.toLowerCase())),
@@ -185,6 +334,7 @@ async function loadPriorApplications(
   candidateIds: string[],
   thisJobId: string,
   visible: readonly string[] | null,
+  scope: { since?: Date; priorJobId?: string } = {},
 ): Promise<Map<string, PriorRow[]>> {
   const rows = await db()
     .select({
@@ -205,6 +355,8 @@ async function loadPriorApplications(
         inArray(applications.candidateId, candidateIds),
         ne(applications.jobId, thisJobId),
         visible === null ? undefined : inArray(applications.jobId, visible),
+        scope.priorJobId ? eq(applications.jobId, scope.priorJobId) : undefined,
+        scope.since ? sql`${applications.appliedAt} >= ${scope.since.toISOString()}::timestamptz` : undefined,
       ),
     )
     .orderBy(desc(applications.appliedAt), applications.id);
@@ -242,6 +394,7 @@ async function loadPriorApplications(
 }
 
 async function canChangeDismissal(user: SessionUser, jobId: string, candidateId: string): Promise<boolean> {
+  if (!isUuid(jobId) || !isUuid(candidateId)) return false;
   if (!can(user, "applications.move", { jobId })) return false;
   const visible = await visibleJobIds(user);
   if (rediscoveryReadScope(user, jobId, visible) === false) return false;

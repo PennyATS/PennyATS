@@ -4,14 +4,15 @@
  * database and removes them afterward.
  */
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
-import { applications, candidates, jobs, scorecards, stages } from "@pennyats/db";
+import { eq, inArray, sql } from "drizzle-orm";
+import { applicationNotes, applications, candidateEeoResponses, candidates, jobs, notes, scorecards, stages } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 import type { SessionUser } from "../../src/lib/auth";
 import { withActor } from "../../src/lib/db-context";
 import { permissionsForRole } from "../../src/lib/permissions";
-import { dismissCandidate, findRediscoveryCandidates, undismissCandidate } from "../../src/lib/rediscovery-query";
+import { buildRediscoveryPoolQuery, dismissCandidate, findRediscoveryCandidates, undismissCandidate } from "../../src/lib/rediscovery-query";
+import { jobTerms, toWebSearchQuery } from "../../src/lib/rediscovery";
 
 test.describe.configure({ mode: "serial" });
 
@@ -74,11 +75,22 @@ test.beforeAll(async () => {
 
   const skills = `${TOKEN} wrangler`;
   // The silver medalist: got to an interview, then the position was filled. Has a scorecard.
-  const a = await candidate("silver", skills);
+  const a = await candidate("silver", skills, { location: "Portland, OR" });
   const silverApp = await apply(a, priorJob, { status: "rejected", stageId: interview.id, rejectionReason: "Position filled" });
   await db.insert(scorecards).values({ applicationId: silverApp, authorId: admin.id, stageName: "Technical interview", recommendation: "strong_yes" });
   // Earlier-stage rejection for a skills gap: shown, but not a silver medalist.
-  await apply(await candidate("screened", skills), priorJob, { status: "rejected", stageId: applied.id, rejectionReason: "Technical skills gap" });
+  await apply(await candidate("screened", skills, { location: "Denver, CO" }), priorJob, { status: "rejected", stageId: applied.id, rejectionReason: "Technical skills gap" });
+  // Matches only via a candidate note or phone screen note (#97 permissions).
+  const noteCandidate = await candidate("noteOnly", "generalist operations background");
+  await apply(noteCandidate, priorJob, { stageId: applied.id });
+  await db.insert(notes).values({ candidateId: noteCandidate, authorId: admin.id, body: `Strong ${TOKEN} work in prior role.` });
+  const phoneCandidate = await candidate("phoneOnly", "generalist operations background");
+  const phoneApp = await apply(phoneCandidate, priorJob, { stageId: applied.id });
+  await db.insert(applicationNotes).values({ applicationId: phoneApp, authorId: admin.id, kind: "phone_screen", body: `Discussed ${TOKEN} architecture on screen.` });
+  // Matches only in EEO self-identification: must never be read or returned.
+  const eeoCandidate = await candidate("eeoOnly", "pastry chef and baker");
+  await apply(eeoCandidate, priorJob, { stageId: applied.id });
+  await db.insert(candidateEeoResponses).values({ candidateId: eeoCandidate, gender: TOKEN });
   // Left out for different reasons:
   await apply(await candidate("hired", skills), priorJob, { status: "rejected", stageId: applied.id });
   const confidential = (await mkJob("Hired Elsewhere", "x", true)).id;
@@ -105,9 +117,50 @@ test("suggests past applicants who match, and leaves out the people it should", 
   const found = (await suggestions(viewer([...viewPermissions, "scorecards.view_all"]))).map((r) => r.candidateId);
   expect(found).toContain(ids.silver);
   expect(found).toContain(ids.screened);
-  for (const left of ["hired", "onjob", "dismissed", "old", "nomatch", "noprior", "noConsent", "purged", "hiddenprior"]) {
+  for (const left of ["hired", "onjob", "dismissed", "old", "nomatch", "noprior", "noConsent", "purged", "hiddenprior", "eeoOnly", "noteOnly", "phoneOnly"]) {
     expect(found, left).not.toContain(ids[left]);
   }
+});
+
+test("notes and phone screens contribute only when the viewer holds the matching permission", async () => {
+  const withNotes = await suggestions(viewer([...viewPermissions, "notes.view"]));
+  const noteRow = withNotes.find((r) => r.candidateId === ids.noteOnly);
+  expect(noteRow).toBeTruthy();
+  expect(noteRow!.reasons.some((r) => r.text.includes(TOKEN))).toBe(true);
+  expect(withNotes.some((r) => r.candidateId === ids.phoneOnly)).toBe(false);
+
+  const withPhone = await suggestions(viewer([...viewPermissions, "notes.phone_screen.read"]));
+  const phoneRow = withPhone.find((r) => r.candidateId === ids.phoneOnly);
+  expect(phoneRow).toBeTruthy();
+  expect(phoneRow!.reasons.some((r) => r.text.includes(TOKEN))).toBe(true);
+  expect(withPhone.some((r) => r.candidateId === ids.noteOnly)).toBe(false);
+
+  const adminRows = await suggestions(admin);
+  expect(adminRows.some((r) => r.candidateId === ids.eeoOnly)).toBe(false);
+});
+
+test("filters by location", async () => {
+  const portland = await suggestions(admin, { location: "portland" });
+  expect(portland.map((r) => r.candidateId)).toEqual([ids.silver]);
+});
+
+test("EXPLAIN uses the shared GIN search_vector index", async () => {
+  const terms = jobTerms(targetJob);
+  const query = toWebSearchQuery(terms);
+  const planRows = await db.execute<{ "QUERY PLAN": unknown }>(sql`
+    explain (format text) ${buildRediscoveryPoolQuery({
+      jobId: targetJob.id,
+      query,
+      terms,
+      visible: null,
+      since: new Date(Date.now() - 24 * 30 * 24 * 60 * 60 * 1000),
+      filters: {},
+      canReadNotes: false,
+      phoneScreenJobs: [],
+    })}
+  `);
+  const plan = planRows.map((r) => String(r["QUERY PLAN"])).join("\n");
+  expect(plan).toContain("candidates_search_vector_idx");
 });
 
 test("marks silver medalists and can filter to them", async () => {

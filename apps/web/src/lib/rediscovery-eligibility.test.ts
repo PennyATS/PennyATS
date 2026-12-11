@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { rediscoveryEligibility, rediscoveryReadScope } from "./rediscovery-eligibility";
+import { rediscoveryEligibility, rediscoveryPhoneScreenScope, rediscoveryReadScope } from "./rediscovery-eligibility";
+import { buildRediscoveryPoolQuery } from "./rediscovery-query";
 import type { Actor } from "./permissions";
 
 const target = "041e9c63-ea52-47f7-8b22-b5313952ba53";
@@ -48,4 +49,50 @@ test("an empty job scope denies eligibility and stage text is bound as data", ()
   assert.ok(query.params.includes(stage.toLowerCase()));
   assert.ok(query.params.includes(prior));
   assert.ok(!query.sql.includes(stage));
+});
+
+test("phone screen scope respects workspace-wide and per-job permissions", () => {
+  const wide: Actor = { role: "custom", permissions: ["notes.phone_screen.read"] };
+  assert.equal(rediscoveryPhoneScreenScope(wide, null), null);
+  assert.deepEqual(rediscoveryPhoneScreenScope(wide, [target, prior]), [target, prior]);
+
+  const scoped: Actor = {
+    role: "custom",
+    permissions: [],
+    jobPermissions: { [prior]: ["notes.phone_screen.read"], [hidden]: ["notes.phone_screen.read"] },
+  };
+  assert.deepEqual(rediscoveryPhoneScreenScope(scoped, [target, prior]), [prior]);
+  assert.deepEqual(rediscoveryPhoneScreenScope({ role: "custom", permissions: [] }, [target, prior]), []);
+});
+
+test("pool query reuses stored search_vector columns, gates notes by permission, and never reads EEO", () => {
+  const withoutNotes = dialect.sqlToQuery(buildRediscoveryPoolQuery({
+    jobId: target,
+    query: '"postgres" or "typescript"',
+    terms: ["postgres", "typescript"],
+    visible: [prior],
+    since,
+    filters: { location: "Austin" },
+    canReadNotes: false,
+    phoneScreenJobs: [],
+  }));
+  assert.match(withoutNotes.sql, /c\.search_vector @@ websearch_to_tsquery\('simple'/);
+  assert.doesNotMatch(withoutNotes.sql, /from notes n/);
+  assert.doesNotMatch(withoutNotes.sql, /from application_notes an/);
+  assert.doesNotMatch(withoutNotes.sql, /candidate_eeo_responses|eeo/i);
+  assert.ok(withoutNotes.params.includes("%Austin%"));
+
+  const withNotes = dialect.sqlToQuery(buildRediscoveryPoolQuery({
+    jobId: target,
+    query: '"postgres"',
+    terms: ["postgres"],
+    visible: [prior],
+    since,
+    filters: {},
+    canReadNotes: true,
+    phoneScreenJobs: [prior],
+  }));
+  assert.match(withNotes.sql, /from notes n\s+where n\.search_vector @@ websearch_to_tsquery\('simple'/);
+  assert.match(withNotes.sql, /from application_notes an\s+join applications ana on ana\.id = an\.application_id\s+where an\.search_vector @@ websearch_to_tsquery\('simple'/);
+  assert.doesNotMatch(withNotes.sql, /candidate_eeo_responses|eeo/i);
 });

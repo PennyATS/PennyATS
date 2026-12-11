@@ -10,6 +10,16 @@ export function rediscoveryReadScope(user: Actor, jobId: string, visible: readon
     .filter((id) => can(user, "applications.view", { jobId: id }));
 }
 
+/** Jobs on which the viewer may read phone screen notes (#97), intersected with their visible scope. */
+export function rediscoveryPhoneScreenScope(
+  user: Actor,
+  visible: readonly string[] | null,
+): readonly string[] | null {
+  if (can(user, "notes.phone_screen.read")) return visible;
+  const candidateJobs = visible ?? Object.keys(user.jobPermissions ?? {});
+  return candidateJobs.filter((id) => can(user, "notes.phone_screen.read", { jobId: id }));
+}
+
 export const rediscoveryUuidList = (ids: readonly string[]) =>
   sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
 
