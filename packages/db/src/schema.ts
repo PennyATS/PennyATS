@@ -204,6 +204,15 @@ export const googleCalendarConnections = pgTable("google_calendar_connections", 
 
 /* ---------- Jobs and pipeline ---------- */
 
+export type ApplicationQuestion = {
+  id: string;
+  type: "short_text" | "long_text" | "yes_no" | "single_select" | "multi_select" | "file";
+  label: string;
+  help_text: string;
+  required: boolean;
+  options: string[];
+};
+
 export const jobs = pgTable(
   "jobs",
   {
@@ -237,6 +246,7 @@ export const jobs = pgTable(
     /** Hidden from the public careers page even while open. */
     confidential: boolean("confidential").notNull().default(false),
     internalNotes: text("internal_notes"),
+    applicationQuestions: jsonb("application_questions").$type<ApplicationQuestion[]>().notNull().default([]),
     /** What interviewers rate on this job's scorecards, 1 to 4 each. */
     scorecardAttributes: text("scorecard_attributes")
       .array()
@@ -1129,3 +1139,16 @@ export const onboardingEvents = pgTable(
     check("onboarding_events_actor_type_check", sql`${t.actorType} in ('user', 'new_hire', 'external', 'api_key', 'agent', 'system')`),
   ],
 );
+
+/** Immutable submitted question snapshots; application deletion cascades from the candidate. */
+export const applicationAnswers = pgTable("application_answers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  applicationId: uuid("application_id").notNull().references(() => applications.id, { onDelete: "cascade" }),
+  position: integer("position").notNull().default(0),
+  question: jsonb("question").$type<ApplicationQuestion>().notNull(),
+  values: text("values").array().notNull().default([]),
+  fileKey: text("file_key"),
+  fileName: text("file_name"),
+  fileScanStatus: text("file_scan_status"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("application_answers_application_idx").on(t.applicationId)]);

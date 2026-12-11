@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import {
   activity,
   applicationNotes,
+  applicationAnswers,
   applications,
   candidates,
   interviewInterviewers,
@@ -61,6 +62,7 @@ export async function exportWorkspace(db: Db, now: Date = new Date()): Promise<E
       db.select().from(notes),
     ]);
 
+  const answers = await db.select().from(applicationAnswers).orderBy(asc(applicationAnswers.createdAt), asc(applicationAnswers.id));
   const emailOf = new Map(userRows.map((u) => [u.id, u.email.toLowerCase()]));
   const referenced = new Set<string>();
   const email = (id: string | null): string | null => {
@@ -103,6 +105,7 @@ export async function exportWorkspace(db: Db, now: Date = new Date()): Promise<E
       confidential: j.confidential,
       internal_notes: j.internalNotes,
       scorecard_attributes: j.scorecardAttributes,
+      application_questions: j.applicationQuestions,
       hiring_manager_email: email(j.hiringManagerId),
       recruiter_email: email(j.recruiterId),
       hiring_team_emails: emails((teamByJob.get(j.id) ?? []).map((t) => t.userId)),
@@ -144,6 +147,9 @@ export async function exportWorkspace(db: Db, now: Date = new Date()): Promise<E
       events: (eventsByApp.get(a.id) ?? [])
         .map((e) => ({ type: e.type, at: iso(e.createdAt), actor_email: email(e.actorId), data: e.data }))
         .sort((x, y) => x.at.localeCompare(y.at) || x.type.localeCompare(y.type) || JSON.stringify(x.data).localeCompare(JSON.stringify(y.data)) || (x.actor_email ?? "").localeCompare(y.actor_email ?? "")),
+      answers: answers.filter((r) => r.applicationId === a.id)
+        .sort((x, y) => x.position - y.position || iso(x.createdAt).localeCompare(iso(y.createdAt)) || x.question.id.localeCompare(y.question.id))
+        .map((r) => ({ question: r.question, values: r.values, file_name: r.fileName, created_at: iso(r.createdAt) })),
       notes: (notesByApp.get(a.id) ?? []).map((n) => ({
         kind: n.kind,
         body: n.body,

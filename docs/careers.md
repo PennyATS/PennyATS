@@ -180,3 +180,13 @@ The public careers layout is mobile-first: full-width job cards, 16px inputs (so
 5. Confirm the apply form posts successfully, with a resume near the size limit.
 6. After a few test applies, confirm **Reports → Careers apply funnel** shows views, starts, and submits.
 7. Spot-check the apply form on a phone and with a keyboard (Tab order, skip link, error focus).
+
+## Custom application questions
+
+In **Jobs > Edit job > Application questions**, add short text, long text, yes/no, single-select, multi-select or file questions. Set the label, help text, required flag and order. Copying from an accessible job replaces the current definitions; review them before publishing. Submitted answers keep a snapshot, so editing or removing a question does not rewrite history.
+
+The server validates required questions and allowed choices. Short answers allow 500 characters, long answers 10,000; jobs allow 20 questions. File answers use the resume extension/content validation, scanner and encrypted private storage. All uploaded files together, including the resume, are limited to 5 MB (the demo has its smaller upload limit). Rejected or unused files are removed. Downloads require access to the answer's application/job and use attachment/no-sniff headers.
+
+Answers appear under each application on the candidate profile, in candidate privacy exports, and in application/candidate detail reads through REST and MCP. Workspace format 1.2 includes question definitions and answer snapshots; file bytes are backed up separately, like resumes. Deleting a candidate cascades to answer rows and removes referenced files; merging candidates preserves both answer sets. Storage garbage collection retains referenced attachments.
+
+Questions never rank or reject applicants. No AI key or SMTP setup is needed. Do not use these recruiter-visible questions for voluntary demographic collection; use the separate EEO survey.

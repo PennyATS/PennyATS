@@ -81,6 +81,7 @@ export default async function CareerJobPage({ params, searchParams }: {
           notice={{ text: privacy.noticeText, url: privacy.noticeUrl, requireConsent: privacy.requireConsent }}
           maxResume={resumeSizeLabel()}
           jobId={job.id}
+          questions={job.applicationQuestions}
           source={sourceFromParams(await searchParams)}
           eeoEnabled={process.env.EEO_COLLECTION_ENABLED === "true"}
         />

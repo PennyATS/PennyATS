@@ -138,6 +138,94 @@
         ],
         "additionalProperties": false
       }
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "short_text",
+                  "long_text",
+                  "yes_no",
+                  "single_select",
+                  "multi_select",
+                  "file"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "help_text": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "options": {
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "label",
+              "help_text",
+              "required",
+              "options"
+            ],
+            "additionalProperties": false
+          },
+          "values": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            }
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "question",
+          "values",
+          "file_name",
+          "created_at"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -153,5 +241,5 @@
     "notes"
   ],
   "additionalProperties": false,
-  "x-pennyats-schema-version": "1.1.0"
+  "x-pennyats-schema-version": "1.2.0"
 }

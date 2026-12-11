@@ -4,6 +4,9 @@ import { useActionState, useEffect, useId, useRef } from "react";
 import { Field, SubmitButton, type FormAction } from "@/components/form";
 import { EEO_GENDERS, EEO_RACE_ETHNICITIES } from "@/lib/eeo";
 
+import type { ApplicationQuestion } from "@pennyats/db";
+import { ApplicationQuestionFields } from "@/components/application-question-fields";
+
 type Notice = { text: string | null; url: string | null; requireConsent: boolean };
 
 export function ApplyForm({
@@ -13,6 +16,7 @@ export function ApplyForm({
   jobId,
   source,
   eeoEnabled,
+  questions,
 }: {
   action: FormAction;
   notice: Notice;
@@ -20,6 +24,7 @@ export function ApplyForm({
   jobId: string;
   source: string | null;
   eeoEnabled: boolean;
+  questions: ApplicationQuestion[];
 }) {
   const [state, formAction] = useActionState(action, undefined);
   const started = useRef(false);
@@ -86,6 +91,8 @@ export function ApplyForm({
         <Field label="LinkedIn URL" name="linkedinUrl" type="url" placeholder="https://www.linkedin.com/in/..." />
         <Field label="Location" name="location" autoComplete="address-level2" />
       </fieldset>
+
+      <ApplicationQuestionFields questions={questions} errors={state?.fieldErrors} maxSizeLabel={maxResume} />
 
       {eeoEnabled && (
         <fieldset className="space-y-3 border-0 p-0">

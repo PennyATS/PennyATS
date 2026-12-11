@@ -6,6 +6,7 @@
 import {
   activity,
   applicationNotes,
+  applicationAnswers,
   applications,
   candidates,
   interviewInterviewers,
@@ -25,6 +26,16 @@ const f = (field: string) => ({ field });
 const x = (excluded: string) => ({ excluded });
 
 export const COVERAGE: Coverage[] = [
+  { table: applicationAnswers, name: "application_answers", columns: {
+    id: x("Answers are nested in their application; import creates new row ids."),
+    application_id: f("(nested in applications[])"),
+    position: x("Preserved by array order in applications[].answers."),
+    question: f("applications[].answers[].question"),
+    values: f("applications[].answers[].values"), file_name: f("applications[].answers[].file_name"),
+    created_at: f("applications[].answers[].created_at"),
+    file_key: x("Private instance storage key; file bytes are outside the portable format, like resumes."),
+    file_scan_status: x("Instance-local scanner verdict; never trust an imported verdict."),
+  } },
   {
     table: users,
     name: "users",
@@ -76,6 +87,7 @@ export const COVERAGE: Coverage[] = [
       confidential: f("jobs[].confidential"),
       internal_notes: f("jobs[].internal_notes"),
       scorecard_attributes: f("jobs[].scorecard_attributes"),
+      application_questions: f("jobs[].application_questions"),
       created_by: f("jobs[].created_by_email"),
       created_at: f("jobs[].created_at"),
       updated_at: f("jobs[].updated_at"),

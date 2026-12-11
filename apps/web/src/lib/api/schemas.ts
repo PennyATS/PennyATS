@@ -1,3 +1,4 @@
+import { ApplicationQuestion, ApplicationAnswer } from "@pennyats/schema";
 /**
  * Request and response schemas for the public API. The route table (routes.ts) points at
  * these, the handlers validate with them, and `pnpm api:spec` turns them into the OpenAPI
@@ -91,6 +92,7 @@ export const Job = named(
     confidential: z.boolean(),
     hiring_manager_id: Id.nullable(),
     recruiter_id: Id.nullable(),
+    application_questions: z.array(ApplicationQuestion),
     stages: z.array(Stage),
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -141,6 +143,7 @@ export const Application = named(
     rejection_reason: z.string().nullable(),
     applied_at: Timestamp,
     stage_changed_at: Timestamp,
+    answers: z.array(ApplicationAnswer.extend({ id: Id, has_file: z.boolean() })).optional().describe("Submitted answers on application detail and candidate detail reads."),
   }),
   "One candidate's application to one job.",
 );
