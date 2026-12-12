@@ -1,7 +1,8 @@
 import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { applications, candidates, emails, emailTemplates, interviewInterviewers, interviews, jobs, jobTeam, notifications, roles, settings, stages, users } from "@pennyats/db";
+import { applications, candidates, emails, emailTemplates, interviewInterviewers, interviews, jobs, jobTeam, notifications, roles, settings, stages, users, webhooks } from "@pennyats/db";
 import { BRAND } from "./brand";
 import { mergeTags, normalizeTag } from "./candidate-review";
+import { isDemoMode } from "./demo";
 import { emailDocument, mergeValues, renderEmailHtml, renderEmailTemplate, templateHtml } from "./email-templates";
 import { notify } from "./notifications";
 import { normalizePreferences } from "./personal-settings";
@@ -9,6 +10,7 @@ import { can, jobPermissionsFrom } from "./permissions";
 import { effectivePermissions } from "./role-rules";
 import { sendSmtp, smtpConfigured, type OutboundMessage } from "./smtp";
 import { isEmail } from "./validation";
+import { openWebhookSecret, signWebhook } from "./webhooks";
 import type { WorkflowAction } from "./workflow-definition";
 import type { WorkflowTx } from "./workflow-events";
 import type { ActionContext, ActionResult } from "./workflow-worker";
@@ -440,4 +442,78 @@ export async function handleNotificationAction(
   action: Extract<WorkflowAction, { type: "notification" }>,
 ): Promise<ActionResult> {
   return sendWorkflowNotificationInTx(ctx, { recipient: action.recipient, actorId: null });
+}
+
+export type WebhookActionDeps = {
+  fetchImpl?: typeof fetch;
+  demoMode?: () => boolean;
+};
+
+/**
+ * Shared outgoing webhook action reusable by workflow automation (#351), bulk actions,
+ * and the command palette (#249). Sends an allowlisted IDs-only payload signed with
+ * `PennyATS-Signature`, a stable `PennyATS-Delivery` / `Idempotency-Key` equal to `ctx.key`,
+ * `redirect: "manual"`, and a 10s timeout. Single retry owner: the workflow worker.
+ */
+export async function sendWorkflowWebhookAction(
+  ctx: Pick<ActionContext, "tx" | "key" | "jobId" | "applicationId" | "candidateId" | "interviewId">,
+  action: Extract<WorkflowAction, { type: "webhook" }>,
+  deps: WebhookActionDeps = {},
+): Promise<ActionResult> {
+  const inDemo = deps.demoMode ?? isDemoMode;
+  if (inDemo()) return "skipped";
+
+  const [hook] = await ctx.tx
+    .select({
+      id: webhooks.id,
+      url: webhooks.url,
+      secretEncrypted: webhooks.secretEncrypted,
+      active: webhooks.active,
+    })
+    .from(webhooks)
+    .where(eq(webhooks.id, action.webhookId));
+  if (!hook || !hook.active) return "skipped";
+
+  const payload = {
+    id: ctx.key,
+    type: "workflow.action",
+    data: {
+      job_id: ctx.jobId,
+      application_id: ctx.applicationId,
+      candidate_id: ctx.candidateId,
+      interview_id: ctx.interviewId,
+    },
+  };
+  const body = JSON.stringify(payload);
+  const signature = signWebhook(openWebhookSecret(hook.secretEncrypted), body);
+  const doFetch = deps.fetchImpl ?? fetch;
+
+  try {
+    const res = await doFetch(hook.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "PennyATS-Signature": signature,
+        "PennyATS-Event": "workflow.action",
+        "PennyATS-Delivery": ctx.key,
+        "Idempotency-Key": ctx.key,
+      },
+      body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status >= 200 && res.status < 300) return "succeeded";
+    if (res.status === 408 || res.status === 429 || res.status >= 500) return "retry";
+    return "failed";
+  } catch {
+    return "retry";
+  }
+}
+
+/** Workflow action handler for `webhook` (#351). */
+export async function handleWebhookAction(
+  ctx: ActionContext,
+  action: Extract<WorkflowAction, { type: "webhook" }>,
+): Promise<ActionResult> {
+  return sendWorkflowWebhookAction(ctx, action);
 }

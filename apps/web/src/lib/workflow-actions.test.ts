@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 import { eq } from "drizzle-orm";
 import {
   applications,
@@ -16,13 +17,15 @@ import {
   roles,
   stages,
   users,
+  webhooks,
   workflowRules,
   workflowRuns,
   workflowSteps,
 } from "@pennyats/db";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "@pennyats/db";
-import { classifySmtpError, handleTagAction, sendWorkflowTemplateEmail } from "./workflow-actions";
+import { newWebhookSecret, sealWebhookSecret, verifyWebhook } from "./webhooks";
+import { classifySmtpError, handleTagAction, sendWorkflowTemplateEmail, sendWorkflowWebhookAction } from "./workflow-actions";
 import { publishWorkflowEvent } from "./workflow-events";
 import { workflowHandlers } from "./workflow-scheduler";
 import { drainWorkflows } from "./workflow-worker";
@@ -30,10 +33,11 @@ import { drainWorkflows } from "./workflow-worker";
 const appUrl = process.env.APP_DATABASE_URL;
 const adminUrl = process.env.DATABASE_URL;
 
-test("workflowHandlers registers tag, email, notification, and assign_interviewer action handlers", () => {
+test("workflowHandlers registers all five action handlers", () => {
   assert.equal(typeof workflowHandlers.tag, "function");
   assert.equal(typeof workflowHandlers.email, "function");
   assert.equal(typeof workflowHandlers.notification, "function");
+  assert.equal(typeof workflowHandlers.webhook, "function");
   assert.equal(typeof workflowHandlers.assign_interviewer, "function");
 });
 
@@ -645,6 +649,173 @@ test(
       assert.equal(steps[1].status, "skipped");
     } finally {
       for (const id of ruleIds) await adminDb.delete(workflowRules).where(eq(workflowRules.id, id));
+      for (const id of jobIds) await adminDb.delete(jobs).where(eq(jobs.id, id));
+      for (const id of candIds) await adminDb.delete(candidates).where(eq(candidates.id, id));
+      for (const id of userIds) await adminDb.delete(users).where(eq(users.id, id));
+      await rlsSql.end();
+      await adminSql.end();
+    }
+  },
+);
+
+test(
+  "webhook action signs IDs-only payload with stable idempotency key, retries 503, and skips disabled endpoints",
+  { skip: !appUrl || !adminUrl ? "APP_DATABASE_URL and DATABASE_URL required" : false },
+  async () => {
+    process.env.AUTH_SECRET ||= "pennyats-test-secret-for-webhook-sealing";
+    const adminSql = postgres(adminUrl!, { max: 2, onnotice: () => {} });
+    const adminDb = drizzle(adminSql, { schema });
+
+    let currentSettings: { actorId: string | null; flags: string[] } = { actorId: null, flags: ["system"] };
+    const rlsSql = postgres(appUrl!, { max: 2, onnotice: () => {} });
+    const prime = (tx: postgres.TransactionSql, s: { actorId: string | null; flags: readonly string[] }) =>
+      tx`select set_config('pennyats.actor_id', ${s.actorId ?? ""}, true), set_config('pennyats.flags', ${s.flags.join(",")}, true)`;
+    const rlsClient = {
+      options: rlsSql.options,
+      unsafe(query: string, params?: unknown[]) {
+        const s = currentSettings;
+        const run = (values: boolean) =>
+          rlsSql.begin(async (tx) => {
+            await prime(tx, s);
+            const q = tx.unsafe(query, params as never[]);
+            return values ? await q.values() : await q;
+          });
+        return {
+          then<T1, T2>(resolve: (v: unknown) => T1, reject?: (e: unknown) => T2) {
+            return run(false).then(resolve, reject);
+          },
+          values: () => run(true),
+        };
+      },
+      begin<T>(cb: (tx: postgres.TransactionSql) => Promise<T>) {
+        const s = currentSettings;
+        return rlsSql.begin(async (tx) => {
+          await prime(tx, s);
+          return cb(tx);
+        });
+      },
+    };
+    const rlsDb = drizzle(rlsClient as unknown as postgres.Sql, { schema });
+
+    const received: { body: string; sig: string; delivery: string }[] = [];
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => { body += String(chunk); });
+      req.on("end", () => {
+        received.push({
+          body,
+          sig: String(req.headers["pennyats-signature"] ?? ""),
+          delivery: String(req.headers["pennyats-delivery"] ?? ""),
+        });
+        res.statusCode = received.length === 1 ? 503 : 200;
+        res.end("ok");
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address();
+    const url = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/hook`;
+
+    const ruleIds: string[] = [];
+    const hookIds: string[] = [];
+    const jobIds: string[] = [];
+    const candIds: string[] = [];
+    const userIds: string[] = [];
+
+    try {
+      const suffix = randomUUID().slice(0, 8);
+      const [adminRole] = await adminDb.select().from(roles).where(eq(roles.key, "admin")).limit(1);
+      assert.ok(adminRole);
+
+      const [adminUser] = await adminDb
+        .insert(users)
+        .values({ email: `wh-admin-${suffix}@example.com`, name: "WH Admin", roleId: adminRole.id, passwordHash: "x" })
+        .returning();
+      userIds.push(adminUser.id);
+
+      const secret = newWebhookSecret();
+      const [activeHook] = await adminDb
+        .insert(webhooks)
+        .values({ url, secretEncrypted: sealWebhookSecret(secret), events: [], active: true, createdBy: adminUser.id })
+        .returning();
+      hookIds.push(activeHook.id);
+
+      const [disabledHook] = await adminDb
+        .insert(webhooks)
+        .values({ url, secretEncrypted: sealWebhookSecret(secret), events: [], active: false, createdBy: adminUser.id })
+        .returning();
+      hookIds.push(disabledHook.id);
+
+      const [job] = await adminDb
+        .insert(jobs)
+        .values({ slug: `wh-job-${suffix}`, title: "WH Job", status: "open", confidential: false, createdBy: adminUser.id })
+        .returning();
+      jobIds.push(job.id);
+      const [stage] = await adminDb.insert(stages).values({ jobId: job.id, name: "Onsite", position: 1 }).returning();
+      const [cand] = await adminDb
+        .insert(candidates)
+        .values({ fullName: "Secret Candidate Name", email: `wh-cand-${suffix}@example.com` })
+        .returning();
+      candIds.push(cand.id);
+      const [app] = await adminDb
+        .insert(applications)
+        .values({ candidateId: cand.id, jobId: job.id, stageId: stage.id, status: "active" })
+        .returning();
+
+      currentSettings = {
+        actorId: adminUser.id,
+        flags: ["workflow_manage", "view_all_jobs", "view_confidential", "view_all_scorecards", "phone_screen_read"],
+      };
+      const [rule] = await rlsDb
+        .insert(workflowRules)
+        .values({
+          name: "Webhook Active + Disabled",
+          jobId: job.id,
+          enabled: true,
+          definition: {
+            trigger: "stage.entered",
+            conditions: { stage: stage.id },
+            actions: [
+              { type: "webhook", webhookId: activeHook.id },
+              { type: "webhook", webhookId: disabledHook.id },
+            ],
+          },
+        })
+        .returning();
+      ruleIds.push(rule.id);
+
+      const eventId = randomUUID();
+      await rlsDb.transaction(async (tx) => {
+        await publishWorkflowEvent(tx, { id: eventId, applicationId: app.id, triggers: [{ type: "stage.entered", stageId: stage.id }] });
+      });
+
+      const whHandlers = {
+        webhook: (ctx: Parameters<typeof sendWorkflowWebhookAction>[0], action: Parameters<typeof sendWorkflowWebhookAction>[1]) =>
+          sendWorkflowWebhookAction(ctx, action, { demoMode: () => false }),
+      };
+
+      // Attempt 1 -> 503 -> retrying
+      await drainWorkflows(rlsDb, whHandlers);
+      assert.equal(received.length, 1);
+      assert.ok(verifyWebhook(secret, received[0].body, received[0].sig));
+      assert.equal(received[0].body.includes("Secret Candidate Name"), false);
+
+      const [run] = await adminDb.select().from(workflowRuns).where(eq(workflowRuns.eventId, eventId));
+      const steps1 = await adminDb.select().from(workflowSteps).where(eq(workflowSteps.runId, run.id)).orderBy(workflowSteps.position);
+      assert.equal(steps1[0].status, "retrying");
+
+      // Attempt 2 -> 200 -> succeeded with identical delivery ID; step 1 (disabled) skipped
+      await adminDb.update(workflowSteps).set({ dueAt: new Date(Date.now() - 1000) }).where(eq(workflowSteps.id, steps1[0].id));
+      await drainWorkflows(rlsDb, whHandlers);
+      assert.equal(received.length, 2);
+      assert.equal(received[1].delivery, received[0].delivery);
+
+      const steps2 = await adminDb.select().from(workflowSteps).where(eq(workflowSteps.runId, run.id)).orderBy(workflowSteps.position);
+      assert.equal(steps2[0].status, "succeeded");
+      assert.equal(steps2[1].status, "skipped");
+    } finally {
+      server.close();
+      for (const id of ruleIds) await adminDb.delete(workflowRules).where(eq(workflowRules.id, id));
+      for (const id of hookIds) await adminDb.delete(webhooks).where(eq(webhooks.id, id));
       for (const id of jobIds) await adminDb.delete(jobs).where(eq(jobs.id, id));
       for (const id of candIds) await adminDb.delete(candidates).where(eq(candidates.id, id));
       for (const id of userIds) await adminDb.delete(users).where(eq(users.id, id));
