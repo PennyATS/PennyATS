@@ -8,9 +8,12 @@ import { and, eq } from "drizzle-orm";
 import { after } from "next/server";
 import {
   applications, candidates, emails, emailTemplates, jobs, settings, stageSchedulingSettings, stages,
+  workflowRules, workflowRuns, workflowSteps,
 } from "@pennyats/db";
 import { BRAND } from "./brand";
 import { db } from "./db";
+import { asSystem } from "./db-context";
+import { isUuid } from "./validation";
 import {
   emailDocument, mergeValues, renderEmailHtml, renderEmailTemplate, templateHtml,
 } from "./email-templates";
@@ -135,6 +138,21 @@ export async function retryEmail(id: string): Promise<string | null> {
     .innerJoin(candidates, eq(candidates.id, emails.candidateId))
     .where(eq(emails.id, id));
   if (!row || (row.email.status !== "failed" && row.email.status !== "skipped")) return "This email can't be resent.";
+  if (row.email.triggerKey?.startsWith("workflow:")) {
+    const stepId = row.email.triggerKey.slice("workflow:".length);
+    if (!isUuid(stepId)) return "This workflow email can't be resent.";
+    const [wf] = await asSystem(() =>
+      db()
+        .select({ status: workflowSteps.status, enabled: workflowRules.enabled, runGen: workflowRuns.generation, ruleGen: workflowRules.generation })
+        .from(workflowSteps)
+        .innerJoin(workflowRuns, eq(workflowRuns.id, workflowSteps.runId))
+        .innerJoin(workflowRules, eq(workflowRules.id, workflowRuns.ruleId))
+        .where(eq(workflowSteps.id, stepId)),
+    );
+    if (!wf || !wf.enabled || wf.runGen !== wf.ruleGen || wf.status === "cancelled") {
+      return "This workflow rule was paused or changed, so this email can't be resent.";
+    }
+  }
   if (!row.to) return "Candidate has no email address.";
   if (!smtpConfigured()) return "SMTP is not configured.";
   // Claim the row so two clicks can't both send it.
