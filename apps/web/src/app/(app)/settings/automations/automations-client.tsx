@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { WorkflowAction, WorkflowDefinition } from "@/lib/workflow-definition";
 import {
@@ -282,6 +283,12 @@ export function AutomationsManager({
                     </ol>
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Link
+                      href={`/settings/automations/runs?rule=${rule.id}`}
+                      className="rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    >
+                      History
+                    </Link>
                     <button
                       type="button"
                       disabled={pending}
