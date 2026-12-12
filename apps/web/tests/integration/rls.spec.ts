@@ -46,6 +46,8 @@ test.beforeAll(async () => {
   const [other] = await db.select({ id: jobs.id }).from(jobs)
     .innerJoin(applications, eq(applications.jobId, jobs.id))
     .where(and(notInArray(jobs.id, [...people.interviewerJobIds, ...recruiterJobs]), eq(jobs.confidential, false)))
+    .groupBy(jobs.id)
+    .having(sql`count(${applications.id}) >= 2`)
     .limit(1);
   otherJob = other.id;
   // An application on the interviewer's job with other people's scorecards and none of theirs.
