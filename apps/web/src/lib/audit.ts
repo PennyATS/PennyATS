@@ -53,6 +53,24 @@ export const AUDIT_ACTION_LABELS = {
   hire_status_changed: "Changed a hire's status",
   hire_cancelled: "Cancelled a hire",
   hires_backfilled: "Created hire records for earlier hires",
+  agency_created: "Created a recruiting agency",
+  agency_updated: "Updated a recruiting agency",
+  agency_status_changed: "Activated or disabled a recruiting agency",
+  agency_fee_terms_changed: "Updated agency fee terms",
+  agency_job_assigned: "Assigned a job to an agency",
+  agency_job_revoked: "Revoked a job from an agency",
+  agency_recruiter_invited: "Invited an agency recruiter",
+  agency_recruiter_invite_revoked: "Revoked an agency recruiter invite",
+  agency_recruiter_invite_accepted: "Agency recruiter accepted an invite",
+  agency_recruiter_status_changed: "Activated or deactivated an agency recruiter",
+  agency_api_key_created: "Created an agency API key",
+  agency_api_key_revoked: "Revoked an agency API key",
+  agency_settings_changed: "Changed agency portal settings",
+  agency_auth_sign_in: "Agency recruiter signed in",
+  agency_auth_sign_in_failed: "Failed agency recruiter sign-in",
+  agency_auth_sign_out: "Agency recruiter signed out",
+  agency_jobs_listed: "Agency listed assigned jobs",
+  agency_access_denied: "Denied an agency access attempt",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTION_LABELS;
@@ -61,7 +79,7 @@ export const AUDIT_ACTIONS = Object.keys(AUDIT_ACTION_LABELS) as AuditAction[];
 
 const SECRET_KEY_PATTERN =
   /secret|password|passphrase|token|api[_-]?key|private[_-]?key|credential|encrypted|authorization/i;
-const SECRET_VALUE_PATTERN = /^(pats_[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]{12,}|pae1\..+|pam1\..+|scrypt\$.+)$/;
+const SECRET_VALUE_PATTERN = /^(pat[sa]_[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]{12,}|pae1\..+|pam1\..+|scrypt\$.+)$/;
 const ACTION_KEY_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -243,6 +261,15 @@ export function formatAuditActor(entry: {
   }
   if (entry.actorType === "api_key") {
     return `${key}, as ${entry.actor ?? "a removed user"}`;
+  }
+  if (entry.actorType === "agency_recruiter") {
+    return "External agency recruiter";
+  }
+  if (entry.actorType === "agency_api_key") {
+    return "External agency API key";
+  }
+  if (entry.actorType === "agency_agent") {
+    return `External agency agent${typeof entry.data.agent === "string" ? ` "${entry.data.agent}"` : ""}`;
   }
   return entry.actor ?? "Removed user";
 }

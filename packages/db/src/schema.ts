@@ -13,6 +13,7 @@ import {
   primaryKey,
   check,
   date,
+  numeric,
   customType,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -292,21 +293,76 @@ export const agencies = pgTable("agencies", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   active: boolean("active").notNull().default(true),
+  /** Admin-only fee metadata (#359). Fields only; billing and invoicing are outside #24. */
+  feeBasis: text("fee_basis"),
+  feeRate: numeric("fee_rate", { precision: 12, scale: 2 }),
+  feeCurrency: text("fee_currency"),
+  feeEffectiveDate: date("fee_effective_date", { mode: "string" }),
+  feeTerms: text("fee_terms"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const agencyRecruiters = pgTable("agency_recruiters", {
   id: uuid("id").primaryKey().defaultRandom(),
   agencyId: uuid("agency_id").notNull().references(() => agencies.id, { onDelete: "cascade" }),
   email: text("email").notNull(),
+  name: text("name"),
+  passwordHash: text("password_hash"),
   active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("agency_recruiters_email_idx").on(sql`lower(btrim(${t.email}))`),
   index("agency_recruiters_agency_idx").on(t.agencyId),
 ]);
 
+export const agencyInvites = pgTable("agency_invites", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  agencyId: uuid("agency_id").notNull().references(() => agencies.id, { onDelete: "cascade" }),
+  recruiterId: uuid("recruiter_id").references(() => agencyRecruiters.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  name: text("name"),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("agency_invites_agency_idx").on(t.agencyId),
+  index("agency_invites_email_idx").on(sql`lower(btrim(${t.email}))`),
+]);
+
+export const agencySessions = pgTable("agency_sessions", {
+  id: text("id").primaryKey(),
+  recruiterId: uuid("recruiter_id").notNull().references(() => agencyRecruiters.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("agency_sessions_recruiter_idx").on(t.recruiterId),
+]);
+
+export const agencyApiKeys = pgTable("agency_api_keys", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  recruiterId: uuid("recruiter_id").notNull().references(() => agencyRecruiters.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  prefix: text("prefix").notNull().unique(),
+  keyHash: text("key_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("agency_api_keys_recruiter_idx").on(t.recruiterId),
+]);
+
 export const agencyJobAssignments = pgTable("agency_job_assignments", {
   agencyId: uuid("agency_id").notNull().references(() => agencies.id, { onDelete: "cascade" }),
   jobId: uuid("job_id").notNull().references(() => jobs.id, { onDelete: "cascade" }),
+  assignedBy: uuid("assigned_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   primaryKey({ columns: [t.agencyId, t.jobId] }),
   index("agency_job_assignments_job_idx").on(t.jobId),

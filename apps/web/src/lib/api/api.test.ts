@@ -35,8 +35,8 @@ test("every route table entry has a handler at its path, and every handler is in
   const found = new Set<string>();
   for (const file of routeFiles(apiDir)) {
     const rel = relative(apiDir, file).split(sep).slice(0, -1);
-    // Meta routes outside the table: the spec itself and the JSON 404 fallback.
-    if (rel[0] === "openapi.json" || rel[0] === "[...path]") continue;
+    // Meta routes outside the table: the spec itself, the JSON 404 fallback, and external agency routes.
+    if (rel[0] === "openapi.json" || rel[0] === "[...path]" || rel[0] === "agency") continue;
     const path = "/" + rel.map((part) => part.replace(/^\[(.+)\]$/, "{$1}")).join("/");
     const source = readFileSync(file, "utf8");
     const exports = [...source.matchAll(/export const (GET|POST|PATCH|PUT|DELETE)\s*=\s*apiHandler\(routes\.(\w+)/g)];

@@ -236,6 +236,9 @@ export const COVERAGE: Coverage[] = [
 export const NOT_IN_V1: Record<string, string> = {
   agencies: "Workspace partner directory. External access is configured by the destination administrator.",
   agency_recruiters: "External identities are provisioned locally.",
+  agency_invites: "External recruiter invite tokens are local, single-use credentials.",
+  agency_sessions: "External recruiter sessions are ephemeral local credentials.",
+  agency_api_keys: "External recruiter API keys are local credentials.",
   agency_job_assignments: "Importing hiring data must never grant a partner access to a job.",
   rediscovery_dismissals: "Which suggested past applicants a person hid from one job's rediscovery panel (#251). Working state, not a hiring record.",
   roles: "Workspace configuration. People carry their role as people[].role_key; custom roles (#99) are not transferred, so their members import with the 1.0 fallback in people[].role (interviewer, the least access).",

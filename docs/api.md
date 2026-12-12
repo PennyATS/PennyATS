@@ -111,6 +111,7 @@ Each key may make 300 requests a minute by default (`API_RATE_LIMIT_PER_MINUTE`)
 | GET | `/me` | none |
 | GET, POST | `/jobs` | `jobs:read`, `jobs:write` |
 | GET, PATCH | `/jobs/{id}` | `jobs:read`, `jobs:write` |
+| GET | `/jobs/{id}/rediscovery` | `candidates:read` |
 | GET, POST | `/jobs/{id}/stages` | `stages:read`, `stages:write` |
 | GET, POST | `/candidates` | `candidates:read`, `candidates:write` |
 | GET, DELETE | `/candidates/{id}` | `candidates:read`, `candidates:delete` |
@@ -289,3 +290,40 @@ Signing secrets are encrypted in the database with `AUTH_SECRET` (HMAC needs the
 
 ### Ranked candidate search (#250)
 `GET /candidates` accepts `sort=relevance|newest`; positive Boolean search terms default to relevance. Searches without positive terms remain newest-first. Results include `match_reasons` (field and plain-text excerpt); note and application evidence also require the corresponding key scope and user permissions. Phone screen evidence requires both `notes:read` and `applications:read`, plus the user's `applications.view` and `notes.phone_screen.read` permissions. Reuse the returned opaque `next_cursor` only with the same query, sort and filters; restart pagination after changing any of them. Relevance is query matching, not a candidate suitability assessment. Stored GIN-indexed search vectors refresh when source records change and inherit each table's RLS. Restricted-role regression tests passed, and the 10,000-candidate benchmark measured 266.7 ms median in on-demand CI before rebasing.
+
+### Talent pool rediscovery (#251)
+`GET /jobs/{id}/rediscovery` is a read-only, deterministic endpoint that suggests consented, unhired past applicants from other jobs the key's user can see (capped at `limit=50`). Tokens without access to `{id}` receive `404`. Note and phone-screen evidence require `notes:read` plus the user's note permissions; scorecard recommendations require `scorecards:read` plus `scorecards.view_all` on the prior job. No numeric fit score or EEO data is ever returned.
+
+Example request:
+
+```bash
+curl -H "Authorization: Bearer pats_..." \
+  "https://ats.example.com/api/v1/jobs/041e9c63-ea52-47f7-8b22-b5313952ba53/rediscovery?silver_medalists_only=true&limit=10"
+```
+
+Example response:
+
+```json
+{
+  "data": [
+    {
+      "candidate_id": "91cd0a36-9314-42dd-a75f-b2f87b85bef9",
+      "full_name": "Ada Lovelace",
+      "email": "ada@example.com",
+      "source": "careers",
+      "tags": ["postgres"],
+      "silver_medalist": true,
+      "prior_job_id": "a3623c53-99c6-4369-adef-a2f39ee5d134",
+      "prior_job_title": "Senior Backend Engineer",
+      "reasons": [
+        { "kind": "match", "text": "Profile mentions kubernetes, postgres" },
+        { "kind": "prior_job", "text": "Applied for Senior Backend Engineer 3 months ago" },
+        { "kind": "stage", "text": "Reached Final interview" },
+        { "kind": "silver_medalist", "text": "Silver medalist for Senior Backend Engineer: got to Final interview, then position filled" },
+        { "kind": "tags", "text": "Shared tags: postgres" },
+        { "kind": "scorecard", "text": "Latest scorecard recommendation: Strong yes" }
+      ]
+    }
+  ]
+}
+```

@@ -141,6 +141,39 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "suggest_past_candidates",
+    title: "Suggest past candidates for a job",
+    kind: "read",
+    description:
+      "Find consented, unhired past applicants from other jobs you can see who may fit a job, with plain reasons and no numeric fit score. Read-only; mirrors GET /api/v1/jobs/{id}/rediscovery and honors the key's scopes.",
+    input: {
+      job_id: id("job"),
+      prior_job_id: id("prior job").optional(),
+      stage: z.string().max(120).optional().describe("Stage name reached on a prior job (case-insensitive)."),
+      silver_medalists_only: z.boolean().optional().describe("Return only silver medalists."),
+      source: z.string().max(120).optional(),
+      tag: z.string().max(60).optional(),
+      location: z.string().max(120).optional(),
+      window_months: z.number().int().min(1).max(120).optional().describe("Look-back window in months (default 24)."),
+      limit: z.number().int().min(1).max(50).default(25),
+      offset: z.number().int().min(0).max(250).default(0),
+    },
+    run: async (client, a) => {
+      const res = await client.get(`/jobs/${seg(a.job_id)}/rediscovery`, {
+        prior_job_id: a.prior_job_id,
+        stage: a.stage,
+        silver_medalists_only: a.silver_medalists_only ? "true" : undefined,
+        source: a.source,
+        tag: a.tag,
+        location: a.location,
+        window_months: a.window_months,
+        limit: a.limit ?? 25,
+        offset: a.offset ?? 0,
+      });
+      return { candidates: res.data };
+    },
+  },
+  {
     name: "list_applications",
     title: "List applications",
     kind: "read",
@@ -443,6 +476,149 @@ export const TOOLS: ToolDef[] = [
       };
     },
     run: async (client, a) => client.post(`/candidates/${seg(a.candidate_id)}/merge`, { merge_candidate_id: a.merge_candidate_id }),
+  },
+  {
+    name: "list_agency_assigned_jobs",
+    title: "List agency assigned jobs",
+    kind: "read",
+    description:
+      "For external agency recruiter keys (`pata_...`) only. Returns the job IDs and titles currently assigned to that agency.",
+    input: {},
+    run: async (client) => {
+      const res = await client.get("/agency/jobs");
+      return {
+        jobs: (res.data ?? []).map((j: { id: string; title: string }) => ({ id: j.id, title: j.title })),
+      };
+    },
+  },
+  {
+    name: "list_agencies",
+    title: "List recruiting agencies",
+    kind: "read",
+    description: "Admin only (`agencies:read`). Lists recruiting agency partners, admin-only fee terms, job grants, recruiters, and ownership window.",
+    input: {},
+    run: async (client) => client.get("/agencies"),
+  },
+  {
+    name: "get_agency",
+    title: "Get a recruiting agency",
+    kind: "read",
+    description: "Admin only (`agencies:read`). Returns details for one recruiting agency.",
+    input: { agency_id: id("agency") },
+    run: async (client, a) => client.get(`/agencies/${seg(a.agency_id)}`),
+  },
+  {
+    name: "create_agency",
+    title: "Create a recruiting agency",
+    kind: "write",
+    description: "Admin only (`agencies:write`). Creates a recruiting agency partner with optional admin-only fee terms.",
+    input: {
+      name: z.string().min(1).max(160),
+      fee_basis: z.enum(["percentage", "flat"]).nullable().optional(),
+      fee_rate: z.number().nullable().optional(),
+      fee_currency: z.string().max(10).nullable().optional(),
+      fee_effective_date: z.string().max(20).nullable().optional(),
+      fee_terms: z.string().max(2000).nullable().optional(),
+    },
+    run: async (client, a) => client.post("/agencies", a),
+  },
+  {
+    name: "update_agency",
+    title: "Update a recruiting agency",
+    kind: "write",
+    description: "Admin only (`agencies:write`). Updates an agency's name, active state, or admin-only fee terms.",
+    input: {
+      agency_id: id("agency"),
+      name: z.string().min(1).max(160).optional(),
+      active: z.boolean().optional(),
+      fee_basis: z.enum(["percentage", "flat"]).nullable().optional(),
+      fee_rate: z.number().nullable().optional(),
+      fee_currency: z.string().max(10).nullable().optional(),
+      fee_effective_date: z.string().max(20).nullable().optional(),
+      fee_terms: z.string().max(2000).nullable().optional(),
+    },
+    run: async (client, { agency_id, ...body }) => client.patch(`/agencies/${seg(agency_id)}`, body),
+  },
+  {
+    name: "disable_agency",
+    title: "Disable a recruiting agency",
+    kind: "destructive",
+    description: "Admin only (`agencies:write`). Disables an agency, immediately revoking portal and API access for all of its recruiters.",
+    input: { agency_id: id("agency"), confirm },
+    preview: async (client, a) => {
+      const agency = await client.get(`/agencies/${seg(a.agency_id)}`);
+      return {
+        would: "disable this agency and immediately block all of its recruiters from the portal and API.",
+        agency: agency.name,
+        active_recruiters: (agency.recruiters ?? []).filter((r: any) => r.active).length,
+        assigned_jobs: (agency.assigned_jobs ?? []).length,
+      };
+    },
+    run: async (client, a) => client.patch(`/agencies/${seg(a.agency_id)}`, { active: false }),
+  },
+  {
+    name: "assign_agency_job",
+    title: "Assign a job to an agency",
+    kind: "write",
+    description: "Admin only (`agencies:write`). Grants a recruiting agency access to a specific job.",
+    input: { agency_id: id("agency"), job_id: id("job") },
+    run: async (client, a) => client.post(`/agencies/${seg(a.agency_id)}/jobs`, { job_id: a.job_id }),
+  },
+  {
+    name: "revoke_agency_job",
+    title: "Revoke a job from an agency",
+    kind: "destructive",
+    description: "Admin only (`agencies:write`). Immediately revokes a job grant from a recruiting agency.",
+    input: { agency_id: id("agency"), job_id: id("job"), confirm },
+    preview: async (client, a) => {
+      const agency = await client.get(`/agencies/${seg(a.agency_id)}`);
+      const job = (agency.assigned_jobs ?? []).find((j: any) => j.id === a.job_id);
+      return {
+        would: "revoke this job assignment from the agency immediately.",
+        agency: agency.name,
+        job_id: a.job_id,
+        job_title: job?.title ?? null,
+      };
+    },
+    run: async (client, a) => client.delete(`/agencies/${seg(a.agency_id)}/jobs/${seg(a.job_id)}`),
+  },
+  {
+    name: "invite_agency_recruiter",
+    title: "Invite an agency recruiter",
+    kind: "write",
+    description: "Admin only (`agencies:write`). Creates an expiring single-use invite link for an external agency recruiter.",
+    input: {
+      agency_id: id("agency"),
+      email: z.string().email().max(254),
+      name: z.string().max(120).nullable().optional(),
+    },
+    run: async (client, { agency_id, ...body }) => client.post(`/agencies/${seg(agency_id)}/recruiters`, body),
+  },
+  {
+    name: "deactivate_agency_recruiter",
+    title: "Deactivate an agency recruiter",
+    kind: "destructive",
+    description: "Admin only (`agencies:write`). Deactivates an agency recruiter and terminates their active portal sessions.",
+    input: { agency_id: id("agency"), recruiter_id: id("recruiter"), confirm },
+    preview: async (client, a) => {
+      const agency = await client.get(`/agencies/${seg(a.agency_id)}`);
+      const rec = (agency.recruiters ?? []).find((r: any) => r.id === a.recruiter_id);
+      return {
+        would: "deactivate this agency recruiter and immediately revoke their portal sessions and API access.",
+        agency: agency.name,
+        recruiter_id: a.recruiter_id,
+        active: rec?.active ?? null,
+      };
+    },
+    run: async (client, a) => client.patch(`/agencies/${seg(a.agency_id)}/recruiters/${seg(a.recruiter_id)}`, { active: false }),
+  },
+  {
+    name: "update_agency_settings",
+    title: "Update agency portal settings",
+    kind: "write",
+    description: "Admin only (`agencies:write`). Updates the workspace-wide candidate ownership window in days (default 90).",
+    input: { ownership_days: z.number().int().min(1).max(3650) },
+    run: async (client, a) => client.patch("/agencies/settings", { ownership_days: a.ownership_days }),
   },
 ];
 

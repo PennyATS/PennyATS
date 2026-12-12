@@ -126,6 +126,56 @@ export const JobPage = page(Job);
 export const StageList = z.object({ data: z.array(Stage) });
 export const CreateStage = z.strictObject({ name: text(100) });
 
+export const RediscoveryReason = named(
+  "RediscoveryReason",
+  z.object({
+    kind: z.enum(["match", "prior_job", "stage", "recency", "tags", "scorecard", "silver_medalist"]),
+    text: z.string(),
+  }),
+  "One plain-language reason a past applicant was suggested, derived only from records the viewer may read.",
+);
+
+export const RediscoverySuggestion = named(
+  "RediscoverySuggestion",
+  z.object({
+    candidate_id: Id,
+    full_name: z.string(),
+    email: z.string().nullable(),
+    source: z.string().nullable(),
+    tags: z.array(z.string()),
+    silver_medalist: z.boolean(),
+    prior_job_id: Id.nullable(),
+    prior_job_title: z.string().nullable(),
+    reasons: z.array(RediscoveryReason),
+  }),
+  "A suggested past applicant for a job. Never carries a numeric fit score or EEO data.",
+);
+
+export const RediscoveryQuery = z.object({
+  prior_job_id: Id.optional().describe("Only people who applied to this job before."),
+  stage: z.string().trim().max(120).optional().describe("Stage name reached on a prior job (case-insensitive)."),
+  silver_medalists_only: z
+    .enum(["true", "false", "1", "0"])
+    .optional()
+    .describe("Set to `true` or `1` to return only silver medalists."),
+  source: z.string().trim().max(120).optional().describe("Filter by candidate source."),
+  tag: z.string().trim().max(60).optional().describe("Filter by candidate tag."),
+  location: z.string().trim().max(120).optional().describe("Substring match on candidate location."),
+  window_months: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("Look-back window in months (1 to 120, default 24)."),
+  limit: z.coerce.number().int().min(1).max(50).default(25).describe("Maximum suggestions to return, 1 to 50."),
+  offset: z.coerce.number().int().min(0).max(250).default(0).describe("Number of suggestions to skip."),
+});
+
+export const RediscoveryList = z.object({
+  data: z.array(RediscoverySuggestion),
+});
+
 /* ---------- Candidates, tags, notes ---------- */
 
 export const ApplicationStatus = z.enum(["active", "hired", "rejected", "withdrawn"]);
@@ -554,3 +604,150 @@ export const MergeCandidatesResult = named(
     blockers: z.array(z.string()),
   }),
 );
+
+/* ---------- Agencies (admin) ---------- */
+
+export const AgencyJobParams = z.object({ id: Id, jobId: Id });
+export const AgencyRecruiterParams = z.object({ id: Id, recruiterId: Id });
+export const AgencyRecruiterKeyParams = z.object({ id: Id, recruiterId: Id, keyId: Id });
+
+export const AgencyFeeBasis = z.enum(["percentage", "flat"]);
+
+export const AgencyDetail = named(
+  "Agency",
+  z.object({
+    id: Id,
+    name: z.string(),
+    active: z.boolean(),
+    fee_basis: AgencyFeeBasis.nullable(),
+    fee_rate: z.number().nullable(),
+    fee_currency: z.string().nullable(),
+    fee_effective_date: z.string().nullable(),
+    fee_terms: z.string().nullable(),
+    created_at: Timestamp,
+    updated_at: Timestamp,
+    assigned_jobs: z.array(
+      z.object({
+        id: Id,
+        title: z.string(),
+        status: z.string(),
+        confidential: z.boolean(),
+        assigned_at: Timestamp,
+      }),
+    ),
+    recruiters: z.array(
+      z.object({
+        id: Id,
+        email: z.string(),
+        name: z.string().nullable(),
+        active: z.boolean(),
+        has_password: z.boolean(),
+        created_at: Timestamp,
+        keys: z.array(
+          z.object({
+            id: Id,
+            name: z.string(),
+            prefix: z.string(),
+            expires_at: Timestamp.nullable(),
+            revoked_at: Timestamp.nullable(),
+            last_used_at: Timestamp.nullable(),
+            created_at: Timestamp,
+          }),
+        ),
+      }),
+    ),
+    pending_invites: z.array(
+      z.object({
+        id: Id,
+        email: z.string(),
+        name: z.string().nullable(),
+        expires_at: Timestamp,
+        created_at: Timestamp,
+      }),
+    ),
+  }),
+  "A recruiting agency partner and its admin-only fee terms, job assignments, and recruiters.",
+);
+
+export const AgencyList = z.object({
+  ownership_days: z.number().int(),
+  data: z.array(AgencyDetail),
+});
+
+export const AgencySettings = z.object({
+  ownership_days: z.number().int().min(1).max(3650),
+});
+
+export const CreateAgency = z.strictObject({
+  name: z.string().min(1).max(160),
+  fee_basis: AgencyFeeBasis.nullable().optional(),
+  fee_rate: z.number().nullable().optional(),
+  fee_currency: z.string().max(10).nullable().optional(),
+  fee_effective_date: z.string().max(20).nullable().optional(),
+  fee_terms: z.string().max(2000).nullable().optional(),
+});
+
+export const UpdateAgency = z.strictObject({
+  name: z.string().min(1).max(160).optional(),
+  active: z.boolean().optional(),
+  fee_basis: AgencyFeeBasis.nullable().optional(),
+  fee_rate: z.number().nullable().optional(),
+  fee_currency: z.string().max(10).nullable().optional(),
+  fee_effective_date: z.string().max(20).nullable().optional(),
+  fee_terms: z.string().max(2000).nullable().optional(),
+});
+
+export const AssignAgencyJob = z.strictObject({
+  job_id: Id,
+});
+
+export const AssignAgencyJobResult = z.object({
+  agency_id: Id,
+  job_id: Id,
+  job_title: z.string(),
+});
+
+export const RevokeAgencyJobResult = z.object({
+  agency_id: Id,
+  job_id: Id,
+  revoked: z.literal(true),
+});
+
+export const InviteAgencyRecruiter = z.strictObject({
+  email: z.string().email().max(254),
+  name: z.string().max(120).nullable().optional(),
+});
+
+export const InviteAgencyRecruiterResult = z.object({
+  invite_id: Id,
+  invite_path: z.string(),
+  expires_at: Timestamp,
+});
+
+export const UpdateAgencyRecruiter = z.strictObject({
+  active: z.boolean(),
+});
+
+export const UpdateAgencyRecruiterResult = z.object({
+  id: Id,
+  agency_id: Id,
+  active: z.boolean(),
+});
+
+export const CreateAgencyApiKey = z.strictObject({
+  name: z.string().min(1).max(100),
+  expires_in_days: z.number().int().min(1).max(365).nullable().optional(),
+});
+
+export const CreateAgencyApiKeyResult = z.object({
+  id: Id,
+  name: z.string(),
+  prefix: z.string(),
+  key: z.string(),
+  expires_at: Timestamp.nullable(),
+});
+
+export const RevokeAgencyApiKeyResult = z.object({
+  id: Id,
+  revoked: z.literal(true),
+});
