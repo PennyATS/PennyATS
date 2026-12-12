@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { activity, applicationNotes, applications, auditLog, candidates, hires, jobTeam, jobs, notes, settings, stages, users, webhookDeliveries, webhooks } from "@pennyats/db";
+import { activity, agencies, agencyRecruiters, applicationNotes, applications, auditLog, candidates, hires, jobTeam, jobs, notes, settings, stages, users, webhookDeliveries, webhooks } from "@pennyats/db";
 import { newWebhookSecret, sealWebhookSecret } from "../../src/lib/webhooks";
 import { expect, test } from "./fixtures";
 import { exportCandidate } from "../../src/lib/privacy";
@@ -769,6 +769,91 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
     } finally {
       await db.delete(webhooks).where(eq(webhooks.id, hook.id));
     }
+  });
+
+  await test.step("agencies: admin-only CRUD, settings, job grants, invites, and keys (#359)", async () => {
+    const createdAgency = await call(admin, "createAgency", {
+      body: { name: `API Coverage Agency ${suffix}`, fee_basis: "percentage", fee_rate: 18 },
+    });
+    expect(createdAgency.status).toBe(201);
+    const agencyId: string = createdAgency.body.id;
+    try {
+      await denied("createAgency", { body: { name: "Denied Agency" } });
+
+      expect((await call(admin, "listAgencies")).status).toBe(200);
+      await denied("listAgencies");
+
+      expect((await call(admin, "getAgency", { params: { id: agencyId } })).status).toBe(200);
+      await denied("getAgency", { params: { id: agencyId } });
+
+      expect((await call(admin, "updateAgency", { params: { id: agencyId }, body: { fee_rate: 20 } })).status).toBe(200);
+      await denied("updateAgency", { params: { id: agencyId }, body: { fee_rate: 20 } });
+
+      expect((await call(admin, "getAgencySettings")).status).toBe(200);
+      await denied("getAgencySettings");
+
+      expect((await call(admin, "updateAgencySettings", { body: { ownership_days: 90 } })).status).toBe(200);
+      await denied("updateAgencySettings", { body: { ownership_days: 90 } });
+
+      expect((await call(admin, "assignAgencyJob", { params: { id: agencyId }, body: { job_id: jobId } })).status).toBe(201);
+      await denied("assignAgencyJob", { params: { id: agencyId }, body: { job_id: jobId } });
+
+      expect((await call(admin, "revokeAgencyJob", { params: { id: agencyId, jobId } })).status).toBe(200);
+      await denied("revokeAgencyJob", { params: { id: agencyId, jobId } });
+
+      expect(
+        (await call(admin, "inviteAgencyRecruiter", {
+          params: { id: agencyId },
+          body: { email: `api-cov-${suffix}@agency.example.test`, name: "Cov Recruiter" },
+        })).status,
+      ).toBe(201);
+      await denied("inviteAgencyRecruiter", {
+        params: { id: agencyId },
+        body: { email: `api-cov-denied-${suffix}@agency.example.test` },
+      });
+
+      const [rec] = await db
+        .insert(agencyRecruiters)
+        .values({ agencyId, email: `api-cov-active-${suffix}@agency.example.test`, active: true })
+        .returning({ id: agencyRecruiters.id });
+
+      expect(
+        (await call(admin, "updateAgencyRecruiter", {
+          params: { id: agencyId, recruiterId: rec.id },
+          body: { active: true },
+        })).status,
+      ).toBe(200);
+      await denied("updateAgencyRecruiter", {
+        params: { id: agencyId, recruiterId: rec.id },
+        body: { active: false },
+      });
+
+      const createdKey = await call(admin, "createAgencyApiKey", {
+        params: { id: agencyId, recruiterId: rec.id },
+        body: { name: "Coverage Key" },
+      });
+      expect(createdKey.status).toBe(201);
+      await denied("createAgencyApiKey", {
+        params: { id: agencyId, recruiterId: rec.id },
+        body: { name: "Denied Key" },
+      });
+
+      expect(
+        (await call(admin, "revokeAgencyApiKey", {
+          params: { id: agencyId, recruiterId: rec.id, keyId: createdKey.body.id },
+        })).status,
+      ).toBe(200);
+      await denied("revokeAgencyApiKey", {
+        params: { id: agencyId, recruiterId: rec.id, keyId: createdKey.body.id },
+      });
+    } finally {
+      await db.delete(agencies).where(eq(agencies.id, agencyId));
+    }
+  });
+
+  await test.step("job rediscovery endpoint coverage", async () => {
+    expect((await call(admin, "listJobRediscovery", { params: { id: jobId } })).status).toBe(200);
+    await denied("listJobRediscovery", { params: { id: jobId } });
   });
 
   await test.step("every endpoint was called with an allowed and a denied key", async () => {
