@@ -8,8 +8,9 @@ import { applications, candidates, interviewInterviewers, interviews, jobTeam, h
 import type { SessionUser } from "./auth";
 import { randomUUID } from "node:crypto";
 import { publishWorkflowEvent } from "./workflow-events";
+import { addCandidateTagsInTx } from "./workflow-actions";
 import { sendStageEntryEmail } from "./candidate-email";
-import { mergeTags, normalizeTag } from "./candidate-review";
+import { normalizeTag } from "./candidate-review";
 import { db } from "./db";
 import { canSeeCandidate, currentStageName, getApplicationFor, logActivity, moveApplication } from "./hiring";
 import { notify } from "./notifications";
@@ -97,11 +98,15 @@ export async function setApplicationStatus(
 
 /** Add normalized tags. Returns the new list, or null when the candidate doesn't exist. */
 export async function addTags(candidateId: string, added: readonly string[]): Promise<string[] | null> {
-  const [row] = await db().select({ tags: candidates.tags }).from(candidates).where(eq(candidates.id, candidateId));
-  if (!row) return null;
-  const tags = mergeTags(row.tags, added);
-  await db().update(candidates).set({ tags }).where(eq(candidates.id, candidateId));
-  return tags;
+  return db().transaction(async (tx) => {
+    const res = await addCandidateTagsInTx(tx, candidateId, added);
+    if (res.ok) return res.tags;
+    if (res.reason === "empty_tag") {
+      const [row] = await tx.select({ tags: candidates.tags }).from(candidates).where(eq(candidates.id, candidateId));
+      return row ? row.tags : null;
+    }
+    return null;
+  });
 }
 
 export async function removeTag(candidateId: string, tag: string): Promise<string[] | null> {

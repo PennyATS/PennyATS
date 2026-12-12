@@ -1,7 +1,10 @@
 import { db } from "./db";
+import { handleTagAction } from "./workflow-actions";
 import { drainWorkflows, type WorkflowHandlers } from "./workflow-worker";
 
-export const workflowHandlers: WorkflowHandlers = {};
+export const workflowHandlers: WorkflowHandlers = {
+  tag: handleTagAction,
+};
 const state = globalThis as typeof globalThis & { workflowWorkerStarted?: boolean };
 
 export function startWorkflowWorker() {
