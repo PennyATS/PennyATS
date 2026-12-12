@@ -54,6 +54,7 @@ const SYSTEM_TABLES = new Set([
   "audit_log",
   "api_keys",
   "webhooks",
+  "workflow_budgets",
 ]);
 
 test("every database table is covered, deliberately left for later, or system plumbing", () => {

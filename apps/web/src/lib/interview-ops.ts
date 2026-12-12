@@ -3,6 +3,7 @@
  * actions and the public API (and so by scheduling integrations). Callers check the role;
  * these check job access, the interview's state, and conflicts with interviewers' other interviews.
  */
+import { publishWorkflowEvent } from "./workflow-events";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { interviewInterviewers, interviews, users } from "@pennyats/db";
 import type { SessionUser } from "./auth";
@@ -62,6 +63,8 @@ export async function scheduleInterview(
   const result = await db().transaction(async (tx) => {
     // Serialize saves for shared interviewers so two schedules cannot take the same slot.
     for (const id of ids) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id})::bigint)`);
+    const [current] = await tx.select().from(interviews).where(eq(interviews.id, interviewId)).for("update");
+    if (!current || current.cancelledAt || current.completedAt) return { ok: false as const, code: "closed" as const, error: "Interview closed." };
     const others = ids.length
       ? await tx
           .select({
@@ -89,17 +92,20 @@ export async function scheduleInterview(
       .update(interviews)
       .set({ scheduledAt: input.at, scheduledTimeZone: input.timeZone, meetingLocation })
       .where(eq(interviews.id, interviewId));
-    await logActivity(tx, {
+    const eventId = await logActivity(tx, {
       applicationId: found.app.id,
       actorId: user.id,
       type: "interview_scheduled",
       data: {
         interview: found.interview.name,
         at: input.at.toISOString(),
-        previousAt: found.interview.scheduledAt?.toISOString() ?? null,
+        previousAt: current.scheduledAt?.toISOString() ?? null,
         timeZone: input.timeZone,
         meetingLocation,
       },
+    });
+    if (current.scheduledAt?.getTime() !== input.at.getTime()) await publishWorkflowEvent(tx, {
+      id: eventId, applicationId: found.app.id, interviewId, triggers: [{ type: "interview.scheduled" }],
     });
     return { ok: true as const };
   });

@@ -269,4 +269,7 @@ export const NOT_IN_V1: Record<string, string> = {
   hires: "Hire to Day 1 (#265, #268): logistics for a hired application (status, start date, manager). Not part of open format 1.x; a later minor version can carry it once the onboarding suite settles. Included in the per-candidate data export instead.",
   onboarding_events: "Hire to Day 1 (#265, #268): per-hire timeline (ids, enums, dates). Not part of open format 1.x; a later minor version can carry it once the onboarding suite settles. Included in the per-candidate data export instead.",
   candidate_email_verifications: "Candidate integrity (#215): single-use email confirmation links. The token hash is a credential and links are short-lived, so they are not transferred. Confirmation dates are included in the per-candidate data export instead.",
+  workflow_rules: "Workflow automation (#316, #345): workspace configuration tied to this instance's approver accounts, templates, and webhooks; not hiring interchange data.",
+  workflow_runs: "Workflow automation (#316, #345): operational execution log tied to this instance's rules. Candidate-visible execution history is included in the per-candidate data export instead.",
+  workflow_steps: "Workflow automation (#316, #345): per-action execution state and retry queue for this instance's workflow runs. Candidate-visible step history is included in the per-candidate data export instead.",
 };
