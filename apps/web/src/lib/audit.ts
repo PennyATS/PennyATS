@@ -69,6 +69,9 @@ export const AUDIT_ACTION_LABELS = {
   agency_auth_sign_out: "Agency recruiter signed out",
   agency_jobs_listed: "Agency listed assigned jobs",
   agency_access_denied: "Denied an agency access attempt",
+  agency_candidate_submitted: "Agency submitted a candidate",
+  agency_submission_conflict: "Agency candidate submission conflicted",
+  agency_submission_validation_failed: "Agency candidate submission failed validation",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTION_LABELS;

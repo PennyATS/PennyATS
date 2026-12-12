@@ -100,6 +100,7 @@ export function agencyApiHandler(
         auditActor: baseActor,
         params,
       });
+      if (result instanceof Response) return result;
       return Response.json(result, { status, headers: NO_STORE });
     } catch (err) {
       if (err instanceof ApiError) {
