@@ -3,6 +3,7 @@ import { recordAgencyAudit } from "@/lib/agency-audit";
 import { requireAgencyRecruiter } from "@/lib/agency-auth";
 import { db } from "@/lib/db";
 import { agencyLogoutAction } from "./actions";
+import { AgencySubmitForm } from "./submit-form";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,8 @@ export default async function AgencyPortalHomePage() {
           </ul>
         )}
       </section>
+
+      {jobs.length > 0 && <AgencySubmitForm jobs={jobs} />}
     </div>
   );
 }

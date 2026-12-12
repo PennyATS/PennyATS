@@ -10,7 +10,7 @@
  *   person and ask first.
  */
 import { z } from "zod";
-import { PennyClient, seg } from "./client.js";
+import { PennyApiError, PennyClient, seg } from "./client.js";
 
 const HIRE_TYPE = z.enum(["full_time", "part_time", "contract", "internship", "temporary"]);
 
@@ -489,6 +489,35 @@ export const TOOLS: ToolDef[] = [
       return {
         jobs: (res.data ?? []).map((j: { id: string; title: string }) => ({ id: j.id, title: j.title })),
       };
+    },
+  },
+  {
+    name: "submit_agency_candidate",
+    title: "Submit a candidate as an agency",
+    kind: "write",
+    description:
+      "For external agency recruiter keys (`pata_...`) only, with write tools enabled. Submits a candidate to an assigned open job and returns either an accepted receipt or a neutral non-accepted receipt.",
+    input: {
+      job_id: id("assigned open job"),
+      full_name: z.string().min(1).max(200),
+      email: z.string().email().max(254),
+      phone: z.string().max(40).nullable().optional(),
+      linkedin_url: z.string().max(500).nullable().optional(),
+      location: z.string().max(120).nullable().optional(),
+    },
+    run: async (client, a) => {
+      try {
+        return await client.post("/agency/submissions", a);
+      } catch (err) {
+        if (err instanceof PennyApiError && err.status === 409) {
+          return {
+            accepted: false,
+            outcome: "not_accepted",
+            message: "This submission could not be accepted.",
+          };
+        }
+        throw err;
+      }
     },
   },
   {

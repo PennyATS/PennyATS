@@ -285,7 +285,7 @@ test("browser UI: non-admin cannot open /settings/agencies; agency recruiter acc
   await agencyBPage.getByLabel(/choose a password/i).fill(RECRUITER_B_PASSWORD);
   await agencyBPage.getByRole("button", { name: /activate agency account/i }).click();
   await expect(agencyBPage).toHaveURL(/\/agency$/);
-  await expect(agencyBPage.getByText(jobB.title)).toBeVisible();
+  await expect(agencyBPage.getByTestId("agency-assigned-jobs").getByText(jobB.title)).toBeVisible();
   expect(await agencyBPage.locator("body").innerText()).not.toContain(jobA.title);
 
   // Fetch recruiter IDs and issue agency API keys via admin REST

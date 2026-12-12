@@ -14,7 +14,7 @@
  */
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
-  activity, applicationAnswers, applicationNotes, applications, auditLog, candidateAliases, candidateAvailabilityLinks,
+  activity, agencyCandidateOwnership, agencySubmissions, applicationAnswers, applicationNotes, applications, auditLog, candidateAliases, candidateAvailabilityLinks,
   candidateAvailabilityWindows, candidateEeoResponses, candidates, emails, hires, interviews, notes,
   notifications, privacyRequests, schedulingDeliveries, scorecards,
 } from "@pennyats/db";
@@ -175,6 +175,8 @@ export async function mergeCandidates(
       await tx.update(schedulingDeliveries).set({ candidateId: req.keepId }).where(eq(schedulingDeliveries.candidateId, req.mergeId));
       await tx.update(hires).set({ candidateId: req.keepId }).where(eq(hires.candidateId, req.mergeId));
       await tx.update(privacyRequests).set({ candidateId: req.keepId }).where(eq(privacyRequests.candidateId, req.mergeId));
+      await tx.update(agencyCandidateOwnership).set({ candidateId: req.keepId }).where(eq(agencyCandidateOwnership.candidateId, req.mergeId));
+      await tx.update(agencySubmissions).set({ candidateId: req.keepId }).where(eq(agencySubmissions.candidateId, req.mergeId));
 
       // Voluntary EEO answers are sealed to their candidate id, so move them by re-sealing, and only when the
       // survivor has none of its own.
@@ -301,6 +303,15 @@ async function combineApplications(tx: Tx, winnerId: string, loserId: string): P
   await tx.update(notifications).set({ applicationId: winnerId }).where(eq(notifications.applicationId, loserId));
   await tx.update(activity).set({ applicationId: winnerId }).where(eq(activity.applicationId, loserId));
   await tx.update(hires).set({ applicationId: winnerId }).where(eq(hires.applicationId, loserId));
+  await tx.update(agencyCandidateOwnership).set({ originApplicationId: winnerId }).where(eq(agencyCandidateOwnership.originApplicationId, loserId));
+  const [winnerSubmission] = await tx
+    .select({ id: agencySubmissions.id })
+    .from(agencySubmissions)
+    .where(eq(agencySubmissions.applicationId, winnerId))
+    .limit(1);
+  if (!winnerSubmission) {
+    await tx.update(agencySubmissions).set({ applicationId: winnerId }).where(eq(agencySubmissions.applicationId, loserId));
+  }
 
   // The winner may belong to the merged profile; the caller moves it to the survivor afterwards.
   await tx.delete(applications).where(eq(applications.id, loserId));

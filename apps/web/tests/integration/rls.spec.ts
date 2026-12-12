@@ -811,6 +811,8 @@ test.describe("agency portal database isolation (#358)", () => {
       "agency_sessions",
       "agency_api_keys",
       "agency_job_assignments",
+      "agency_candidate_ownership",
+      "agency_submissions",
     ];
     await asAgency(recruiterA, async (sql) => {
       for (const table of protectedTables) {

@@ -368,6 +368,42 @@ export const agencyJobAssignments = pgTable("agency_job_assignments", {
   index("agency_job_assignments_job_idx").on(t.jobId),
 ]);
 
+/** Workspace/person-level agency candidate ownership windows (#360). Historical rows are preserved. */
+export const agencyCandidateOwnership = pgTable("agency_candidate_ownership", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  candidateId: uuid("candidate_id").notNull().references(() => candidates.id, { onDelete: "cascade" }),
+  normalizedEmail: text("normalized_email").notNull(),
+  agencyId: uuid("agency_id").notNull().references(() => agencies.id, { onDelete: "cascade" }),
+  recruiterId: uuid("recruiter_id").references(() => agencyRecruiters.id, { onDelete: "set null" }),
+  originJobId: uuid("origin_job_id").references(() => jobs.id, { onDelete: "set null" }),
+  originApplicationId: uuid("origin_application_id").references(() => applications.id, { onDelete: "set null" }),
+  ownershipDays: integer("ownership_days").notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (t) => [
+  index("agency_ownership_candidate_expires_idx").on(t.candidateId, t.expiresAt),
+  index("agency_ownership_email_expires_idx").on(sql`lower(btrim(${t.normalizedEmail}))`, t.expiresAt),
+  index("agency_ownership_agency_idx").on(t.agencyId),
+]);
+
+/** Accepted agency candidate submissions (#360). 1-to-1 with an application. */
+export const agencySubmissions = pgTable("agency_submissions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  agencyId: uuid("agency_id").notNull().references(() => agencies.id, { onDelete: "cascade" }),
+  recruiterId: uuid("recruiter_id").references(() => agencyRecruiters.id, { onDelete: "set null" }),
+  jobId: uuid("job_id").notNull().references(() => jobs.id, { onDelete: "cascade" }),
+  candidateId: uuid("candidate_id").notNull().references(() => candidates.id, { onDelete: "cascade" }),
+  applicationId: uuid("application_id").notNull().unique().references(() => applications.id, { onDelete: "cascade" }),
+  ownershipWindowId: uuid("ownership_window_id").references(() => agencyCandidateOwnership.id, { onDelete: "set null" }),
+  submittedName: text("submitted_name").notNull(),
+  submittedEmail: text("submitted_email").notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("agency_submissions_agency_job_idx").on(t.agencyId, t.jobId, t.acceptedAt),
+  index("agency_submissions_candidate_idx").on(t.candidateId),
+  index("agency_submissions_recruiter_idx").on(t.recruiterId),
+]);
+
 export const jobTeam = pgTable(
   "job_team",
   {
