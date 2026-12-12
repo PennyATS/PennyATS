@@ -7,8 +7,11 @@ import {
   candidates,
   emails,
   emailTemplates,
+  interviewInterviewers,
+  interviews,
   jobs,
   jobTeam,
+  notifications,
   postgres,
   roles,
   stages,
@@ -27,9 +30,10 @@ import { drainWorkflows } from "./workflow-worker";
 const appUrl = process.env.APP_DATABASE_URL;
 const adminUrl = process.env.DATABASE_URL;
 
-test("workflowHandlers registers tag and email action handlers", () => {
+test("workflowHandlers registers tag, email, and assign_interviewer action handlers", () => {
   assert.equal(typeof workflowHandlers.tag, "function");
   assert.equal(typeof workflowHandlers.email, "function");
+  assert.equal(typeof workflowHandlers.assign_interviewer, "function");
 });
 
 test("classifySmtpError retries transient errors and fails permanent/ambiguous ones", () => {
@@ -328,6 +332,168 @@ test(
       if (tplId) await adminDb.delete(emailTemplates).where(eq(emailTemplates.id, tplId));
       if (hmUserId) await adminDb.delete(users).where(eq(users.id, hmUserId));
       if (adminUserId) await adminDb.delete(users).where(eq(users.id, adminUserId));
+      await rlsSql.end();
+      await adminSql.end();
+    }
+  },
+);
+
+test(
+  "assign_interviewer adds eligible interviewer idempotently, preserves existing interviewers, skips conflicts and unauthorized users without widening job_team",
+  { skip: !appUrl || !adminUrl ? "APP_DATABASE_URL and DATABASE_URL required" : false },
+  async () => {
+    const adminSql = postgres(adminUrl!, { max: 2, onnotice: () => {} });
+    const adminDb = drizzle(adminSql, { schema });
+
+    let currentSettings: { actorId: string | null; flags: string[] } = { actorId: null, flags: ["system"] };
+    const rlsSql = postgres(appUrl!, { max: 2, onnotice: () => {} });
+    const prime = (tx: postgres.TransactionSql, s: { actorId: string | null; flags: readonly string[] }) =>
+      tx`select set_config('pennyats.actor_id', ${s.actorId ?? ""}, true), set_config('pennyats.flags', ${s.flags.join(",")}, true)`;
+    const rlsClient = {
+      options: rlsSql.options,
+      unsafe(query: string, params?: unknown[]) {
+        const s = currentSettings;
+        const run = (values: boolean) =>
+          rlsSql.begin(async (tx) => {
+            await prime(tx, s);
+            const q = tx.unsafe(query, params as never[]);
+            return values ? await q.values() : await q;
+          });
+        return {
+          then<T1, T2>(resolve: (v: unknown) => T1, reject?: (e: unknown) => T2) {
+            return run(false).then(resolve, reject);
+          },
+          values: () => run(true),
+        };
+      },
+      begin<T>(cb: (tx: postgres.TransactionSql) => Promise<T>) {
+        const s = currentSettings;
+        return rlsSql.begin(async (tx) => {
+          await prime(tx, s);
+          return cb(tx);
+        });
+      },
+    };
+    const rlsDb = drizzle(rlsClient as unknown as postgres.Sql, { schema });
+
+    const ruleIds: string[] = [];
+    const jobIds: string[] = [];
+    const candIds: string[] = [];
+    const userIds: string[] = [];
+
+    try {
+      const suffix = randomUUID().slice(0, 8);
+      const [adminRole] = await adminDb.select().from(roles).where(eq(roles.key, "admin")).limit(1);
+      const [intRole] = await adminDb.select().from(roles).where(eq(roles.key, "interviewer")).limit(1);
+      assert.ok(adminRole && intRole);
+
+      const [adminUser] = await adminDb
+        .insert(users)
+        .values({ email: `ai-admin-${suffix}@example.com`, name: "AI Admin", roleId: adminRole.id, passwordHash: "x" })
+        .returning();
+      userIds.push(adminUser.id);
+
+      const [existingInt] = await adminDb
+        .insert(users)
+        .values({ email: `ai-existing-${suffix}@example.com`, name: "Existing Int", roleId: intRole.id, passwordHash: "x" })
+        .returning();
+      userIds.push(existingInt.id);
+
+      const [newInt] = await adminDb
+        .insert(users)
+        .values({ email: `ai-new-${suffix}@example.com`, name: "New Int", roleId: intRole.id, passwordHash: "x" })
+        .returning();
+      userIds.push(newInt.id);
+
+      const [outsider] = await adminDb
+        .insert(users)
+        .values({ email: `ai-out-${suffix}@example.com`, name: "Outsider", roleId: intRole.id, passwordHash: "x" })
+        .returning();
+      userIds.push(outsider.id);
+
+      const [job] = await adminDb
+        .insert(jobs)
+        .values({ slug: `ai-job-${suffix}`, title: "AI Job", status: "open", confidential: false, createdBy: adminUser.id })
+        .returning();
+      jobIds.push(job.id);
+      await adminDb.insert(jobTeam).values([
+        { jobId: job.id, userId: existingInt.id, teamRole: "interviewer" },
+        { jobId: job.id, userId: newInt.id, teamRole: "interviewer" },
+      ]);
+
+      const [stage] = await adminDb.insert(stages).values({ jobId: job.id, name: "Tech Screen", position: 1 }).returning();
+      const [cand] = await adminDb
+        .insert(candidates)
+        .values({ fullName: "AI Candidate", email: `ai-cand-${suffix}@example.com` })
+        .returning();
+      candIds.push(cand.id);
+      const [app] = await adminDb
+        .insert(applications)
+        .values({ candidateId: cand.id, jobId: job.id, stageId: stage.id, status: "active" })
+        .returning();
+      const [iv] = await adminDb
+        .insert(interviews)
+        .values({ applicationId: app.id, stageId: stage.id, name: "Tech Screen", stageName: "Tech Screen" })
+        .returning();
+      await adminDb.insert(interviewInterviewers).values({ interviewId: iv.id, userId: existingInt.id });
+
+      currentSettings = {
+        actorId: adminUser.id,
+        flags: ["workflow_manage", "view_all_jobs", "view_confidential", "view_all_scorecards", "phone_screen_read"],
+      };
+      const [rule] = await rlsDb
+        .insert(workflowRules)
+        .values({
+          name: "Assign New Int + Unauthorized Outsider",
+          jobId: job.id,
+          enabled: true,
+          definition: {
+            trigger: "stage.entered",
+            conditions: { stage: stage.id },
+            actions: [
+              { type: "assign_interviewer", userId: newInt.id },
+              { type: "assign_interviewer", userId: outsider.id },
+            ],
+          },
+        })
+        .returning();
+      ruleIds.push(rule.id);
+
+      const event1 = randomUUID();
+      await rlsDb.transaction(async (tx) => {
+        await publishWorkflowEvent(tx, { id: event1, applicationId: app.id, interviewId: iv.id, triggers: [{ type: "stage.entered", stageId: stage.id }] });
+      });
+      await drainWorkflows(rlsDb, workflowHandlers);
+
+      const assigned = (await adminDb.select({ userId: interviewInterviewers.userId }).from(interviewInterviewers).where(eq(interviewInterviewers.interviewId, iv.id)))
+        .map((r) => r.userId)
+        .sort();
+      assert.deepEqual(assigned, [existingInt.id, newInt.id].sort());
+
+      // Outsider was NOT added to job_team
+      const outsiderTeam = await adminDb.select().from(jobTeam).where(eq(jobTeam.userId, outsider.id));
+      assert.equal(outsiderTeam.length, 0);
+
+      // Step 0 succeeded, step 1 (outsider) skipped
+      const [run1] = await adminDb.select().from(workflowRuns).where(eq(workflowRuns.eventId, event1));
+      const steps1 = await adminDb.select().from(workflowSteps).where(eq(workflowSteps.runId, run1.id)).orderBy(workflowSteps.position);
+      assert.equal(steps1[0].status, "succeeded");
+      assert.equal(steps1[1].status, "skipped");
+
+      // Second event does not duplicate notification for already-assigned interviewer
+      const event2 = randomUUID();
+      await rlsDb.transaction(async (tx) => {
+        await publishWorkflowEvent(tx, { id: event2, applicationId: app.id, interviewId: iv.id, triggers: [{ type: "stage.entered", stageId: stage.id }] });
+      });
+      await drainWorkflows(rlsDb, workflowHandlers);
+
+      const notifs = await adminDb.select().from(notifications).where(eq(notifications.userId, newInt.id));
+      assert.equal(notifs.length, 1);
+    } finally {
+      for (const id of ruleIds) await adminDb.delete(workflowRules).where(eq(workflowRules.id, id));
+      for (const id of jobIds) await adminDb.delete(jobs).where(eq(jobs.id, id));
+      for (const id of candIds) await adminDb.delete(candidates).where(eq(candidates.id, id));
+      for (const id of userIds) await adminDb.delete(users).where(eq(users.id, id));
       await rlsSql.end();
       await adminSql.end();
     }
