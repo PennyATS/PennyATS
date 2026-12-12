@@ -46,6 +46,8 @@ test.beforeAll(async () => {
   const [other] = await db.select({ id: jobs.id }).from(jobs)
     .innerJoin(applications, eq(applications.jobId, jobs.id))
     .where(and(notInArray(jobs.id, [...people.interviewerJobIds, ...recruiterJobs]), eq(jobs.confidential, false)))
+    .groupBy(jobs.id)
+    .having(sql`count(${applications.id}) >= 2`)
     .limit(1);
   otherJob = other.id;
   // An application on the interviewer's job with other people's scorecards and none of theirs.
@@ -805,6 +807,9 @@ test.describe("agency portal database isolation (#358)", () => {
       "application_answers",
       "agencies",
       "agency_recruiters",
+      "agency_invites",
+      "agency_sessions",
+      "agency_api_keys",
       "agency_job_assignments",
     ];
     await asAgency(recruiterA, async (sql) => {

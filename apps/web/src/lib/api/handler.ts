@@ -11,6 +11,7 @@ import { db } from "../db";
 import { createRateLimiter } from "../rate-limit";
 import { DEMO_LIMITS, isDemoMode } from "../demo";
 import { bearerToken, keyLabel, lookupApiKey, type ApiKeyRecord } from "./keys";
+import { recordAgencyAudit } from "../agency-audit";
 import type { ApiRoute } from "./routes";
 import { checkAccess } from "./scopes";
 
@@ -112,6 +113,22 @@ export function apiHandler<R extends ApiRoute>(route: R, fn: Handler<R>) {
       const found = await lookupApiKey(token);
       if (!found.ok) {
         if (!allowBadAuth(ip)) return errorResponse("rate_limited", "Too many failed attempts.", undefined, { "Retry-After": "60" });
+        if (token.startsWith("pata_")) {
+          const agent = agentName(request.headers.get("x-pennyats-agent"));
+          await recordAgencyAudit({
+            actor: {
+              actorId: null,
+              actorType: agent ? "agency_agent" : "agency_api_key",
+              channel: agent ? "mcp" : "rest",
+              agent,
+            },
+            action: "agency_access_denied",
+            operation: route.operationId,
+            outcome: "denied",
+            resourceType: "staff_api",
+            meta: { reason: "agency_key_on_staff_route", path: route.path, method: route.method },
+          });
+        }
         const message =
           found.reason === "expired"
             ? "This API key has expired."
@@ -130,7 +147,25 @@ export function apiHandler<R extends ApiRoute>(route: R, fn: Handler<R>) {
 
       if (route.scope && route.permission) {
         const access = checkAccess({ scopes: key.scopes, user }, { scope: route.scope, permission: route.permission });
-        if (!access.ok) return errorResponse(access.code, access.message);
+        if (!access.ok) {
+          if (route.tag === "Agencies") {
+            const agent = agentName(request.headers.get("x-pennyats-agent"));
+            await recordAgencyAudit({
+              actor: {
+                actorId: user.id,
+                actorType: agent ? "agent" : "api_key",
+                channel: agent ? "mcp" : "rest",
+                agent,
+              },
+              action: "agency_access_denied",
+              operation: route.operationId,
+              outcome: "denied",
+              resourceType: "agency_admin",
+              meta: { reason: access.code, path: route.path, method: route.method },
+            });
+          }
+          return errorResponse(access.code, access.message);
+        }
       }
 
       const rawParams = await context.params;

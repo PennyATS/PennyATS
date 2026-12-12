@@ -94,7 +94,9 @@ test("migrated roles keep the access they had where the epic agrees", () => {
     "onboarding.complete_own_tasks", // everyone signed in (#268, docs/onboarding/architecture.md)
   ]);
   const apiPermissions = [...new Set(SCOPES.flatMap((s) => SCOPE_PERMISSIONS[s]))];
-  for (const p of apiPermissions) assert.equal(can({ role: "recruiter" }, p), p !== "privacy.delete", p);
+  for (const p of apiPermissions) {
+    assert.equal(can({ role: "recruiter" }, p), p !== "privacy.delete" && p !== "settings.manage", p);
+  }
   assert.deepEqual(scopesFor({ role: "admin" }), [...SCOPES]);
 });
 
