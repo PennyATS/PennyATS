@@ -1,8 +1,9 @@
-import { and, eq } from "drizzle-orm";
-import { applications, candidates, emails, emailTemplates, jobs, jobTeam, roles, settings, stages, users } from "@pennyats/db";
+import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { applications, candidates, emails, emailTemplates, interviewInterviewers, interviews, jobs, jobTeam, roles, settings, stages, users } from "@pennyats/db";
 import { BRAND } from "./brand";
 import { mergeTags, normalizeTag } from "./candidate-review";
 import { emailDocument, mergeValues, renderEmailHtml, renderEmailTemplate, templateHtml } from "./email-templates";
+import { notify } from "./notifications";
 import { can, jobPermissionsFrom } from "./permissions";
 import { effectivePermissions } from "./role-rules";
 import { sendSmtp, smtpConfigured, type OutboundMessage } from "./smtp";
@@ -214,4 +215,142 @@ export async function handleEmailAction(
   action: Extract<WorkflowAction, { type: "email" }>,
 ): Promise<ActionResult> {
   return sendWorkflowTemplateEmail(ctx, action);
+}
+
+/**
+ * Shared additive interviewer assignment reusable by workflow automation (#349), bulk actions,
+ * and the command palette (#249). Never adds anyone to `job_team` or widens access, preserves
+ * existing interviewers, checks scheduling conflicts, and commits membership + notification atomically.
+ */
+export async function assignInterviewerInTx(
+  ctx: Pick<ActionContext, "tx" | "jobId" | "applicationId" | "interviewId">,
+  input: { userId: string; interviewTemplateId?: string; actorId?: string | null },
+): Promise<"succeeded" | "skipped"> {
+  if (!ctx.applicationId) return "skipped";
+
+  const [job] = await ctx.tx
+    .select({ id: jobs.id, confidential: jobs.confidential, createdBy: jobs.createdBy })
+    .from(jobs)
+    .where(eq(jobs.id, ctx.jobId));
+  if (!job) return "skipped";
+
+  const [staff] = await ctx.tx
+    .select({ id: users.id, role: roles.key, roleRow: roles })
+    .from(users)
+    .innerJoin(roles, eq(roles.id, users.roleId))
+    .where(and(eq(users.id, input.userId), eq(users.active, true)));
+  if (!staff) return "skipped";
+
+  const team = await ctx.tx
+    .select({ jobId: jobTeam.jobId, teamRole: jobTeam.teamRole })
+    .from(jobTeam)
+    .where(and(eq(jobTeam.userId, staff.id), eq(jobTeam.jobId, job.id)));
+  const staffActor = { ...staff, permissions: effectivePermissions(staff.roleRow, null), jobPermissions: jobPermissionsFrom(team) };
+  const hasJobAccess =
+    team.length > 0 ||
+    job.createdBy === staff.id ||
+    (can(staffActor, "jobs.view_all") && (!job.confidential || can(staffActor, "jobs.view_confidential")));
+  if (!hasJobAccess) return "skipped";
+
+  // Resolve target interview: explicit event interview -> template selector -> single open interview
+  let targetId: string | null = null;
+  if (ctx.interviewId) {
+    targetId = ctx.interviewId;
+  } else if (input.interviewTemplateId) {
+    const matches = await ctx.tx
+      .select({ id: interviews.id })
+      .from(interviews)
+      .where(
+        and(
+          eq(interviews.applicationId, ctx.applicationId),
+          eq(interviews.templateId, input.interviewTemplateId),
+          isNull(interviews.cancelledAt),
+          isNull(interviews.completedAt),
+        ),
+      )
+      .limit(2);
+    if (matches.length !== 1) return "skipped";
+    targetId = matches[0].id;
+  } else {
+    const matches = await ctx.tx
+      .select({ id: interviews.id })
+      .from(interviews)
+      .where(
+        and(
+          eq(interviews.applicationId, ctx.applicationId),
+          isNull(interviews.cancelledAt),
+          isNull(interviews.completedAt),
+        ),
+      )
+      .limit(2);
+    if (matches.length !== 1) return "skipped";
+    targetId = matches[0].id;
+  }
+
+  // Serialize interviewer schedule checks against concurrent scheduling
+  await ctx.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${staff.id})::bigint)`);
+
+  const [target] = await ctx.tx
+    .select({
+      id: interviews.id,
+      applicationId: interviews.applicationId,
+      scheduledAt: interviews.scheduledAt,
+      durationMinutes: interviews.durationMinutes,
+      cancelledAt: interviews.cancelledAt,
+      completedAt: interviews.completedAt,
+    })
+    .from(interviews)
+    .where(and(eq(interviews.id, targetId), eq(interviews.applicationId, ctx.applicationId)))
+    .for("update");
+  if (!target || target.cancelledAt || target.completedAt) return "skipped";
+
+  // Check for schedule overlap if the target interview is already scheduled
+  if (target.scheduledAt) {
+    const startMs = target.scheduledAt.getTime();
+    const endMs = startMs + target.durationMinutes * 60_000;
+    const existing = await ctx.tx
+      .select({ scheduledAt: interviews.scheduledAt, durationMinutes: interviews.durationMinutes })
+      .from(interviewInterviewers)
+      .innerJoin(interviews, eq(interviews.id, interviewInterviewers.interviewId))
+      .where(
+        and(
+          eq(interviewInterviewers.userId, staff.id),
+          ne(interviews.id, target.id),
+          isNotNull(interviews.scheduledAt),
+          isNull(interviews.cancelledAt),
+          isNull(interviews.completedAt),
+        ),
+      );
+    for (const other of existing) {
+      if (!other.scheduledAt) continue;
+      const oStart = other.scheduledAt.getTime();
+      const oEnd = oStart + other.durationMinutes * 60_000;
+      if (startMs < oEnd && oStart < endMs) return "skipped";
+    }
+  }
+
+  const [inserted] = await ctx.tx
+    .insert(interviewInterviewers)
+    .values({ interviewId: target.id, userId: staff.id })
+    .onConflictDoNothing()
+    .returning({ userId: interviewInterviewers.userId });
+
+  if (inserted) {
+    await notify(ctx.tx, input.actorId ?? null, [
+      { userId: staff.id, kind: "interview_assigned", applicationId: ctx.applicationId, interviewId: target.id },
+    ]);
+  }
+  return "succeeded";
+}
+
+/** Workflow action handler for `assign_interviewer` (#349). */
+export async function handleAssignInterviewerAction(
+  ctx: ActionContext,
+  action: Extract<WorkflowAction, { type: "assign_interviewer" }>,
+): Promise<ActionResult> {
+  return assignInterviewerInTx(ctx, {
+    userId: action.userId,
+    interviewTemplateId: action.interviewTemplateId,
+    actorId: null,
+  });
 }
