@@ -30,5 +30,5 @@ test("notification filtering defaults on and applies each user's choices", () =>
     { userId: "b", kind: "stage_changed" as const },
   ];
   assert.deepEqual(filterPreferredNotifications(rows, preferences), rows.slice(1));
-  assert.deepEqual(normalizePreferences(null), { application: true, stage_changed: true, interview_assigned: true });
+  assert.deepEqual(normalizePreferences(null), { application: true, stage_changed: true, interview_assigned: true, workflow: true });
 });

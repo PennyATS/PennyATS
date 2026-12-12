@@ -1,10 +1,11 @@
 import { db } from "./db";
-import { handleAssignInterviewerAction, handleEmailAction, handleTagAction } from "./workflow-actions";
+import { handleAssignInterviewerAction, handleEmailAction, handleNotificationAction, handleTagAction } from "./workflow-actions";
 import { drainWorkflows, type WorkflowHandlers } from "./workflow-worker";
 
 export const workflowHandlers: WorkflowHandlers = {
   tag: handleTagAction,
   email: handleEmailAction,
+  notification: handleNotificationAction,
   assign_interviewer: handleAssignInterviewerAction,
 };
 const state = globalThis as typeof globalThis & { workflowWorkerStarted?: boolean };

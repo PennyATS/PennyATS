@@ -1,9 +1,10 @@
 import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { applications, candidates, emails, emailTemplates, interviewInterviewers, interviews, jobs, jobTeam, roles, settings, stages, users } from "@pennyats/db";
+import { applications, candidates, emails, emailTemplates, interviewInterviewers, interviews, jobs, jobTeam, notifications, roles, settings, stages, users } from "@pennyats/db";
 import { BRAND } from "./brand";
 import { mergeTags, normalizeTag } from "./candidate-review";
 import { emailDocument, mergeValues, renderEmailHtml, renderEmailTemplate, templateHtml } from "./email-templates";
 import { notify } from "./notifications";
+import { normalizePreferences } from "./personal-settings";
 import { can, jobPermissionsFrom } from "./permissions";
 import { effectivePermissions } from "./role-rules";
 import { sendSmtp, smtpConfigured, type OutboundMessage } from "./smtp";
@@ -353,4 +354,90 @@ export async function handleAssignInterviewerAction(
     interviewTemplateId: action.interviewTemplateId,
     actorId: null,
   });
+}
+
+/**
+ * Shared in-app notification sender reusable by workflow automation (#350), bulk actions,
+ * and the command palette (#249). Checks active status, job visibility, personal notification
+ * preferences, and deduplicates per action key inside the same transaction.
+ */
+export async function sendWorkflowNotificationInTx(
+  ctx: Pick<ActionContext, "tx" | "key" | "jobId" | "applicationId" | "interviewId">,
+  input: { recipient: "hiring_manager" | "recruiter"; actorId?: string | null },
+): Promise<"succeeded" | "skipped"> {
+  const [job] = await ctx.tx
+    .select({
+      id: jobs.id,
+      confidential: jobs.confidential,
+      createdBy: jobs.createdBy,
+      hiringManagerId: jobs.hiringManagerId,
+      recruiterId: jobs.recruiterId,
+    })
+    .from(jobs)
+    .where(eq(jobs.id, ctx.jobId));
+  if (!job) return "skipped";
+
+  const targetUserId = input.recipient === "hiring_manager" ? job.hiringManagerId : job.recruiterId;
+  if (!targetUserId) return "skipped";
+
+  const [staff] = await ctx.tx
+    .select({
+      id: users.id,
+      role: roles.key,
+      roleRow: roles,
+      preferences: users.notificationPreferences,
+    })
+    .from(users)
+    .innerJoin(roles, eq(roles.id, users.roleId))
+    .where(and(eq(users.id, targetUserId), eq(users.active, true)));
+  if (!staff) return "skipped";
+
+  const team = await ctx.tx
+    .select({ jobId: jobTeam.jobId, teamRole: jobTeam.teamRole })
+    .from(jobTeam)
+    .where(and(eq(jobTeam.userId, staff.id), eq(jobTeam.jobId, job.id)));
+  const staffActor = { ...staff, permissions: effectivePermissions(staff.roleRow, null), jobPermissions: jobPermissionsFrom(team) };
+  const hasJobAccess =
+    team.length > 0 ||
+    job.createdBy === staff.id ||
+    (can(staffActor, "jobs.view_all") && (!job.confidential || can(staffActor, "jobs.view_confidential")));
+  if (!hasJobAccess) return "skipped";
+
+  const prefs = normalizePreferences(staff.preferences);
+  if (!prefs.workflow) return "skipped";
+
+  // Idempotency: at most one notification per (userId, workflow step key)
+  const existing = await ctx.tx
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.userId, staff.id),
+        eq(notifications.kind, "workflow"),
+        sql`${notifications.data}->>'workflow_step_id' = ${ctx.key}`,
+      ),
+    )
+    .limit(1);
+  if (existing.length > 0) return "succeeded";
+
+  const data: Record<string, string> = { workflow_step_id: ctx.key };
+  if (!ctx.applicationId) data.jobId = ctx.jobId;
+
+  await ctx.tx.insert(notifications).values({
+    userId: staff.id,
+    actorId: input.actorId ?? null,
+    kind: "workflow",
+    applicationId: ctx.applicationId ?? null,
+    interviewId: ctx.interviewId ?? null,
+    data,
+  });
+  return "succeeded";
+}
+
+/** Workflow action handler for `notification` (#350). */
+export async function handleNotificationAction(
+  ctx: ActionContext,
+  action: Extract<WorkflowAction, { type: "notification" }>,
+): Promise<ActionResult> {
+  return sendWorkflowNotificationInTx(ctx, { recipient: action.recipient, actorId: null });
 }

@@ -12,7 +12,7 @@ export type { NotificationKind } from "./personal-settings";
 type NewNotification = {
   userId: string;
   kind: NotificationKind;
-  applicationId: string;
+  applicationId?: string | null;
   interviewId?: string | null;
   data?: Record<string, string>;
 };
@@ -31,7 +31,13 @@ export async function notify(ex: Executor, actorId: string | null, rows: NewNoti
   const preferences = new Map(recipients.map((r) => [r.id, normalizePreferences(r.preferences)]));
   const allowed = filterPreferredNotifications(values, preferences);
   if (allowed.length === 0) return;
-  await ex.insert(notifications).values(allowed.map((v) => ({ ...v, interviewId: v.interviewId ?? null, actorId, data: v.data ?? {} })));
+  await ex.insert(notifications).values(allowed.map((v) => ({
+    ...v,
+    applicationId: v.applicationId ?? null,
+    interviewId: v.interviewId ?? null,
+    actorId,
+    data: v.data ?? {},
+  })));
 }
 
 /**
@@ -95,13 +101,14 @@ export async function loadNotifications(userId: string, limit = 12): Promise<{ r
       id: r.id,
       createdAt: r.createdAt,
       read: r.readAt !== null,
-      href: r.candidateId ? `/candidates/${r.candidateId}` : "/",
+      href: r.candidateId ? `/candidates/${r.candidateId}` : (r.data.jobId ? `/jobs/${r.data.jobId}` : "/"),
       text: describeNotification(r.kind, {
         candidate: r.candidate ?? "A candidate",
         job: r.job ?? "a job",
         interview: r.interview ?? "an interview",
         actor: r.actor,
         stage: r.data.stage,
+        hasApplication: Boolean(r.candidateId),
       }),
     })),
   };
@@ -109,7 +116,7 @@ export async function loadNotifications(userId: string, limit = 12): Promise<{ r
 
 export function describeNotification(
   kind: string,
-  v: { candidate: string; job: string; interview: string; actor: string | null; stage?: string },
+  v: { candidate: string; job: string; interview: string; actor: string | null; stage?: string; hasApplication?: boolean },
 ): string {
   switch (kind) {
     case "application":
@@ -118,6 +125,10 @@ export function describeNotification(
       return `${v.actor ?? "Someone"} moved ${v.candidate} to ${v.stage ?? "a new stage"} on ${v.job}`;
     case "interview_assigned":
       return `You're on ${v.interview} with ${v.candidate} for ${v.job}`;
+    case "workflow":
+      return v.hasApplication === false
+        ? `Automation update on ${v.job}`
+        : `Automation update for ${v.candidate} on ${v.job}`;
     default:
       return "Something changed";
   }
