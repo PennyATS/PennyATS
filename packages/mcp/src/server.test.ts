@@ -33,6 +33,7 @@ test("read-only mode offers only read tools", () => {
     assert.ok(!readOnly.includes(name), `${name} must not be offered read-only`);
   }
   assert.ok(readOnly.includes("list_hires") && readOnly.includes("get_hire"), "hires can be read read-only");
+  assert.ok(readOnly.includes("list_workflow_rules"), "workflow rules can be listed read-only");
   assert.equal(toolsFor({ readOnly: false }).length, TOOLS.length);
 });
 
@@ -168,6 +169,24 @@ test("cancel_hire and start_hire preview first and only act with confirm: true",
   assert.deepEqual(write?.body, { reason_code: "withdrew", note: "Took another job" });
   await callTool(tool("start_hire"), { hire_id: HIRE, confirm: true }, opts);
   assert.equal(calls.filter((c) => c.method === "POST").pop()?.path, `/hires/${HIRE}/start`);
+});
+
+test("list_workflow_rules is read-only and only GETs /workflow-rules", async () => {
+  const t = tool("list_workflow_rules");
+  assert.equal(t.kind, "read");
+  const { client, calls } = fakeApi({
+    "GET /workflow-rules": {
+      data: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Onsite", enabled: true, scope: "job", trigger: "stage.entered", actions: [{ type: "tag", summary: 'Add tag "onsite-ready"' }] }],
+      next_cursor: null,
+    },
+  });
+  const out = JSON.parse((await callTool(t, { limit: 10 }, { client, readOnly: true, redact: true })).content[0].text);
+  assert.equal(out.data[0].name, "Onsite");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "GET");
+  assert.equal(calls[0].path, "/workflow-rules");
+  assert.equal(calls[0].query.get("limit"), "10");
+  assert.ok(calls.every((call) => call.method === "GET"));
 });
 
 test("suggest_past_candidates is read-only and forwards filters to /jobs/{id}/rediscovery", async () => {

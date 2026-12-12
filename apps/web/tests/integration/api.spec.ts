@@ -7,8 +7,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { and, asc, desc, eq } from "drizzle-orm";
-import { activity, agencies, agencyRecruiters, applicationNotes, applications, auditLog, candidates, hires, jobTeam, jobs, notes, settings, stages, users, webhookDeliveries, webhooks } from "@pennyats/db";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { activity, agencies, agencyRecruiters, applicationNotes, applications, auditLog, candidates, emailTemplates, hires, jobTeam, jobs, notes, roles, settings, stages, users, webhookDeliveries, webhooks, workflowRules } from "@pennyats/db";
 import { newWebhookSecret, sealWebhookSecret } from "../../src/lib/webhooks";
 import { expect, test } from "./fixtures";
 import { exportCandidate } from "../../src/lib/privacy";
@@ -848,6 +848,135 @@ test("public API: keys, scopes, visibility, privacy, and audit", async ({ reques
       });
     } finally {
       await db.delete(agencies).where(eq(agencies.id, agencyId));
+    }
+  });
+
+  await test.step("workflow rules are listed read-only, without secrets, and hide confidential jobs", async () => {
+    const secretUrl = `https://hooks.example/${suffix}?key=supersecret`;
+    const secretEmail = `leak-${suffix}@secret.example`;
+    const templateBody = `BODY_SECRET_${suffix}`;
+    const webhookId = randomUUID();
+    const [template] = await db.insert(emailTemplates).values({
+      name: `WF template ${suffix}`, subject: "Hello", body: templateBody, bodyHtml: `<p>${templateBody}</p>`,
+    }).returning();
+    const [confJob] = await db.insert(jobs).values({
+      slug: `wf-conf-${suffix}`, title: `Confidential WF ${suffix}`, status: "open", confidential: true, createdBy: people.admin.id,
+    }).returning();
+    const [role] = await db.insert(roles).values({
+      key: `custom_wfapi_${suffix}`,
+      name: `WF API ${suffix}`,
+      description: "Settings without confidential jobs",
+      permissions: ["settings.manage", "jobs.view", "jobs.view_all"],
+      isSystem: false,
+    }).returning();
+    const [limited] = await db.insert(users).values({
+      email: `wf-limited-${suffix}@example.com`, name: `WF Limited ${suffix}`, roleId: role.id, passwordHash: "x",
+    }).returning();
+    const limitedKey = (await key(limited.id, ["workflow:read"])).key;
+    const ruleIds: string[] = [];
+    try {
+      const insertRule = async (values: { name: string; jobId: string; enabled: boolean; definition: unknown }) => {
+        const [rule] = await db.transaction(async (tx) => {
+          await tx.execute(sql`select set_config('pennyats.actor_id', ${people.admin.id}, true)`);
+          return tx.insert(workflowRules).values(values).returning();
+        });
+        ruleIds.push(rule.id);
+        return rule;
+      };
+      const open = await insertRule({
+        name: `WF A ${suffix}`,
+        jobId,
+        enabled: true,
+        definition: {
+          trigger: "stage.entered",
+          conditions: { source: secretEmail, tag: `onsite-${suffix}` },
+          actions: [
+            { type: "tag", tag: "onsite-ready" },
+            { type: "email", templateId: template.id, recipient: "hiring_manager", allowRejected: false },
+            { type: "webhook", webhookId },
+            { type: "assign_interviewer", userId: people.admin.id },
+          ],
+        },
+      });
+      await insertRule({
+        name: `WF B ${suffix}`,
+        jobId,
+        enabled: false,
+        definition: { trigger: "application.received", conditions: {}, actions: [{ type: "tag", tag: "second" }] },
+      });
+      await insertRule({
+        name: `WF C ${suffix}`,
+        jobId,
+        enabled: false,
+        definition: { trigger: "application.hired", conditions: {}, actions: [{ type: "tag", tag: "third" }] },
+      });
+      const poisoned = await insertRule({
+        name: `WF poison ${suffix}`,
+        jobId,
+        enabled: false,
+        definition: { trigger: "stage.entered", conditions: {}, actions: [{ type: "webhook", webhookId, url: secretUrl, body: templateBody }] },
+      });
+      const secret = await insertRule({
+        name: `WF secret ${suffix}`,
+        jobId: confJob.id,
+        enabled: true,
+        definition: { trigger: "stage.entered", conditions: {}, actions: [{ type: "tag", tag: "exec" }] },
+      });
+
+      const listed = await call(admin, "listWorkflowRules", { query: { limit: "100" } });
+      expect(listed.status).toBe(200);
+      const dumped = JSON.stringify(listed.body);
+      for (const hidden of [secretUrl, secretEmail, templateBody, webhookId, "admin@example.com"]) {
+        expect(dumped, hidden).not.toContain(hidden);
+      }
+      const openRow = listed.body.data.find((rule: { id: string }) => rule.id === open.id);
+      expect(openRow).toMatchObject({ enabled: true, scope: "job", job_id: jobId, trigger: "stage.entered", confidential: false });
+      expect(openRow.conditions.source).toBeNull();
+      expect(openRow.conditions.tag).toBe(`onsite-${suffix}`);
+      expect(openRow.actions.map((action: { type: string }) => action.type)).toEqual(["tag", "email", "webhook", "assign_interviewer"]);
+      expect(openRow.actions[1].summary).toContain(`WF template ${suffix}`);
+      expect(openRow.actions[2].summary).toBe("Call a configured webhook");
+      expect(openRow.actions[3].summary.startsWith("Assign ")).toBe(true);
+      const poisonRow = listed.body.data.find((rule: { id: string }) => rule.id === poisoned.id);
+      expect(poisonRow.trigger).toBe("unavailable");
+      expect(poisonRow.actions).toEqual([]);
+      const secretRow = listed.body.data.find((rule: { id: string }) => rule.id === secret.id);
+      expect(secretRow.job_title).toBe(`Confidential WF ${suffix}`);
+      expect(secretRow.confidential).toBe(true);
+
+      const narrowed = await call(limitedKey, "listWorkflowRules", { query: { limit: "100" } });
+      expect(narrowed.status).toBe(200);
+      const narrowedIds = narrowed.body.data.map((rule: { id: string }) => rule.id);
+      expect(narrowedIds).toContain(open.id);
+      expect(narrowedIds).not.toContain(secret.id);
+      expect(JSON.stringify(narrowed.body)).not.toContain(`Confidential WF ${suffix}`);
+
+      expect((await call(overscoped, "listWorkflowRules")).body.error.code).toBe("forbidden");
+      await denied("listWorkflowRules");
+
+      const names = ["WF A", "WF B", "WF C"];
+      const ordered = names.map((name) => listed.body.data.find((rule: { name: string }) => rule.name.startsWith(`${name} `))?.name);
+      expect(ordered).toEqual(names.map((name) => `${name} ${suffix}`));
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      for (let i = 0; i < 100 && (cursor || i === 0); i++) {
+        const next = await call(admin, "listWorkflowRules", { query: { limit: "1", ...(cursor ? { cursor } : {}) } });
+        expect(next.body.data.length).toBeLessThanOrEqual(1);
+        if (next.body.data[0]) {
+          expect(seen.has(next.body.data[0].id)).toBe(false);
+          seen.add(next.body.data[0].id);
+        }
+        cursor = next.body.next_cursor;
+        if (!cursor) break;
+      }
+      expect(seen.has(open.id)).toBe(true);
+      expect(seen.has(secret.id)).toBe(true);
+    } finally {
+      if (ruleIds.length) await db.delete(workflowRules).where(inArray(workflowRules.id, ruleIds));
+      await db.delete(emailTemplates).where(eq(emailTemplates.id, template.id));
+      await db.delete(jobs).where(eq(jobs.id, confJob.id));
+      await db.delete(users).where(eq(users.id, limited.id));
+      await db.delete(roles).where(eq(roles.id, role.id));
     }
   });
 

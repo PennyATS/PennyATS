@@ -58,6 +58,9 @@
     },
     {
       "name": "Agencies"
+    },
+    {
+      "name": "Workflow"
     }
   ],
   "paths": {
@@ -7309,6 +7312,111 @@
         }
       }
     },
+    "/workflow-rules": {
+      "get": {
+        "operationId": "listWorkflowRules",
+        "tags": [
+          "Workflow"
+        ],
+        "summary": "List workflow automation rules",
+        "description": "Alphabetical and read only. Needs settings access. A job-scoped rule is included only when the key's user can see that job, including confidential jobs. The response has the rule id, name, enabled state, scope, and trigger, plus short action summaries. It omits webhook URLs, email addresses, template bodies, credentials, and run payloads. Creating and editing rules stays in Admin.\n\nScope: `workflow:read`. Permission: `settings.manage`.",
+        "security": [
+          {
+            "apiKey": [
+              "workflow:read"
+            ]
+          }
+        ],
+        "x-required-scope": "workflow:read",
+        "x-required-permission": "settings.manage",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1 to 100.",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next_cursor` from the previous page.",
+            "schema": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRulePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request didn't match the schema. `details` lists the problems.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, unknown, expired, or revoked key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks the scope (`missing_scope`), or its user lacks the permission (`forbidden`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the key's user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests for this key. Wait for `Retry-After` seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agencies/{id}/recruiters/{recruiterId}/keys/{keyId}": {
       "delete": {
         "operationId": "revokeAgencyApiKey",
@@ -9988,6 +10096,159 @@
         },
         "additionalProperties": false,
         "description": "Only the fields you send change."
+      },
+      "WorkflowRule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "generation": {
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "organization",
+              "job"
+            ]
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "job_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidential": {
+            "type": "boolean"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "conditions": {
+            "type": "object",
+            "properties": {
+              "stage": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tag": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "department": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "stage",
+              "source",
+              "tag",
+              "department"
+            ],
+            "additionalProperties": false
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRuleAction"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "generation",
+          "scope",
+          "job_id",
+          "job_title",
+          "confidential",
+          "trigger",
+          "conditions",
+          "actions"
+        ],
+        "additionalProperties": false,
+        "description": "A workflow automation rule. Read only. Run history, webhook URLs, and contact details are not included."
+      },
+      "WorkflowRuleAction": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "tag",
+              "email",
+              "notification",
+              "webhook",
+              "assign_interviewer"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "summary"
+        ],
+        "additionalProperties": false,
+        "description": "What one rule action does. Summaries omit template bodies, webhook URLs, and email addresses."
+      },
+      "WorkflowRulePage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowRule"
+            }
+          },
+          "next_cursor": {
+            "description": "Pass as `cursor` to get the next page. Null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "next_cursor"
+        ],
+        "additionalProperties": false,
+        "description": "Workflow rules in alphabetical order."
       }
     }
   },
@@ -10159,6 +10420,13 @@
       "description": "Create and update hire records, change their status, and cancel them",
       "permissions": [
         "onboarding.manage_hires"
+      ]
+    },
+    {
+      "scope": "workflow:read",
+      "description": "List workflow automation rules the key's user can see (admin only, read only)",
+      "permissions": [
+        "settings.manage"
       ]
     },
     {
