@@ -17,6 +17,8 @@ import {
   jobs,
   notes,
   schedulingDeliveries,
+  workflowRuns,
+  workflowSteps,
   scorecards,
   settings,
   stages,
@@ -335,6 +337,11 @@ export async function exportCandidate(candidateId: string) {
   return {
     exportedAt: new Date().toISOString(),
     profile: { ...profile, resumeOnFile: Boolean(resumeKey) },
+    workflowHistory: appIds.length ? await db().select({ applicationId: workflowRuns.applicationId,
+      trigger: workflowRuns.trigger, at: workflowRuns.createdAt, position: workflowSteps.position,
+      action: sql<string>`${workflowSteps.action}->>'type'`, status: workflowSteps.status })
+      .from(workflowRuns).innerJoin(workflowSteps, eq(workflowSteps.runId, workflowRuns.id))
+      .where(inArray(workflowRuns.applicationId, appIds)).orderBy(workflowRuns.createdAt, workflowSteps.position) : [],
     voluntaryEeo: eeo ? {
       ...eeo,
       gender: eeo.gender

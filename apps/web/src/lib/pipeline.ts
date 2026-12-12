@@ -6,6 +6,8 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { applications, candidates, interviewInterviewers, interviews, jobTeam, hires, notes, scorecards, users } from "@pennyats/db";
 import type { SessionUser } from "./auth";
+import { randomUUID } from "node:crypto";
+import { publishWorkflowEvent } from "./workflow-events";
 import { sendStageEntryEmail } from "./candidate-email";
 import { mergeTags, normalizeTag } from "./candidate-review";
 import { db } from "./db";
@@ -63,7 +65,9 @@ export async function setApplicationStatus(
   const hire = await db().transaction(async (tx) => {
     // Moving an application out of hired is refused while its hire is still going: cancel the hire
     // first (docs/onboarding/architecture.md). No automatic cancel.
-    if (app.status === "hired") {
+    const [current] = await tx.select().from(applications).where(eq(applications.id, app.id)).for("update");
+    if (!current || current.status === status) return false;
+    if (current.status === "hired") {
       const [open] = await tx.select({ status: hires.status }).from(hires).where(eq(hires.applicationId, app.id));
       if (open && !UNHIRE_OK_STATUSES.includes(open.status)) throw new HireOpenError();
     }
@@ -71,14 +75,18 @@ export async function setApplicationStatus(
       .update(applications)
       .set({ status, rejectionReason: status === "rejected" ? stored : null })
       .where(eq(applications.id, app.id));
-    await logActivity(tx, {
+    const eventId = await logActivity(tx, {
       applicationId: app.id,
       actorId: user.id,
       type: status === "active" ? "reopened" : status,
       data: stored ? { reason: stored } : {},
     });
+    if (status === "hired" || status === "rejected") await publishWorkflowEvent(tx, {
+      id: eventId, applicationId: app.id, triggers: [{ type: status === "hired" ? "application.hired" : "application.rejected" }],
+    });
     return status === "hired" ? ensureHire(tx, app, user.id, opts.hireDetails ?? null) : null;
   });
+  if (hire === false) return null;
   let hireRow: HireRow | null = null;
   if (hire) {
     hireRow = hire.hire;
@@ -121,9 +129,10 @@ type ScorecardContext = NonNullable<Awaited<ReturnType<typeof loadScorecardConte
 export async function submitScorecard(user: SessionUser, ctx: ScorecardContext, value: ScorecardInput): Promise<string> {
   const { app, stageName, interview } = ctx;
   const id = await db().transaction(async (tx) => {
+    const proposedId = randomUUID();
     const insert = tx
       .insert(scorecards)
-      .values({ applicationId: app.id, authorId: user.id, stageName, interviewId: interview?.id ?? null, ...value });
+      .values({ id: proposedId, applicationId: app.id, authorId: user.id, stageName, interviewId: interview?.id ?? null, ...value });
     const set = { ...value, updatedAt: new Date() };
     const [row] = interview
       ? await insert
@@ -146,6 +155,8 @@ export async function submitScorecard(user: SessionUser, ctx: ScorecardContext, 
       type: "scorecard_submitted",
       data: interview ? { stage: stageName, interview: interview.name } : { stage: stageName },
     });
+    if (row.id === proposedId) await publishWorkflowEvent(tx, { id: row.id, applicationId: app.id,
+      interviewId: interview?.id, triggers: [{ type: "feedback.submitted" }] });
     await queueWebhookEvent(tx, "scorecard.submitted", {
       scorecard_id: row.id,
       application_id: app.id,

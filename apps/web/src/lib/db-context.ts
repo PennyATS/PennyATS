@@ -36,6 +36,7 @@ function holder(): { actor: Ctx["actor"] } | null {
 /** The role-based flags the policies read. Team roles are looked up in the database. */
 export function actorFlags(user: Actor & { id: string }): Ctx["actor"] {
   const flags: string[] = [];
+  if (can(user, "settings.manage")) flags.push("workflow_manage");
   if (can(user, "jobs.view_all")) flags.push("view_all_jobs");
   if (can(user, "jobs.view_confidential")) flags.push("view_confidential");
   if (can(user, "scorecards.view_all")) flags.push("view_all_scorecards");

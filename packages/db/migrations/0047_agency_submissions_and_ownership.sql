@@ -42,7 +42,6 @@ CREATE INDEX "agency_ownership_agency_idx" ON "agency_candidate_ownership" USING
 CREATE INDEX "agency_submissions_agency_job_idx" ON "agency_submissions" USING btree ("agency_id","job_id","accepted_at");--> statement-breakpoint
 CREATE INDEX "agency_submissions_candidate_idx" ON "agency_submissions" USING btree ("candidate_id");--> statement-breakpoint
 CREATE INDEX "agency_submissions_recruiter_idx" ON "agency_submissions" USING btree ("recruiter_id");
-
 --> statement-breakpoint
 ALTER TABLE public.agency_candidate_ownership ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
@@ -57,5 +56,5 @@ CREATE POLICY agency_submissions_system ON public.agency_submissions
 ALTER TABLE "agency_candidate_ownership" ADD CONSTRAINT "agency_ownership_email_nonblank" CHECK (btrim("normalized_email") <> '');--> statement-breakpoint
 ALTER TABLE "agency_candidate_ownership" ADD CONSTRAINT "agency_ownership_window_valid" CHECK ("expires_at" > "starts_at" AND "ownership_days" > 0);--> statement-breakpoint
 ALTER TABLE "agency_submissions" ADD CONSTRAINT "agency_submissions_name_nonblank" CHECK (btrim("submitted_name") <> '');--> statement-breakpoint
-ALTER TABLE "agency_submissions" ADD CONSTRAINT "agency_submissions_email_nonblank" CHECK (btrim("submitted_email") <> '');
+ALTER TABLE "agency_submissions" ADD CONSTRAINT "agency_submissions_email_nonblank" CHECK (btrim("submitted_email") <> '');--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "candidates_email_lower_idx" ON "candidates" USING btree (lower(btrim("email")));

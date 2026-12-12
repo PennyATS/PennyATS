@@ -57,12 +57,14 @@ export async function addRediscoveryCandidate(
     return { ok: false, error: "You do not have access to this candidate." };
   }
 
-  const started = await startApplication(db(), {
-    candidateId,
-    jobId,
-    actorId: user.id,
-    source: "rediscovery",
-  });
+  const started = await db().transaction((tx) =>
+    startApplication(tx, {
+      candidateId,
+      jobId,
+      actorId: user.id,
+      source: "rediscovery",
+    }),
+  );
   return { ok: true, created: started.created, applicationId: started.applicationId };
 }
 

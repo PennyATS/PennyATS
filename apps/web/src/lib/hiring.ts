@@ -17,6 +17,8 @@ import type { SessionUser } from "./auth";
 import { can, jobPermissionsFrom } from "./permissions";
 import { isUuid, type CandidateInput } from "./validation";
 import { jobWatchers, notify } from "./notifications";
+import { publishWorkflowEvent, type WorkflowTx } from "./workflow-events";
+import { mergeTags } from "./candidate-review";
 import { queueWebhookEvent } from "./webhooks";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -96,7 +98,8 @@ export async function logActivity(
     data?: Record<string, unknown>;
   },
 ) {
-  await ex.insert(activity).values({ ...entry, data: entry.data ?? {} });
+  const [row] = await ex.insert(activity).values({ ...entry, data: entry.data ?? {} }).returning({ id: activity.id });
+  return row.id;
 }
 
 /**
@@ -105,9 +108,10 @@ export async function logActivity(
  * Returns created: false when the candidate already applied to this job.
  */
 export async function addApplication(
-  ex: Executor,
+  ex: WorkflowTx,
   input: {
     jobId: string;
+    tags?: readonly string[];
     candidate: CandidateInput & { source: string | null };
     resume?: {
       key: string;
@@ -175,6 +179,7 @@ export async function addApplication(
     jobId: input.jobId,
     actorId: input.actorId,
     source: candidate.source,
+    tags: input.tags,
     attribution: input.attribution,
   });
   return { candidateId, ...started };
@@ -186,8 +191,8 @@ export async function addApplication(
  * Returns created: false when they already have an application for this job.
  */
 export async function startApplication(
-  ex: Executor,
-  input: { candidateId: string; jobId: string; actorId: string | null; source: string | null; attribution?: Record<string, string> },
+  ex: WorkflowTx,
+  input: { candidateId: string; jobId: string; actorId: string | null; source: string | null; tags?: readonly string[]; attribution?: Record<string, string> },
 ): Promise<{ applicationId: string | null; created: boolean }> {
   const { candidateId } = input;
   const [firstStage] = await ex
@@ -205,6 +210,12 @@ export async function startApplication(
 
   if (!application) return { applicationId: null, created: false };
 
+  if (input.tags?.length) {
+    const [candidate] = await ex.select({ tags: candidates.tags }).from(candidates).where(eq(candidates.id, candidateId)).for("update");
+    await ex.update(candidates).set({ tags: mergeTags(candidate.tags, input.tags) }).where(eq(candidates.id, candidateId));
+  }
+  await publishWorkflowEvent(ex, { id: application.id, applicationId: application.id, source: input.source,
+    triggers: firstStage ? [{ type: "application.received" }, { type: "stage.entered", stageId: firstStage.id }] : [{ type: "application.received" }] });
   if (firstStage) await createStageInterviews(ex, application.id, firstStage.id, input.actorId);
   await logActivity(ex, {
     applicationId: application.id,
@@ -276,18 +287,23 @@ export async function moveApplication(user: SessionUser, applicationId: string, 
   if (!app || app.status !== "active" || app.stageId === stageId) return null;
   if (!(await stageBelongsToJob(stageId, app.jobId))) return null;
 
-  await db().transaction(async (tx) => {
+  return db().transaction(async (tx) => {
+    const [current] = await tx.select().from(applications).where(eq(applications.id, app.id)).for("update");
+    if (!current || current.status !== "active" || current.stageId === stageId) return null;
     await tx
       .update(applications)
       .set({ stageId, stageChangedAt: new Date() })
       .where(eq(applications.id, app.id));
     await createStageInterviews(tx, app.id, stageId, user.id);
-    await logActivity(tx, {
+    const eventId = await logActivity(tx, {
       applicationId: app.id,
       actorId: user.id,
       type: "stage_changed",
-      data: { from: app.stageId, to: stageId },
+      data: { from: current.stageId, to: stageId },
     });
+    await publishWorkflowEvent(tx, { id: eventId, applicationId: app.id, triggers: [
+      { type: "stage.entered", stageId }, ...(current.stageId ? [{ type: "stage.left" as const, stageId: current.stageId }] : []),
+    ] });
     const [stage] = await tx.select({ name: stages.name }).from(stages).where(eq(stages.id, stageId));
     const watchers = await jobWatchers(tx, app.jobId);
     await notify(tx, user.id, watchers.map((userId) => ({ userId, kind: "stage_changed" as const, applicationId: app.id, data: { stage: stage?.name ?? "" } })));
@@ -295,12 +311,12 @@ export async function moveApplication(user: SessionUser, applicationId: string, 
       application_id: app.id,
       candidate_id: app.candidateId,
       job_id: app.jobId,
-      from_stage_id: app.stageId,
+      from_stage_id: current.stageId,
       to_stage_id: stageId,
       to_stage_name: stage?.name ?? null,
     }, app.candidateId);
+    return current;
   });
-  return app;
 }
 
 /** Stage label a scorecard is filed under: the application's current stage. */

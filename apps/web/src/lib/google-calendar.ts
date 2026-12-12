@@ -1,3 +1,4 @@
+import { publishWorkflowEvent } from "./workflow-events";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import {
@@ -295,14 +296,19 @@ export async function pullGoogleInterview(interviewId: string): Promise<"unchang
       row.interview.durationMinutes !== minutes || row.interview.scheduledTimeZone !== zone ||
       row.interview.meetingLocation !== location;
     await db().transaction(async (tx) => {
+      const [current] = await tx.select({ at: interviews.scheduledAt }).from(interviews).where(eq(interviews.id, interviewId)).for("update");
       await tx.update(interviews).set({ scheduledAt: start, durationMinutes: minutes,
         scheduledTimeZone: zone, meetingLocation: location, googleRsvps: rsvps,
         googleEventEtag: event.etag ?? null, googleSyncError: null, googleLastSyncedAt: new Date() })
         .where(eq(interviews.id, interviewId));
-      if (changed) await logActivity(tx, { applicationId: row.application.id, actorId: null,
+      if (current && (changed || current.at?.getTime() !== start.getTime())) {
+        const eventId = await logActivity(tx, { applicationId: row.application.id, actorId: null,
         type: "interview_scheduled", data: { interview: row.interview.name, at: start.toISOString(),
           previousAt: row.interview.scheduledAt?.toISOString() ?? null, timeZone: zone,
           source: "google_calendar" } });
+        if (current.at?.getTime() !== start.getTime()) await publishWorkflowEvent(tx, { id: eventId,
+          applicationId: row.application.id, interviewId, triggers: [{ type: "interview.scheduled" }] });
+      }
     });
     if (changed) await (await import("./scheduling-delivery")).queueInterviewReminders(interviewId);
     return changed ? "updated" : "unchanged";
