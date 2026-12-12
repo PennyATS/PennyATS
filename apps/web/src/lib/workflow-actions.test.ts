@@ -30,9 +30,10 @@ import { drainWorkflows } from "./workflow-worker";
 const appUrl = process.env.APP_DATABASE_URL;
 const adminUrl = process.env.DATABASE_URL;
 
-test("workflowHandlers registers tag, email, and assign_interviewer action handlers", () => {
+test("workflowHandlers registers tag, email, notification, and assign_interviewer action handlers", () => {
   assert.equal(typeof workflowHandlers.tag, "function");
   assert.equal(typeof workflowHandlers.email, "function");
+  assert.equal(typeof workflowHandlers.notification, "function");
   assert.equal(typeof workflowHandlers.assign_interviewer, "function");
 });
 
@@ -489,6 +490,159 @@ test(
 
       const notifs = await adminDb.select().from(notifications).where(eq(notifications.userId, newInt.id));
       assert.equal(notifs.length, 1);
+    } finally {
+      for (const id of ruleIds) await adminDb.delete(workflowRules).where(eq(workflowRules.id, id));
+      for (const id of jobIds) await adminDb.delete(jobs).where(eq(jobs.id, id));
+      for (const id of candIds) await adminDb.delete(candidates).where(eq(candidates.id, id));
+      for (const id of userIds) await adminDb.delete(users).where(eq(users.id, id));
+      await rlsSql.end();
+      await adminSql.end();
+    }
+  },
+);
+
+test(
+  "notification action delivers to authorized recipient and respects personal workflow preference suppression",
+  { skip: !appUrl || !adminUrl ? "APP_DATABASE_URL and DATABASE_URL required" : false },
+  async () => {
+    const adminSql = postgres(adminUrl!, { max: 2, onnotice: () => {} });
+    const adminDb = drizzle(adminSql, { schema });
+
+    let currentSettings: { actorId: string | null; flags: string[] } = { actorId: null, flags: ["system"] };
+    const rlsSql = postgres(appUrl!, { max: 2, onnotice: () => {} });
+    const prime = (tx: postgres.TransactionSql, s: { actorId: string | null; flags: readonly string[] }) =>
+      tx`select set_config('pennyats.actor_id', ${s.actorId ?? ""}, true), set_config('pennyats.flags', ${s.flags.join(",")}, true)`;
+    const rlsClient = {
+      options: rlsSql.options,
+      unsafe(query: string, params?: unknown[]) {
+        const s = currentSettings;
+        const run = (values: boolean) =>
+          rlsSql.begin(async (tx) => {
+            await prime(tx, s);
+            const q = tx.unsafe(query, params as never[]);
+            return values ? await q.values() : await q;
+          });
+        return {
+          then<T1, T2>(resolve: (v: unknown) => T1, reject?: (e: unknown) => T2) {
+            return run(false).then(resolve, reject);
+          },
+          values: () => run(true),
+        };
+      },
+      begin<T>(cb: (tx: postgres.TransactionSql) => Promise<T>) {
+        const s = currentSettings;
+        return rlsSql.begin(async (tx) => {
+          await prime(tx, s);
+          return cb(tx);
+        });
+      },
+    };
+    const rlsDb = drizzle(rlsClient as unknown as postgres.Sql, { schema });
+
+    const ruleIds: string[] = [];
+    const jobIds: string[] = [];
+    const candIds: string[] = [];
+    const userIds: string[] = [];
+
+    try {
+      const suffix = randomUUID().slice(0, 8);
+      const [adminRole] = await adminDb.select().from(roles).where(eq(roles.key, "admin")).limit(1);
+      const [hmRole] = await adminDb.select().from(roles).where(eq(roles.key, "hiring_manager")).limit(1);
+      const [recRole] = await adminDb.select().from(roles).where(eq(roles.key, "recruiter")).limit(1);
+      assert.ok(adminRole && hmRole && recRole);
+
+      const [adminUser] = await adminDb
+        .insert(users)
+        .values({ email: `nt-admin-${suffix}@example.com`, name: "NT Admin", roleId: adminRole.id, passwordHash: "x" })
+        .returning();
+      userIds.push(adminUser.id);
+
+      const [hmUser] = await adminDb
+        .insert(users)
+        .values({ email: `nt-hm-${suffix}@example.com`, name: "NT HM", roleId: hmRole.id, passwordHash: "x" })
+        .returning();
+      userIds.push(hmUser.id);
+
+      const [mutedRec] = await adminDb
+        .insert(users)
+        .values({
+          email: `nt-rec-${suffix}@example.com`,
+          name: "Muted Recruiter",
+          roleId: recRole.id,
+          passwordHash: "x",
+          notificationPreferences: { application: true, stage_changed: true, interview_assigned: true, workflow: false },
+        })
+        .returning();
+      userIds.push(mutedRec.id);
+
+      const [job] = await adminDb
+        .insert(jobs)
+        .values({
+          slug: `nt-job-${suffix}`,
+          title: "NT Job",
+          status: "open",
+          confidential: false,
+          hiringManagerId: hmUser.id,
+          recruiterId: mutedRec.id,
+          createdBy: adminUser.id,
+        })
+        .returning();
+      jobIds.push(job.id);
+      await adminDb.insert(jobTeam).values([
+        { jobId: job.id, userId: hmUser.id, teamRole: "hiring_manager" },
+        { jobId: job.id, userId: mutedRec.id, teamRole: "recruiter" },
+      ]);
+
+      const [stage] = await adminDb.insert(stages).values({ jobId: job.id, name: "Offer", position: 1 }).returning();
+      const [cand] = await adminDb
+        .insert(candidates)
+        .values({ fullName: "NT Candidate", email: `nt-cand-${suffix}@example.com` })
+        .returning();
+      candIds.push(cand.id);
+      const [app] = await adminDb
+        .insert(applications)
+        .values({ candidateId: cand.id, jobId: job.id, stageId: stage.id, status: "active" })
+        .returning();
+
+      currentSettings = {
+        actorId: adminUser.id,
+        flags: ["workflow_manage", "view_all_jobs", "view_confidential", "view_all_scorecards", "phone_screen_read"],
+      };
+      const [rule] = await rlsDb
+        .insert(workflowRules)
+        .values({
+          name: "Notify HM and Muted Recruiter",
+          jobId: job.id,
+          enabled: true,
+          definition: {
+            trigger: "stage.entered",
+            conditions: { stage: stage.id },
+            actions: [
+              { type: "notification", recipient: "hiring_manager" },
+              { type: "notification", recipient: "recruiter" },
+            ],
+          },
+        })
+        .returning();
+      ruleIds.push(rule.id);
+
+      const eventId = randomUUID();
+      await rlsDb.transaction(async (tx) => {
+        await publishWorkflowEvent(tx, { id: eventId, applicationId: app.id, triggers: [{ type: "stage.entered", stageId: stage.id }] });
+      });
+      await drainWorkflows(rlsDb, workflowHandlers);
+
+      const hmNotifs = await adminDb.select().from(notifications).where(eq(notifications.userId, hmUser.id));
+      assert.equal(hmNotifs.length, 1);
+      assert.equal(hmNotifs[0].kind, "workflow");
+
+      const recNotifs = await adminDb.select().from(notifications).where(eq(notifications.userId, mutedRec.id));
+      assert.equal(recNotifs.length, 0);
+
+      const [run] = await adminDb.select().from(workflowRuns).where(eq(workflowRuns.eventId, eventId));
+      const steps = await adminDb.select().from(workflowSteps).where(eq(workflowSteps.runId, run.id)).orderBy(workflowSteps.position);
+      assert.equal(steps[0].status, "succeeded");
+      assert.equal(steps[1].status, "skipped");
     } finally {
       for (const id of ruleIds) await adminDb.delete(workflowRules).where(eq(workflowRules.id, id));
       for (const id of jobIds) await adminDb.delete(jobs).where(eq(jobs.id, id));

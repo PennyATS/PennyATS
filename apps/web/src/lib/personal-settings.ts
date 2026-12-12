@@ -2,7 +2,7 @@ import { isEmail, normalizeEmail, type Parsed } from "./validation";
 
 export const AVATAR_COLORS = ["sage", "blue", "plum", "amber"] as const;
 export type AvatarColor = (typeof AVATAR_COLORS)[number];
-export const NOTIFICATION_KINDS = ["application", "stage_changed", "interview_assigned"] as const;
+export const NOTIFICATION_KINDS = ["application", "stage_changed", "interview_assigned", "workflow"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export type NotificationPreferences = Record<NotificationKind, boolean>;
 
@@ -34,6 +34,7 @@ export function normalizePreferences(value: unknown): NotificationPreferences {
     application: input.application !== false,
     stage_changed: input.stage_changed !== false,
     interview_assigned: input.interview_assigned !== false,
+    workflow: input.workflow !== false,
   };
 }
 

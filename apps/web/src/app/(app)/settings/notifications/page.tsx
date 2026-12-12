@@ -7,7 +7,12 @@ import { NOTIFICATION_KINDS, normalizePreferences } from "@/lib/personal-setting
 import { saveNotificationPreferencesAction } from "./actions";
 
 export const metadata = { robots: { index: false, follow: false } };
-const LABELS = { application: "New application", stage_changed: "Stage move", interview_assigned: "Interview assigned" } as const;
+const LABELS = {
+  application: "New application",
+  stage_changed: "Stage move",
+  interview_assigned: "Interview assigned",
+  workflow: "Workflow automations",
+} as const;
 
 export default async function NotificationSettingsPage() {
   const user = await requireUser();
