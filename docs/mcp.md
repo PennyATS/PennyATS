@@ -28,6 +28,7 @@ It talks to PennyATS only through the [public REST API](api.md) with a scoped AP
 | `list_email_templates` | read | `templates:read` | Templates to draft from |
 | `draft_email` | read | `templates:read` | Fill a template for one application. Nothing is sent. |
 | `list_hires` | read | `hires:read` | Hire records with status, start date, manager, and missing details |
+| `list_workflow_rules` | read | `workflow:read` | Automation rules the person can see. Read only: no run, edit, or secrets |
 | `get_hire` | read | `hires:read` | One hire record |
 | `move_candidate_stage` | write | `applications:write` | Move by stage id or name, with all the usual side effects |
 | `add_note` | write | `notes:write` | Add a note as the key's user |

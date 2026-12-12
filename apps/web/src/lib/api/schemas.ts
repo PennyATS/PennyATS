@@ -751,3 +751,37 @@ export const RevokeAgencyApiKeyResult = z.object({
   id: Id,
   revoked: z.literal(true),
 });
+
+export const WorkflowRuleAction = named(
+  "WorkflowRuleAction",
+  z.object({
+    type: z.enum(["tag", "email", "notification", "webhook", "assign_interviewer"]),
+    summary: z.string(),
+  }),
+  "What one rule action does. Summaries omit template bodies, webhook URLs, and email addresses.",
+);
+
+export const WorkflowRule = named(
+  "WorkflowRule",
+  z.object({
+    id: Id,
+    name: z.string(),
+    enabled: z.boolean(),
+    generation: z.number().int(),
+    scope: z.enum(["organization", "job"]),
+    job_id: Id.nullable(),
+    job_title: z.string().nullable(),
+    confidential: z.boolean(),
+    trigger: z.string(),
+    conditions: z.object({
+      stage: z.string().nullable(),
+      source: z.string().nullable(),
+      tag: z.string().nullable(),
+      department: z.string().nullable(),
+    }),
+    actions: z.array(WorkflowRuleAction),
+  }),
+  "A workflow automation rule. Read only. Run history, webhook URLs, and contact details are not included.",
+);
+
+export const WorkflowRulePage = named("WorkflowRulePage", page(WorkflowRule), "Workflow rules in alphabetical order.");

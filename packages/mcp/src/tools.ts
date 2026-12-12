@@ -521,6 +521,18 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "list_workflow_rules",
+    title: "List workflow rules",
+    kind: "read",
+    description:
+      "Read only (`workflow:read`, and the person needs settings access). Lists automation rules they can see: name, whether it is enabled, job or workspace scope, trigger, and a short summary of each action. Omits webhook URLs, email addresses, template bodies, and run history. Does not run or change a rule.",
+    input: {
+      limit: z.number().int().min(1).max(100).default(25),
+      cursor: z.string().optional().describe("next_cursor from a previous call"),
+    },
+    run: async (client, a) => client.get("/workflow-rules", { limit: a.limit ?? 25, cursor: a.cursor }),
+  },
+  {
     name: "list_agencies",
     title: "List recruiting agencies",
     kind: "read",

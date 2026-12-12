@@ -733,6 +733,19 @@ export const routes = {
     status: 201,
     audit: { resourceIdFrom: "params" },
   }),
+  listWorkflowRules: route({
+    operationId: "listWorkflowRules",
+    method: "GET",
+    path: "/workflow-rules",
+    tag: "Workflow",
+    summary: "List workflow automation rules",
+    description:
+      "Alphabetical and read only. Needs settings access. A job-scoped rule is included only when the key's user can see that job, including confidential jobs. The response has the rule id, name, enabled state, scope, and trigger, plus short action summaries. It omits webhook URLs, email addresses, template bodies, credentials, and run payloads. Creating and editing rules stays in Admin.",
+    scope: "workflow:read",
+    permission: "settings.manage",
+    query: s.PageQuery,
+    response: s.WorkflowRulePage,
+  }),
   revokeAgencyApiKey: route({
     operationId: "revokeAgencyApiKey",
     method: "DELETE",

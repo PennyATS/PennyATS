@@ -132,11 +132,14 @@ Each key may make 300 requests a minute by default (`API_RATE_LIMIT_PER_MINUTE`)
 | POST | `/applications/{id}/emails` | `emails:send` |
 | GET | `/email-templates` | `templates:read` |
 | GET | `/reports/{table}` | `reports:read` |
+| GET | `/workflow-rules` | `workflow:read` |
 | GET, POST | `/hires` | `hires:read`, `hires:write` |
 | GET, PATCH | `/hires/{id}` | `hires:read`, `hires:write` |
 | POST | `/hires/{id}/start` | `hires:write` |
 | POST | `/hires/{id}/cancel` | `hires:write` |
 | GET | `/hires/{id}/events` | `hires:read` |
+
+`GET /workflow-rules` lists automation rules for a key whose user can manage settings. It is read only: there is no API to create, edit, enable, or run a rule. Job-scoped rules appear only for jobs the key's user can see, including confidential jobs. Each rule includes its id, name, enabled state, scope, trigger, and a short action summary. Webhook URLs, email addresses, template bodies, and run payloads are not included. Changing a rule stays in Admin > Automations, where the change is audited.
 
 The endpoints run the same code as the app. Moving an application through the API logs stage history, creates the stage's planned interviews, sends the stage's automatic email if one is set, notifies the hiring team, and fires a webhook, exactly like dragging a card on the pipeline board. Adding a candidate or an application through the API runs the same integrity check as the add-candidate form ([docs/integrity/checks.md](integrity/checks.md)). `GET /candidates/{id}/integrity` returns observations for a person to review: there is no score, and related records the key's user cannot see are counted, never identified.
 
