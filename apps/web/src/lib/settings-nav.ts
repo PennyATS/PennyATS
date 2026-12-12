@@ -31,6 +31,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { href: "/settings/agencies", label: "Recruiting agencies", description: "External agency partners, fee terms, job assignments, and recruiter access.", group: "People and access", permission: "settings.manage" },
   { href: "/settings/setup", label: "Setup checklist", description: "The steps to get this workspace ready for hiring.", group: "Organization", permission: "settings.manage" },
   { href: "/settings/organization", label: "Organization", description: "Rejection reasons, default stages, departments, and locations.", group: "Organization", permission: "settings.manage" },
+  { href: "/settings/automations", label: "Automations", description: "Workflow rules that run actions automatically on hiring events.", group: "Organization", permission: "settings.manage" },
   { href: "/settings/branding", label: "Careers branding", description: "Company name, logo, and colors on the careers page.", group: "Organization", permission: "settings.manage" },
   { href: "/settings/domain", label: "Domain", description: "Staff and careers addresses, and what your proxy sends.", group: "Organization", permission: "settings.manage" },
   { href: "/settings/email", label: "Email", description: "Outgoing email (SMTP) for candidates and invites.", group: "Integrations", permission: "settings.manage" },
