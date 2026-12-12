@@ -330,7 +330,7 @@ test("UI, REST, and MCP candidate submission, ownership rules, concurrency, exac
   //    while Agency A's historical ownership row and submissions remain intact
   await db
     .update(agencyCandidateOwnership)
-    .set({ expiresAt: new Date(Date.now() - 1000) })
+    .set({ startsAt: new Date(Date.now() - 10_000), expiresAt: new Date(Date.now() - 1_000) })
     .where(eq(agencyCandidateOwnership.id, initialWindow.id));
   const renewed = await request.post(`${APP_URL}/api/v1/agency/submissions`, {
     headers: { Authorization: `Bearer ${agencyKeyB}` },
