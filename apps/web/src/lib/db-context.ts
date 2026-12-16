@@ -2,9 +2,10 @@
  * Who the database should treat as the acting user (#119). Read by the RLS client in
  * `lib/db.ts` before every statement.
  *
- * - Pages and server actions: `getCurrentUser()` binds the signed-in user to the request
+ * - Pages (Server Components): `getCurrentUser()` binds the signed-in user to the request
  *   (React's per-request cache).
- * - API routes: `apiHandler` runs the handler inside `withActor(user, ...)`.
+ * - Server actions and API routes: run DB work inside `withActor(user, ...)` (`React.cache` does
+ *   not persist across calls outside a Server Component render).
  * - Anything without a user (careers page, booking links, background jobs) runs as "system".
  * - `withScorecardFacts` and `asSystem` widen access for one block of code, on purpose.
  */
@@ -15,15 +16,27 @@ import { can, type Actor } from "./permissions";
 
 type Ctx = { actor: { id: string; flags: string[] } | null; extra: string[]; system: boolean };
 
-// Kept on globalThis because a production build can load this module more than once (route
-// handlers, server components, and shared chunks each get their own copy). `lib/db.ts` caches one
-// client for the process, so every copy has to read and write the same store, or a scope opened
-// in one copy (`withActor`, `withScorecardFacts`) is invisible to the client built by another.
-const globalForStorage = globalThis as unknown as { pennyatsRlsStorage?: AsyncLocalStorage<Ctx> };
+// Kept on globalThis because a production build can load this module more than once (instrumentation,
+// route handlers, server components, and shared chunks each get their own copy). `lib/db.ts` caches
+// one client for the process, so every copy has to read and write the same AsyncLocalStorage and
+// React.cache key, or a user bound in one copy is invisible to the client built by another.
+// Keying the holder map by `cache` ensures chunks sharing Next's vendored `react-rsc` share one
+// holder while a non-RSC React runtime's no-op `cache` cannot poison the RSC entry.
+type RequestHolder = () => { actor: Ctx["actor"] };
+const globalForStorage = globalThis as unknown as {
+  pennyatsRlsStorage?: AsyncLocalStorage<Ctx>;
+  pennyatsRlsRequestHolders?: WeakMap<typeof cache, RequestHolder>;
+};
 const storage = (globalForStorage.pennyatsRlsStorage ??= new AsyncLocalStorage<Ctx>());
+const requestHolders = (globalForStorage.pennyatsRlsRequestHolders ??= new WeakMap());
 
-/** One mutable holder per request in server components and actions; a fresh one elsewhere. */
-const requestHolder = cache((): { actor: Ctx["actor"] } => ({ actor: null }));
+/** One mutable holder per request in server components; a fresh one elsewhere. */
+let cachedRequestHolder = requestHolders.get(cache);
+if (!cachedRequestHolder) {
+  cachedRequestHolder = cache((): { actor: Ctx["actor"] } => ({ actor: null }));
+  requestHolders.set(cache, cachedRequestHolder);
+}
+const requestHolder = cachedRequestHolder;
 
 function holder(): { actor: Ctx["actor"] } | null {
   try {
@@ -69,7 +82,7 @@ export function withActor<T>(user: Actor & { id: string }, fn: () => Promise<T>)
 
 function current(): Ctx {
   const store = storage.getStore();
-  const actor = store?.actor ?? holder()?.actor ?? null;
+  const actor = store ? store.actor : (holder()?.actor ?? null);
   return { actor, extra: store?.extra ?? [], system: store?.system ?? false };
 }
 
