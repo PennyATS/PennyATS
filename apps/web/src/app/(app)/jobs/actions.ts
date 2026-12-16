@@ -144,7 +144,7 @@ export async function moveStageAction(jobId: string, stageId: string, direction:
         .where(eq(stages.jobId, jobId))
         .orderBy(asc(stages.position));
       const i = list.findIndex((s) => s.id === stageId);
-      const j = i + direction;
+      const j = direction === 1 ? i + 1 : i - 1;
       if (i < 0 || j < 0 || j >= list.length) return;
       // Rewrite positions as 0..n-1 so gaps left by deletes don't matter.
       [list[i], list[j]] = [list[j], list[i]];
