@@ -135,6 +135,8 @@ export async function renameStageAction(jobId: string, stageId: string, form: Fo
 export async function moveStageAction(jobId: string, stageId: string, direction: -1 | 1): Promise<void> {
   return withRequestScope(async () => {
     await requireJobAccess("jobs.edit", jobId);
+    // Server Action arguments come from the client: only ever step one place up or down.
+    if (direction !== -1 && direction !== 1) return;
     await db().transaction(async (tx) => {
       const list = await tx
         .select()
