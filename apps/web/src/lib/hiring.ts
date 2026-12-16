@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   activity,
@@ -107,6 +108,13 @@ export async function logActivity(
  * Used by the public apply form and by recruiters adding someone by hand.
  * Returns created: false when the candidate already applied to this job.
  */
+/** The email belongs to a candidate the acting user cannot see. Callers show a neutral message. */
+export class CandidateHiddenError extends Error {
+  constructor() {
+    super("candidate_hidden");
+  }
+}
+
 export async function addApplication(
   ex: WorkflowTx,
   input: {
@@ -155,6 +163,8 @@ export async function addApplication(
       .select({ id: candidates.id })
       .from(candidates)
       .where(eq(candidates.email, candidate.email));
+    // Row-level security hides a candidate who is only on jobs this user cannot see (#379).
+    if (!existing) throw new CandidateHiddenError();
     candidateId = existing.id;
     // A returning candidate's newest resume and consent replace the old ones.
     if (resumeFields || consentedAt) {
@@ -167,11 +177,10 @@ export async function addApplication(
         .where(eq(candidates.id, candidateId));
     }
   } else {
-    const [created] = await ex
-      .insert(candidates)
-      .values({ ...candidate, ...resumeFields, consentedAt })
-      .returning({ id: candidates.id });
-    candidateId = created.id;
+    // No RETURNING: a new candidate has no application yet, so a user without "see every job"
+    // could not read the row back through row-level security (#379).
+    candidateId = randomUUID();
+    await ex.insert(candidates).values({ id: candidateId, ...candidate, ...resumeFields, consentedAt });
   }
 
   const started = await startApplication(ex, {

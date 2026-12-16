@@ -4,6 +4,7 @@ import { teamRoleForJobField } from "./permissions";
 import { auditLog, jobTeam, jobs, stages, users, type Db } from "@pennyats/db";
 import { getOrgLists } from "./org-lists-data";
 import { db } from "./db";
+import { asSystem } from "./db-context";
 import { slugify } from "./validation";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -11,10 +12,13 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 /** "Senior Engineer" -> "senior-engineer", or "senior-engineer-2" if taken. */
 export async function uniqueSlug(title: string): Promise<string> {
   const base = slugify(title);
-  const taken = await db()
-    .select({ slug: jobs.slug })
-    .from(jobs)
-    .where(or(eq(jobs.slug, base), like(jobs.slug, `${base}-%`)));
+  // Slugs are unique across every job, including ones this user cannot see (#379), and are not secret.
+  const taken = await asSystem(async () =>
+    db()
+      .select({ slug: jobs.slug })
+      .from(jobs)
+      .where(or(eq(jobs.slug, base), like(jobs.slug, `${base}-%`))),
+  );
   const used = new Set(taken.map((r) => r.slug));
   if (!used.has(base)) return base;
   let n = 2;

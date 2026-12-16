@@ -337,6 +337,13 @@
       "when": 1797035938865,
       "tag": "0047_agency_submissions_and_ownership",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797393771749,
+      "tag": "0048_hires_insert_hiring_manager",
+      "breakpoints": true
     }
   ]
 }
