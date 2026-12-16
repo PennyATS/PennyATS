@@ -4,8 +4,10 @@
  *
  * - Pages (Server Components): `getCurrentUser()` binds the signed-in user to the request
  *   (React's per-request cache).
- * - Server actions and API routes: run DB work inside `withActor(user, ...)` (`React.cache` does
- *   not persist across calls outside a Server Component render).
+ * - Server actions: wrap the body in `withRequestScope(...)`; `requireUser()` then binds the user into
+ *   it (`React.cache` does not persist across calls outside a Server Component render, #379).
+ *   `withActor(user, ...)` also works when the user is already known.
+ * - API routes: `apiHandler` opens a request scope and binds the key's user.
  * - Anything without a user (careers page, booking links, background jobs) runs as "system".
  * - `withScorecardFacts` and `asSystem` widen access for one block of code, on purpose.
  */

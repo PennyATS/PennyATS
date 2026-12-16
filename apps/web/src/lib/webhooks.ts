@@ -10,6 +10,7 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { and, eq, sql } from "drizzle-orm";
 import { webhookDeliveries, webhooks, type Db } from "@pennyats/db";
 import { db } from "./db";
+import { asSystem } from "./db-context";
 import { isDemoMode } from "./demo";
 import { openSecret, sealSecret } from "./secret-encryption";
 import { WEBHOOK_EVENT_NAMES, type WebhookEvent } from "./webhook-events";
@@ -130,6 +131,11 @@ let timer: ReturnType<typeof setTimeout> | null = null;
  * server it also sets a timer for the next retry; `pnpm webhooks:deliver` covers restarts.
  */
 export function deliverDueWebhooks(): Promise<number> {
+  // Background work: never carry the calling request's user into later deliveries or timers (#379).
+  return asSystem(() => deliverDueWebhooksNow());
+}
+
+function deliverDueWebhooksNow(): Promise<number> {
   // The public demo never makes outbound requests; deliveries stay queued until the reset.
   if (isDemoMode()) return Promise.resolve(0);
   if (running) {

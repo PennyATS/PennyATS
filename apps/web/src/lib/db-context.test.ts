@@ -52,3 +52,29 @@ test("withRequestScope starts clean, bindActor fills it, and asSystem overrides 
     });
   });
 });
+
+test("a Server Action's withRequestScope keeps the user bound by an awaited auth helper (#379)", async () => {
+  // Stands in for requireUser(): getCurrentUser() binds the user inside its own async call.
+  const fakeRequireUser = async () => {
+    await Promise.resolve();
+    bindActor(recruiterActor);
+    return recruiterActor;
+  };
+
+  // Without a scope the binding has nowhere to live, so later queries fall back to system.
+  await fakeRequireUser();
+  assert.deepEqual(rlsSettings(), { actorId: null, flags: ["system"] });
+
+  // Inside the scope the store is shared, so queries after the await run as the user.
+  const after = await withRequestScope(async () => {
+    await fakeRequireUser();
+    await Promise.resolve();
+    const asUser = rlsSettings();
+    const deliberate = await asSystem(async () => rlsSettings());
+    return { asUser, deliberate, afterSystem: rlsSettings() };
+  });
+  assert.equal(after.asUser.actorId, recruiterActor.id);
+  assert.deepEqual(after.deliberate, { actorId: null, flags: ["system"] });
+  assert.equal(after.afterSystem.actorId, recruiterActor.id);
+  assert.deepEqual(rlsSettings(), { actorId: null, flags: ["system"] });
+});
