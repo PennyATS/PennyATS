@@ -4,7 +4,7 @@
  * with and without RLS; the numbers are printed for docs/rls.md.
  */
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, ne, notExists, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { agencies, agencyJobAssignments, agencyRecruiters, applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, createRlsDb, hires, jobTeam, listAgencyJobs, notes, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, rediscoveryDismissals, scorecards, stages, workflowRules } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
@@ -427,6 +427,7 @@ test.describe("hires", () => {
   let secretApp = "";
   let spareApp = ""; // an application on the other job with no hire, for insert checks
   let secretCandidate = "";
+  let spareCandidate = "";
   const insertHire = (app: string) => (sql: Parameters<Parameters<typeof as>[1]>[0]) =>
     sql`insert into hires (application_id, candidate_id, job_id, full_name, job_title) select id, candidate_id, job_id, 'RLS Person', 'RLS Role' from applications where id = ${app} returning id`;
 
@@ -434,15 +435,9 @@ test.describe("hires", () => {
     const pick = async (jobId: string, n: number) => (await db.select({ id: applications.id, candidateId: applications.candidateId }).from(applications).where(eq(applications.jobId, jobId)).limit(n));
     const [m] = await pick(theirJob, 1);
     const [o] = await pick(otherJob, 1);
-    const [spare] = await db
-      .select({ id: applications.id, candidateId: applications.candidateId })
-      .from(applications)
-      .where(and(
-        eq(applications.jobId, otherJob),
-        ne(applications.id, o.id),
-        notExists(db.select({ one: sql`1` }).from(hires).where(eq(hires.applicationId, applications.id))),
-      ))
-      .limit(1);
+    const [sc] = await db.insert(candidates).values({ fullName: `RLS Spare Hire ${randomUUID().slice(0, 6)}` }).returning({ id: candidates.id });
+    spareCandidate = sc.id;
+    const [spare] = await db.insert(applications).values({ candidateId: sc.id, jobId: otherJob, status: "active" }).returning({ id: applications.id });
     spareApp = spare.id;
     const [c] = await db.insert(candidates).values({ fullName: `RLS Hire ${randomUUID().slice(0, 6)}` }).returning({ id: candidates.id });
     secretCandidate = c.id;
@@ -459,10 +454,11 @@ test.describe("hires", () => {
   });
 
   test.afterAll(async () => {
-    await db.delete(hires).where(inArray(hires.id, created));
-    await db.delete(hires).where(eq(hires.applicationId, spareApp));
+    if (created.length) await db.delete(hires).where(inArray(hires.id, created));
+    if (spareApp) await db.delete(hires).where(eq(hires.applicationId, spareApp));
     await db.delete(jobTeam).where(and(eq(jobTeam.jobId, confidentialJob), eq(jobTeam.userId, people.interviewer.id)));
-    await db.delete(candidates).where(eq(candidates.id, secretCandidate));
+    const cleanupCandidates = [secretCandidate, spareCandidate].filter(Boolean);
+    if (cleanupCandidates.length) await db.delete(candidates).where(inArray(candidates.id, cleanupCandidates));
   });
 
   const visible = async (actor: Settings) => {
@@ -1044,6 +1040,7 @@ test.describe("workflow_rules (#345, #377)", () => {
     const suffix = randomUUID().slice(0, 6);
     const admin = { actorId: people.admin.id, flags: [...ADMIN, "workflow_manage"] };
     const limitedManager = { actorId: people.recruiter.id, flags: [...RECRUITER, "workflow_manage"] };
+    const teamManager = { actorId: people.interviewer.id, flags: [...INTERVIEWER, "workflow_manage"] };
     const recruiter = { actorId: people.recruiter.id, flags: RECRUITER };
     const interviewer = { actorId: people.interviewer.id, flags: INTERVIEWER };
     const noActor = { actorId: null, flags: [] };
@@ -1051,9 +1048,11 @@ test.describe("workflow_rules (#345, #377)", () => {
 
     // Admin inserts org-wide, open job-scoped, and confidential job-scoped rules.
     const [orgRule] = await as(admin, insertRule(`RLS Org ${suffix}`, null));
+    createdIds.push(orgRule.id);
     const [jobRule] = await as(admin, insertRule(`RLS Job ${suffix}`, otherJob));
+    createdIds.push(jobRule.id);
     const [confRule] = await as(admin, insertRule(`RLS Conf ${suffix}`, confidentialJob));
-    createdIds.push(orgRule.id, jobRule.id, confRule.id);
+    createdIds.push(confRule.id);
 
     expect(orgRule.approved_by).toBe(people.admin.id);
     expect(jobRule.approved_by).toBe(people.admin.id);
@@ -1071,14 +1070,27 @@ test.describe("workflow_rules (#345, #377)", () => {
     );
     expect(adminVisible).toHaveLength(3);
 
-    // A settings manager without view_confidential sees org-wide and open job rules, not confidential ones.
+    // A settings manager without view_confidential can manage org-wide and open-job rules,
+    // but cannot read, insert, update, delete, or re-scope a rule onto a confidential job.
     const limitedVisible = await as(limitedManager, (q) =>
       q`select id from workflow_rules where id in (${orgRule.id}, ${jobRule.id}, ${confRule.id})`,
     );
     expect(limitedVisible.map((r) => r.id).sort()).toEqual([orgRule.id, jobRule.id].sort());
+    const [limitedOwn] = await as(limitedManager, insertRule(`RLS Limited Open ${suffix}`, otherJob));
+    createdIds.push(limitedOwn.id);
+    expect((await as(limitedManager, (q) => q`delete from workflow_rules where id = ${limitedOwn.id}`)).count).toBe(1);
     await expect(as(limitedManager, insertRule(`RLS Conf Denied ${suffix}`, confidentialJob))).rejects.toThrow(denied);
+    await expect(
+      as(limitedManager, (q) => q`update workflow_rules set job_id = ${confidentialJob} where id = ${orgRule.id}`),
+    ).rejects.toThrow(denied);
     expect((await as(limitedManager, (q) => q`update workflow_rules set name = 'x' where id = ${confRule.id}`)).count).toBe(0);
     expect((await as(limitedManager, (q) => q`delete from workflow_rules where id = ${confRule.id}`)).count).toBe(0);
+
+    // A team-scoped workflow manager (without view_all_jobs) can manage their own job's rules, not other jobs.
+    const [teamRule] = await as(teamManager, insertRule(`RLS Team Job ${suffix}`, theirJob));
+    createdIds.push(teamRule.id);
+    expect((await as(teamManager, (q) => q`delete from workflow_rules where id = ${teamRule.id}`)).count).toBe(1);
+    await expect(as(teamManager, insertRule(`RLS Other Job Denied ${suffix}`, otherJob))).rejects.toThrow(denied);
 
     // Interviewer, recruiter without workflow_manage, bare no-actor, and system cannot read, insert, update, or delete.
     for (const actor of [interviewer, recruiter, noActor, systemOnly]) {

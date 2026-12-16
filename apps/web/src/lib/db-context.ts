@@ -20,16 +20,23 @@ type Ctx = { actor: { id: string; flags: string[] } | null; extra: string[]; sys
 // route handlers, server components, and shared chunks each get their own copy). `lib/db.ts` caches
 // one client for the process, so every copy has to read and write the same AsyncLocalStorage and
 // React.cache key, or a user bound in one copy is invisible to the client built by another.
+// Keying the holder map by `cache` ensures chunks sharing Next's vendored `react-rsc` share one
+// holder while a non-RSC React runtime's no-op `cache` cannot poison the RSC entry.
+type RequestHolder = () => { actor: Ctx["actor"] };
 const globalForStorage = globalThis as unknown as {
   pennyatsRlsStorage?: AsyncLocalStorage<Ctx>;
-  pennyatsRlsRequestHolder?: () => { actor: Ctx["actor"] };
+  pennyatsRlsRequestHolders?: WeakMap<typeof cache, RequestHolder>;
 };
 const storage = (globalForStorage.pennyatsRlsStorage ??= new AsyncLocalStorage<Ctx>());
+const requestHolders = (globalForStorage.pennyatsRlsRequestHolders ??= new WeakMap());
 
 /** One mutable holder per request in server components; a fresh one elsewhere. */
-const requestHolder = (globalForStorage.pennyatsRlsRequestHolder ??= cache(
-  (): { actor: Ctx["actor"] } => ({ actor: null }),
-));
+let cachedRequestHolder = requestHolders.get(cache);
+if (!cachedRequestHolder) {
+  cachedRequestHolder = cache((): { actor: Ctx["actor"] } => ({ actor: null }));
+  requestHolders.set(cache, cachedRequestHolder);
+}
+const requestHolder = cachedRequestHolder;
 
 function holder(): { actor: Ctx["actor"] } | null {
   try {
@@ -75,7 +82,7 @@ export function withActor<T>(user: Actor & { id: string }, fn: () => Promise<T>)
 
 function current(): Ctx {
   const store = storage.getStore();
-  const actor = store?.actor ?? holder()?.actor ?? null;
+  const actor = store ? store.actor : (holder()?.actor ?? null);
   return { actor, extra: store?.extra ?? [], system: store?.system ?? false };
 }
 

@@ -63,14 +63,16 @@ export async function updateWorkflowRuleAction(input: {
       return { ok: false, error: "You do not have access to this rule." };
     }
 
-    await db()
+    const [updated] = await db()
       .update(workflowRules)
       .set({
         name: parsed.value.name,
         jobId: parsed.value.jobId,
         definition: parsed.value.definition,
       })
-      .where(eq(workflowRules.id, input.id));
+      .where(eq(workflowRules.id, input.id))
+      .returning({ id: workflowRules.id });
+    if (!updated) return { ok: false, error: "Rule not found." };
 
     revalidatePath(PATH);
     return { ok: true, id: input.id };
@@ -103,10 +105,12 @@ export async function setWorkflowRuleEnabledAction(input: {
       if (!refCheck.ok) return refCheck;
     }
 
-    await db()
+    const [updated] = await db()
       .update(workflowRules)
       .set({ enabled: input.enabled })
-      .where(eq(workflowRules.id, input.id));
+      .where(eq(workflowRules.id, input.id))
+      .returning({ id: workflowRules.id });
+    if (!updated) return { ok: false, error: "Rule not found." };
 
     revalidatePath(PATH);
     return { ok: true, id: input.id };
@@ -125,7 +129,11 @@ export async function deleteWorkflowRuleAction(id: string): Promise<ActionFeedba
       return { ok: false, error: "You do not have access to this rule." };
     }
 
-    await db().delete(workflowRules).where(eq(workflowRules.id, id));
+    const [deleted] = await db()
+      .delete(workflowRules)
+      .where(eq(workflowRules.id, id))
+      .returning({ id: workflowRules.id });
+    if (!deleted) return { ok: false, error: "Rule not found." };
     revalidatePath(PATH);
     return { ok: true };
   });
