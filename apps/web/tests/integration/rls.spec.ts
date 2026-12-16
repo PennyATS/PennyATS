@@ -4,8 +4,8 @@
  * with and without RLS; the numbers are printed for docs/rls.md.
  */
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
-import { agencies, agencyJobAssignments, agencyRecruiters, applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, createRlsDb, hires, jobTeam, listAgencyJobs, notes, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, rediscoveryDismissals, scorecards, stages } from "@pennyats/db";
+import { and, eq, inArray, ne, notExists, notInArray, sql } from "drizzle-orm";
+import { agencies, agencyJobAssignments, agencyRecruiters, applicationAnswers, applicationNotes, applications, candidateAliases, candidateDocumentFingerprints, candidates, createRlsDb, hires, jobTeam, listAgencyJobs, notes, candidateEeoResponses, candidateTextFingerprints, candidateEmailVerifications, integrityCheckRuns, integrityFindingEvidence, integrityFindings, integrityReviews, integritySubmissionEvents, jobs, postgres, privacyRequests, rediscoveryDismissals, scorecards, stages, workflowRules } from "@pennyats/db";
 import { expect, test } from "./fixtures";
 import { db, seededUsers } from "./api-helpers";
 
@@ -433,7 +433,16 @@ test.describe("hires", () => {
   test.beforeAll(async () => {
     const pick = async (jobId: string, n: number) => (await db.select({ id: applications.id, candidateId: applications.candidateId }).from(applications).where(eq(applications.jobId, jobId)).limit(n));
     const [m] = await pick(theirJob, 1);
-    const [o, spare] = await pick(otherJob, 2);
+    const [o] = await pick(otherJob, 1);
+    const [spare] = await db
+      .select({ id: applications.id, candidateId: applications.candidateId })
+      .from(applications)
+      .where(and(
+        eq(applications.jobId, otherJob),
+        ne(applications.id, o.id),
+        notExists(db.select({ one: sql`1` }).from(hires).where(eq(hires.applicationId, applications.id))),
+      ))
+      .limit(1);
     spareApp = spare.id;
     const [c] = await db.insert(candidates).values({ fullName: `RLS Hire ${randomUUID().slice(0, 6)}` }).returning({ id: candidates.id });
     secretCandidate = c.id;
@@ -1016,4 +1025,76 @@ test("pennyats_rediscovery_is_unhired suppresses hidden confidential hires and d
   } finally {
     await db.delete(candidates).where(inArray(candidates.id, [unhired.id, secretlyHired.id]));
   }
+});
+
+test.describe("workflow_rules (#345, #377)", () => {
+  const denied = /row-level security/;
+  const def = JSON.stringify({ trigger: "stage.entered", conditions: {}, actions: [{ type: "tag", tag: "rls-tag" }] });
+  const createdIds: string[] = [];
+
+  const insertRule = (name: string, jobId: string | null, enabled = false) =>
+    (q: Parameters<Parameters<typeof as>[1]>[0]) =>
+      q`insert into workflow_rules (name, job_id, enabled, definition) values (${name}, ${jobId}, ${enabled}, ${def}::jsonb) returning id, approved_by, generation`;
+
+  test.afterAll(async () => {
+    if (createdIds.length) await db.delete(workflowRules).where(inArray(workflowRules.id, createdIds));
+  });
+
+  test("admin can insert, update, and delete org-wide and job-scoped rules; unpermitted roles are refused", async () => {
+    const suffix = randomUUID().slice(0, 6);
+    const admin = { actorId: people.admin.id, flags: [...ADMIN, "workflow_manage"] };
+    const limitedManager = { actorId: people.recruiter.id, flags: [...RECRUITER, "workflow_manage"] };
+    const recruiter = { actorId: people.recruiter.id, flags: RECRUITER };
+    const interviewer = { actorId: people.interviewer.id, flags: INTERVIEWER };
+    const noActor = { actorId: null, flags: [] };
+    const systemOnly = { actorId: null, flags: ["system"] };
+
+    // Admin inserts org-wide, open job-scoped, and confidential job-scoped rules.
+    const [orgRule] = await as(admin, insertRule(`RLS Org ${suffix}`, null));
+    const [jobRule] = await as(admin, insertRule(`RLS Job ${suffix}`, otherJob));
+    const [confRule] = await as(admin, insertRule(`RLS Conf ${suffix}`, confidentialJob));
+    createdIds.push(orgRule.id, jobRule.id, confRule.id);
+
+    expect(orgRule.approved_by).toBe(people.admin.id);
+    expect(jobRule.approved_by).toBe(people.admin.id);
+    expect(confRule.approved_by).toBe(people.admin.id);
+
+    // Admin can update (generation advances) and read all three.
+    const [updated] = await as(admin, (q) =>
+      q`update workflow_rules set name = ${`RLS Org Edited ${suffix}`} where id = ${orgRule.id} returning generation, approved_by`,
+    );
+    expect(updated.generation).toBe(2);
+    expect(updated.approved_by).toBe(people.admin.id);
+
+    const adminVisible = await as(admin, (q) =>
+      q`select id from workflow_rules where id in (${orgRule.id}, ${jobRule.id}, ${confRule.id})`,
+    );
+    expect(adminVisible).toHaveLength(3);
+
+    // A settings manager without view_confidential sees org-wide and open job rules, not confidential ones.
+    const limitedVisible = await as(limitedManager, (q) =>
+      q`select id from workflow_rules where id in (${orgRule.id}, ${jobRule.id}, ${confRule.id})`,
+    );
+    expect(limitedVisible.map((r) => r.id).sort()).toEqual([orgRule.id, jobRule.id].sort());
+    await expect(as(limitedManager, insertRule(`RLS Conf Denied ${suffix}`, confidentialJob))).rejects.toThrow(denied);
+    expect((await as(limitedManager, (q) => q`update workflow_rules set name = 'x' where id = ${confRule.id}`)).count).toBe(0);
+    expect((await as(limitedManager, (q) => q`delete from workflow_rules where id = ${confRule.id}`)).count).toBe(0);
+
+    // Interviewer, recruiter without workflow_manage, bare no-actor, and system cannot read, insert, update, or delete.
+    for (const actor of [interviewer, recruiter, noActor, systemOnly]) {
+      await expect(as(actor, insertRule(`RLS Denied Org ${suffix}`, null))).rejects.toThrow(denied);
+      await expect(as(actor, insertRule(`RLS Denied Job ${suffix}`, theirJob))).rejects.toThrow(denied);
+      expect(await as(actor, (q) => q`select id from workflow_rules where id in (${orgRule.id}, ${jobRule.id}, ${confRule.id})`)).toHaveLength(0);
+      expect((await as(actor, (q) => q`update workflow_rules set name = 'x' where id = ${orgRule.id}`)).count).toBe(0);
+      expect((await as(actor, (q) => q`delete from workflow_rules where id = ${orgRule.id}`)).count).toBe(0);
+    }
+
+    // Enabling a rule without an approving user fails the trigger even with workflow_manage.
+    await expect(
+      as({ actorId: null, flags: ["workflow_manage"] }, insertRule(`RLS No Approver ${suffix}`, null, true)),
+    ).rejects.toThrow(/Rule activation needs an approving user/);
+
+    // Admin can archive (delete) all three rules.
+    expect((await as(admin, (q) => q`delete from workflow_rules where id in (${orgRule.id}, ${jobRule.id}, ${confRule.id})`)).count).toBe(3);
+  });
 });

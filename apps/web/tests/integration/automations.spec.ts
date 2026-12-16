@@ -48,35 +48,37 @@ test("admin creates draft, edits revision, confirms enable, pauses, and archives
   await expect(page.getByRole("region", { name: "Rule summary" })).toContainText("appear across all of that candidate's applications");
   await page.getByRole("button", { name: "Save draft" }).click();
 
+  const rulesSection = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Rules \(/ }) });
+
   await expect(page.getByRole("status")).toContainText("Saved as a disabled draft");
-  await expect(page.getByText(ruleName)).toBeVisible();
-  await expect(page.getByText("Paused")).toBeVisible();
-  await expect(page.getByText("Rev 1")).toBeVisible();
+  await expect(rulesSection.getByText(ruleName, { exact: true })).toBeVisible();
+  await expect(rulesSection.getByText("Paused", { exact: true })).toBeVisible();
+  await expect(rulesSection.getByText("Rev 1", { exact: true })).toBeVisible();
 
   // Edit rule -> creates Rev 2
-  await page.getByRole("button", { name: "Edit" }).first().click();
+  await rulesSection.getByRole("button", { name: "Edit" }).first().click();
   await page.getByLabel("Rule name").fill(editedName);
   await page.getByRole("button", { name: "Save new revision" }).click();
   await expect(page.getByRole("status")).toContainText("Saved new rule revision");
-  await expect(page.getByText(editedName)).toBeVisible();
-  await expect(page.getByText("Rev 2")).toBeVisible();
+  await expect(rulesSection.getByText(editedName, { exact: true })).toBeVisible();
+  await expect(rulesSection.getByText("Rev 2", { exact: true })).toBeVisible();
 
   // Confirm enable -> Rev 3, Active
-  await page.getByRole("button", { name: "Enable" }).first().click();
+  await rulesSection.getByRole("button", { name: "Enable" }).first().click();
   await expect(page.getByRole("region", { name: "Confirm rule activation" })).toBeVisible();
   await page.getByRole("button", { name: "Confirm and enable" }).click();
   await expect(page.getByRole("status")).toContainText("Rule enabled");
-  await expect(page.getByText("Active")).toBeVisible();
+  await expect(rulesSection.getByText("Active", { exact: true })).toBeVisible();
 
   // Pause -> Paused
-  await page.getByRole("button", { name: "Pause" }).first().click();
+  await rulesSection.getByRole("button", { name: "Pause" }).first().click();
   await expect(page.getByRole("status")).toContainText("Rule paused");
 
   // Archive -> removed and audited
   const [saved] = await db.select({ id: workflowRules.id }).from(workflowRules).where(eq(workflowRules.name, editedName));
   expect(saved).toBeTruthy();
 
-  await page.getByRole("button", { name: "Archive" }).first().click();
+  await rulesSection.getByRole("button", { name: "Archive" }).first().click();
   await expect(page.getByRole("status")).toContainText("Rule archived");
 
   const deletedAudits = await db

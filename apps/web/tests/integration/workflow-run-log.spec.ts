@@ -247,6 +247,8 @@ test("admin sees one Onsite run with distinct outcomes, a retry, a pause, and a 
   let fillerHtml = await page.content();
   expect(fillerHtml).not.toContain(oldestTag);
   await page.getByRole("link", { name: "Older runs" }).click();
+  await expect(page).toHaveURL(/page=2/);
+  await expect(page.getByRole("link", { name: "Newer runs" })).toBeVisible();
   fillerHtml = await page.content();
   expect(fillerHtml).toContain(oldestTag);
   await expect(page.getByRole("article", { name: `${ruleName}, Completed` })).toHaveCount(0);
