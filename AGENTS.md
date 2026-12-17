@@ -76,5 +76,7 @@ Read [ROADMAP.md](ROADMAP.md) before planning or proposing work. It holds the lo
 - Never require Allen to manually execute database migrations, SQL scripts, schema pushes, or data backfills. The implementing agent owns generating, executing through approved tooling or automation, verifying, and reporting migrations.
 - Include committed migration files, compatibility safeguards, repeatable execution where feasible, and verification. Prefer automated deployment-time execution with explicit failure handling; deployment alone is not proof of migration.
 - Preserve data. Obtain Allen's explicit approval before destructive production changes; plan backups and recovery where warranted.
+
+- **Check Composio explicitly before asking Allen to perform a migration manually.** Composio is an available integration/orchestration option for accessing authorized database, hosting, and deployment services. Discover its connected actions and permissions, and use it when appropriate to execute or coordinate the migration. Do not assume Composio has a particular connection or capability without checking; if unavailable, try other approved direct integrations and automation paths.
 - Do not bypass permissions or invent credentials. If access is unavailable, automate everything possible and clearly mark the migration blocked, identifying the authorization needed rather than delegating commands to Allen.
 - Do not claim completion until the intended environment is migrated and verified.
